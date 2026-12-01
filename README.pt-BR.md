@@ -17,7 +17,7 @@ sem instalar, sem conta, sem licença.
 [Documentação (em inglês)](https://mxchristian17.github.io/cota/docs/) ·
 [**Patrocine**](https://github.com/sponsors/mxchristian17)
 
-[![Um quadro de bicicleta de estrada no Cota: o modelo 3D com sólidos exatos abertos de um STEP e sua prancha com vistas lateral e superior, cotas, tabela de tubos, notas e carimbo](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
+[![Um quadro de bicicleta de estrada no Cota: o modelo 3D com sólidos exatos abertos de um STEP e sua prancha com vistas lateral e superior, cotas, tabela de peças, notas e carimbo](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
 
 </div>
 
