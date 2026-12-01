@@ -11,3 +11,6 @@ interface ImportMetaEnv {
 
 /** Versión del módulo OpenCascade (`occt-wasm`) que se sirve en `occt/<versión>/` (la define vite.config.ts). */
 declare const __OCCT_VERSION__: string
+
+/** Ejemplos que ofrece la bienvenida (los declara `tools/examples.ts` según los archivos de `examples/`). */
+declare const __COTA_EXAMPLES__: import('./ui/welcome').WelcomeExample[]

@@ -150,6 +150,8 @@ export interface AppState {
   output: string[]
   cursor: Pt
   helpOpen: boolean
+  /** Bienvenida del primer minuto (PRD105). */
+  welcomeOpen: boolean
   /** Referencias externas que faltan al abrir un DWG/DXF: el diálogo deja elegir sus archivos antes de terminar. */
   xrefAsk: XrefAsk | null
   /** Sólidos de un DWG/DXF recién abierto: el diálogo pregunta si se convierten todos o quedan como mallas. */
@@ -347,6 +349,8 @@ export interface AppState {
   setCursor: (p: Pt) => void
   openHelp: () => void
   closeHelp: () => void
+  openWelcome: () => void
+  closeWelcome: () => void
   /** Elige el archivo de una referencia externa del diálogo y lo lee. */
   xrefBrowse: (name: string) => void
   /** Termina de abrir el dibujo con las referencias que se eligieron (las demás quedan vacías). */
@@ -1564,6 +1568,7 @@ export const useStore = create<AppState>((set, get) => {
     publish: (ids) => get().publishLayouts(ids),
     importFile: () => get().importFile(),
     openFromDevice: () => get().openFromDevice(),
+    openWelcome: () => get().openWelcome(),
     attachImages: () => get().attachImages(),
     exportModel: (fmt) => get().exportModel(fmt),
     openOptions: () => get().openOptions(),
@@ -2008,6 +2013,7 @@ export const useStore = create<AppState>((set, get) => {
     output: ['Cota — type HELP (or ?) for the list of commands.'],
     cursor: { x: 0, y: 0, z: 0 },
     helpOpen: false,
+    welcomeOpen: false,
     xrefAsk: null,
     solidImportAsk: null,
     solidConvert: null,
@@ -2891,6 +2897,8 @@ export const useStore = create<AppState>((set, get) => {
     setCursor: (p) => set({ cursor: p }),
     openHelp: () => set({ helpOpen: true }),
     closeHelp: () => set({ helpOpen: false }),
+    openWelcome: () => set({ welcomeOpen: true }),
+    closeWelcome: () => set({ welcomeOpen: false }),
     solidImportChoose: (mode, remember) => {
       set({ solidImportAsk: null })
       if (remember) {

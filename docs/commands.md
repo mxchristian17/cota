@@ -253,6 +253,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 
 | Command | Aliases | What it does |
 | --- | --- | --- |
+| [`WELCOME`](reference/help.md#welcome) | — | Open the welcome screen: examples, open a file, first commands |
 | [`HELP`](reference/help.md#help) | `?` | List available commands |
 | [`DOCS`](reference/help.md#docs) | `DOCUMENTATION` | Open the documentation (guides and command reference) in a new tab |
 | [`TRACEBACK`](reference/help.md#traceback) | — | Export the session log (last n minutes or lines) with the drawing, so an agent can replay it |
