@@ -26,7 +26,7 @@ English · [Español](README.es.md) · [Português](README.pt-BR.md)
 [![Sponsor](https://img.shields.io/github/sponsors/mxchristian17?label=sponsor&logo=githubsponsors&color=ea4aaa)](https://github.com/sponsors/mxchristian17)
 ![Commands](https://img.shields.io/badge/commands-240%2B-orange)
 
-[![A road bike frame in Cota: the 3D model with exact solids opened from a STEP file, and its drawing sheet with side and top views, dimensions, tube table, notes and title block](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
+[![A road bike frame in Cota: the 3D model with exact solids opened from a STEP file, and its drawing sheet with side and top views, dimensions, parts table, notes and title block](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
 
 </div>
 
