@@ -2,6 +2,23 @@
 
 Thanks for helping! Bug reports, ideas, documentation, examples and code are all welcome.
 
+## Ways to help without writing code
+
+- **Try it on your own work** and tell us what got in the way: [open the app](https://mxchristian17.github.io/cota/).
+- **Send a file that does not open right** (DWG, DXF, STEP...) with the
+  [file compatibility form](https://github.com/mxchristian17/cota/issues/new?template=file_compatibility.yml).
+  Real files are what improve compatibility the most.
+- **Share a drawing you made** in [Discussions](https://github.com/mxchristian17/cota/discussions).
+- **Star the repository** and tell a colleague: it is how other engineers find Cota.
+- **Sponsor** the project on [GitHub Sponsors](https://github.com/sponsors/mxchristian17).
+
+Questions go to [Discussions](https://github.com/mxchristian17/cota/discussions) rather than issues.
+
+## Your first contribution
+
+Issues labeled [`good first issue`](https://github.com/mxchristian17/cota/labels/good%20first%20issue) are small
+and self-contained. Comment on one before you start so two people do not work on the same thing.
+
 ## Reporting bugs and asking for features
 
 Open an [issue](https://github.com/mxchristian17/cota/issues/new/choose). For bugs, the most useful report is the

@@ -11,6 +11,8 @@
 Command-line driven drafting, real 3D solids and full drawing production —
 no install, no account, no license fee.
 
+English · [Español](README.es.md) · [Português](README.pt-BR.md)
+
 [**Try it now**](https://mxchristian17.github.io/cota/) ·
 [**Documentation**](https://mxchristian17.github.io/cota/docs/) ·
 [Getting started](docs/getting-started.md) ·
@@ -24,7 +26,7 @@ no install, no account, no license fee.
 [![Sponsor](https://img.shields.io/github/sponsors/mxchristian17?label=sponsor&logo=githubsponsors&color=ea4aaa)](https://github.com/sponsors/mxchristian17)
 ![Commands](https://img.shields.io/badge/commands-240%2B-orange)
 
-![Cota in action: a slider-crank mechanism is modeled with typed commands: the crank from a profile with fillets, a rod end with its spherical bearing, the connecting rod with jam nuts, and the assembly on its base plate](docs/images/cota-demo.gif)
+[![A road bike frame in Cota: the 3D model with exact solids opened from a STEP file, and its drawing sheet with side and top views, dimensions, tube table, notes and title block](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
 
 </div>
 
@@ -45,7 +47,26 @@ you can build.
   adds accounts, cloud storage and DWG conversion.
 - **Free and open.** Apache-2.0. Use it at work, at school or at home, modify it and ship it.
 
-![A drawing sheet with projected views, automatic dimensions and a title block](docs/images/drawing-sheet.png)
+## Who it is for
+
+- **Engineers, designers and students who use CAD.** If you learned on a command-line CAD, you already know Cota.
+  [**Open it in your browser**](https://mxchristian17.github.io/cota/) and try it on a part of your own; if a DWG
+  or STEP file does not open right, [send it to us](https://github.com/mxchristian17/cota/issues/new?template=file_compatibility.yml).
+- **Developers.** A CAD engine in TypeScript: geometry, an exact B-rep kernel in WebAssembly, DWG in the browser,
+  and AI agents that draw by typing commands. A ⭐ helps others find it; to contribute, start with
+  [CONTRIBUTING.md](CONTRIBUTING.md) and the [`good first issue`](https://github.com/mxchristian17/cota/labels/good%20first%20issue) label.
+- **Companies and sponsors.** Cota is free and independent. [Sponsoring it](https://github.com/sponsors/mxchristian17)
+  pays for file compatibility, new features and fixes. To talk about it, reach
+  [Christian on LinkedIn](https://www.linkedin.com/in/orengiachristian).
+
+## Made in Cota
+
+| | | |
+| --- | --- | --- |
+| [![A vented, cross-drilled disc brake with its hub, studs and four-piston caliper](examples/freno-disco.png)](examples/README.md#disc-brake--3d-assembly) | [![Two IPE 100 beams spliced with end plates and four bolts](examples/empalme-ipe100.png)](examples/README.md#bolted-splice-of-two-ipe-100-beams--3d-assembly) | [![A bearing support drawing sheet with projected views, dimensions and a title block](examples/soporte-rodamiento-lamina.png)](examples/README.md#bearing-support--3d-part-and-drawing-sheet) |
+| Disc brake: 23 solids built with typed commands | Bolted splice of two IPE 100 beams | Bearing support: 3D part to dimensioned sheet |
+
+Every example comes with its `.cota` file and the commands used to make it: see [examples](examples/).
 
 ## Features
 
@@ -64,6 +85,21 @@ you can build.
 | **Optional server** | Accounts, documents stored in a database, DWG ↔ DXF conversion, natural-language modeling with your own LLM key |
 
 See the full list of **240+ commands** in the [command reference](docs/commands.md).
+
+## What Cota does not do yet
+
+Cota is young, and it is better to know this before you rely on it:
+
+- **No parametric history or sketch constraints** yet: solids are edited directly, not from a feature tree
+  (constraints are on the [roadmap](ROADMAP.md) as an idea).
+- **No assemblies with joints or motion** yet (planned).
+- **STEP is import only**; exporting STEP from Cota solids is an idea on the roadmap.
+- **DWG and DXF export** expands blocks and leaves layouts out; 3D solids read from DWG open as meshes, not as
+  editable solids. Details in [DWG and DXF coverage](docs/dwg-coverage.md).
+- **The AI agent panel is in beta.** Check the geometry it proposes.
+
+If one of these blocks you, say so in [Discussions](https://github.com/mxchristian17/cota/discussions): it helps
+decide what comes next.
 
 ## Quick start
 
@@ -140,7 +176,8 @@ Bug reports, feature requests and pull requests are welcome. Read [CONTRIBUTING.
 Cota is free and has no paid edition. If you or your company use it, you can
 [sponsor its development on GitHub](https://github.com/sponsors/mxchristian17): sponsorship pays for the time that
 goes into new features, file compatibility and fixes, and keeps the project independent. Sponsors are thanked in
-[SUPPORTERS.md](SUPPORTERS.md).
+[SUPPORTERS.md](SUPPORTERS.md). Companies and investors who want to talk about supporting Cota can reach
+[Christian on LinkedIn](https://www.linkedin.com/in/orengiachristian).
 
 Other ways to help, just as valuable: a ⭐ on GitHub, a bug report with the steps to reproduce it, a pull request, or
 telling someone who draws for a living that Cota exists.

@@ -1,5 +1,11 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Questions and help
+    url: https://github.com/mxchristian17/cota/discussions/categories/q-a
+    about: How do I...? Ask in Discussions; answers stay there for the next person.
+  - name: Ideas and show and tell
+    url: https://github.com/mxchristian17/cota/discussions
+    about: Share a drawing you made with Cota or an idea you want to discuss first.
   - name: Security vulnerability
     url: https://github.com/mxchristian17/cota/security/advisories/new
     about: Report security problems privately.

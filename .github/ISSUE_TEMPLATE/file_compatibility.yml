@@ -1,0 +1,56 @@
+name: File does not open right (DWG, DXF, STEP, IGES...)
+description: A file opens with missing or wrong objects, or does not open at all
+labels: [file-compat]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Files from other programs are the hardest part of a CAD, and real examples are
+        how Cota gets better at them. Check [DWG and DXF coverage](https://github.com/mxchristian17/cota/blob/main/docs/dwg-coverage.md)
+        first: it lists what is supported today.
+  - type: dropdown
+    id: format
+    attributes:
+      label: File format
+      options: [DWG, DXF, STEP, IGES, STL, OBJ, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: direction
+    attributes:
+      label: What were you doing?
+      options:
+        - Opening the file in Cota
+        - Saving or exporting from Cota and opening it in another program
+    validations:
+      required: true
+  - type: input
+    id: origin
+    attributes:
+      label: Where does the file come from?
+      description: The program and version that saved it, and the DWG/DXF version if you know it.
+      placeholder: "Saved as DWG 2018 by a desktop CAD"
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong?
+      description: Missing objects, wrong positions, colors or text, an error message... Screenshots of the file in Cota and in the original program help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file
+      description: |
+        Attach it (zip it if GitHub does not accept the extension). **Do not attach confidential drawings.** If you
+        cannot share it, a small file that shows the same problem is just as useful.
+  - type: input
+    id: version
+    attributes:
+      label: Cota version
+      description: Type ABOUT in Cota.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: Chrome 130 on Windows 11
