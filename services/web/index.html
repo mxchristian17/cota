@@ -12,6 +12,18 @@
     <!-- use-credentials: detrás de un acceso con usuario y clave el manifiesto también necesita las credenciales. -->
     <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials" />
     <title>Cota — free CAD in your browser</title>
+    <!-- Vista previa al compartir el link (LinkedIn, X, chats). La imagen va con URL absoluta: los lectores no resuelven
+         rutas relativas. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Cota" />
+    <meta property="og:title" content="Cota — free 2D + 3D CAD in your browser" />
+    <meta property="og:description" content="Draw it, model it, dimension it. Command-line CAD with 3D solids, DWG open and save, and drawing sheets to PDF. No install, no account." />
+    <meta property="og:url" content="https://mxchristian17.github.io/cota/" />
+    <meta property="og:image" content="https://mxchristian17.github.io/cota/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Cota: a road bike frame in 3D next to its dimensioned drawing sheet, with the tagline Draw it, model it, dimension it" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>

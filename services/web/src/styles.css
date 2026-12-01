@@ -3604,3 +3604,150 @@ div.lt-row {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Bienvenida del primer minuto (PRD105): ejemplos, abrir un archivo, primeros comandos. La estaca naranja marca la
+   tarjeta que se va a abrir. */
+.modal.welcome {
+  width: min(820px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: var(--sp-5);
+}
+.welcome-lede {
+  margin: var(--sp-1) 0 0;
+  color: var(--c-text-2);
+  font-size: var(--fs-md);
+}
+.welcome-label {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--track-micro);
+  color: var(--c-text-3);
+}
+.welcome-section {
+  margin-top: var(--sp-2);
+}
+.welcome-examples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.welcome-example {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  color: var(--c-text);
+  font: inherit;
+  background: var(--c-shell);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-3);
+  cursor: pointer;
+}
+.welcome-example img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: var(--c-sunken);
+  border-bottom: 1px solid var(--c-line);
+}
+.welcome-example-title {
+  padding: var(--sp-2) var(--sp-3) 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.welcome-example-note {
+  padding: 2px var(--sp-3) var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+}
+.welcome-example:hover:not(:disabled) {
+  border-color: var(--c-line-strong);
+  box-shadow: inset 0 2px 0 var(--c-stake);
+}
+.welcome-example:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 1px;
+}
+.welcome-example:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+.welcome-example[aria-busy='true'] {
+  opacity: 1;
+  box-shadow: inset 0 2px 0 var(--c-stake);
+}
+.welcome-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+}
+.welcome-path {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  background: var(--c-shell);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-3);
+}
+.welcome-path .welcome-label {
+  margin: 0;
+}
+.welcome-path p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.welcome-path .btn {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.welcome-formats {
+  font-family: var(--font-mono);
+  color: var(--c-text);
+  letter-spacing: 0.02em;
+}
+.welcome-commands {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.welcome-commands li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.welcome-commands code {
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  color: var(--c-text);
+  white-space: nowrap;
+  background: var(--c-sunken);
+  border-radius: var(--r-1);
+}
+.welcome-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+.welcome-footer a {
+  color: var(--c-ink-text);
+}
+@media (max-width: 720px) {
+  .welcome-examples,
+  .welcome-paths {
+    grid-template-columns: 1fr;
+  }
+}

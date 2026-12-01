@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { docsSite } from './tools/docsSite'
 import { serviceWorker } from './tools/serviceWorker'
+import { examples } from './tools/examples'
 import { occtGlueStub, occtModule, occtVersion } from './tools/occtModule'
 
 // Destino del backend para el proxy de dev. En Docker: http://api:8000.
@@ -13,7 +14,8 @@ export default defineConfig({
   // Ruta base del sitio: `/` en local; la demo en GitHub Pages se publica bajo `/<repositorio>/`.
   base: process.env.COTA_BASE || '/',
   // La app es instalable (PWA): el service worker se genera en el build. Las docs (`/docs/`) son páginas estáticas aparte.
-  plugins: [react(), docsSite(), occtModule(process.env.COTA_BASE || '/'), occtGlueStub(), serviceWorker()],
+  // Los ejemplos de la bienvenida salen de `examples/` de la raíz del repositorio.
+  plugins: [react(), docsSite(), examples(), occtModule(process.env.COTA_BASE || '/'), occtGlueStub(), serviceWorker()],
   // Núcleo de sólidos exacto (OpenCascade): su versión arma la ruta del módulo `occt/<versión>/`. Vite no lo pre-empaqueta.
   define: { __OCCT_VERSION__: JSON.stringify(occtVersion()) },
   optimizeDeps: { exclude: ['occt-wasm'] },

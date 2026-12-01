@@ -4,6 +4,9 @@ Sample drawings made in Cota by typing commands, the same way a user would. Open
 `OPEN` (the file picker; with a working folder or an account, pick *Device*). The drawings use Spanish layer names and title blocks (IRAM drafting standard), which is
 also a good example of how to set up your own.
 
+The welcome screen of the app offers three of these drawings with a small picture each (`*-thumb.jpg`, 640 × 400,
+cropped from the full images).
+
 `#` before a coordinate means absolute; `↵` means <kbd>Enter</kbd>.
 
 ## Bearing support — 3D part and drawing sheet
