@@ -80,7 +80,7 @@ Every example comes with its `.cota` file and the commands used to make it: see 
 | **Drawing production** | Layouts and paper space, scaled viewports, base and projected views from the 3D model, profiles and flat shots, shaded views, title blocks with fields and attributes, page setup, plot and multi-page publish to vector PDF with lineweights |
 | **Interface** | 23 classic toolbars with icons (dockable on any edge or floating), menus for every command, command line with history and completion, clean screen, full screen; your setup is remembered |
 | **Organization** | Layers (color, linetype, lineweight, freeze, lock, plot), linetype library, layer tools, drawing properties |
-| **Files** | Native `.cota` (JSON), DWG open and save in the browser (no server), DXF import and export, OBJ import and export, STL, STEP and IGES open and import, PDF |
+| **Files** | Native `.cota` (JSON), DWG open and save in the browser (no server), DXF import and export, OBJ import and export, STL, STEP open, import and export as exact solids, IGES open and import, PDF |
 | **App** | Installable (PWA): own window without the address bar, desktop shortcut, works offline |
 | **Optional server** | Accounts, documents stored in a database, DWG ↔ DXF conversion, natural-language modeling with your own LLM key |
 
@@ -93,9 +93,8 @@ Cota is young, and it is better to know this before you rely on it:
 - **No parametric history or sketch constraints** yet: solids are edited directly, not from a feature tree
   (constraints are on the [roadmap](ROADMAP.md) as an idea).
 - **No assemblies with joints or motion** yet (planned).
-- **STEP is import only**; exporting STEP from Cota solids is an idea on the roadmap.
-- **DWG and DXF export** expands blocks and leaves layouts out; 3D solids read from DWG open as meshes, not as
-  editable solids. Details in [DWG and DXF coverage](docs/dwg-coverage.md).
+- **DWG and DXF export** expands blocks and leaves layouts out (planned). Details in
+  [DWG and DXF coverage](docs/dwg-coverage.md).
 - **The AI agent panel is in beta.** Check the geometry it proposes.
 
 If one of these blocks you, say so in [Discussions](https://github.com/mxchristian17/cota/discussions): it helps
@@ -197,7 +196,7 @@ to the provider whose API key you configure.
 
 Cota is provided "as is", without warranty of any kind (sections 7 and 8 of the license). Check dimensions and
 drawings before you manufacture or build from them. Geometry proposed by the AI feature can be wrong, and DWG
-conversion can lose data (3D solids stored as ACIS data open as meshes, not as editable solids).
+conversion can lose data (see [DWG and DXF coverage](docs/dwg-coverage.md)).
 
 ## License and credits
 
