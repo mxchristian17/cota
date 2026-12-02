@@ -54,6 +54,14 @@ describe('Herramientas del agente', () => {
     expect((h.doc.getEntity(id) as { props: { center: number[] } }).props.center).toEqual([0, 20, 0])
   })
 
+  it('capture_view: imagen si hay vista, error si no hay una activa y una nota si no hay vistas (sin WebGL)', async () => {
+    const { host } = setup()
+    const note = await runTool(host, 'capture_view', {})
+    expect(note).toEqual({ text: expect.stringContaining('Images are not available here') })
+    expect(await runTool({ ...host, captureView: () => null }, 'capture_view', {})).toEqual({ text: 'No view to capture.', isError: true })
+    expect((await runTool({ ...host, captureView: () => 'data:image/png;base64,AA==' }, 'capture_view', {})).image).toBe('data:image/png;base64,AA==')
+  })
+
   it('get_drawing resume el dibujo; read_doc da guías y listados de comandos por menú', async () => {
     const { host } = setup()
     await runTool(host, 'run_commands', { script: 'BOX 0,0,0 10,10,0 5' })

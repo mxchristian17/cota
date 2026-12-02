@@ -1,0 +1,125 @@
+import { circlesAt, onlyTypes, OUTLINE, type EvalCase } from './types'
+
+/** Dibujo 2D desde cero: contornos, agujeros, patrones y capas. */
+export const DRAW_2D: EvalCase[] = [
+  {
+    id: '2d-plate-holes',
+    category: 'draw2d',
+    title: 'Plate with four corner holes',
+    prompt: 'Draw a 120 × 80 mm plate outline with its lower left corner at 0,0 and a Ø10 hole 10 mm in from each corner.',
+    checks: [
+      { kind: 'count', where: OUTLINE, eq: 1 },
+      { kind: 'count', where: { type: 'CIRCLE', radius: 5 }, eq: 4 },
+      ...circlesAt(5, [[10, 10], [110, 10], [110, 70], [10, 70]]),
+      { kind: 'extents', min: [0, 0, 0], max: [120, 80, 0] },
+      onlyTypes('RECTANGLE', 'POLYLINE', 'CIRCLE'),
+    ],
+    budget: 6,
+    video: true,
+  },
+  {
+    id: '2d-hex-nut',
+    category: 'draw2d',
+    title: 'Hex nut in plan',
+    prompt: 'Draw the plan view of an M12 hex nut centred at 0,0: a hexagon 19 mm across flats, with two flats horizontal, and a Ø12 hole.',
+    checks: [
+      { kind: 'count', where: { type: 'POLYLINE', closed: true }, eq: 1 },
+      // Hexágono de apotema 9,5: 2·√3·9,5².
+      { kind: 'area', where: { type: 'POLYLINE' }, value: 2 * Math.sqrt(3) * 9.5 ** 2 },
+      { kind: 'extents', where: { type: 'POLYLINE' }, min: [-9.5 / Math.cos(Math.PI / 6), -9.5, 0], max: [9.5 / Math.cos(Math.PI / 6), 9.5, 0] },
+      ...circlesAt(6, [[0, 0]]),
+      onlyTypes('POLYLINE', 'CIRCLE'),
+    ],
+    budget: 6,
+    video: true,
+  },
+  {
+    id: '2d-slot',
+    category: 'draw2d',
+    title: 'Slot as one closed polyline',
+    prompt: 'Draw a slot as one closed polyline: 60 mm between the centres of its round ends, 16 mm wide, horizontal and centred at 0,0.',
+    checks: [
+      { kind: 'count', where: { type: 'POLYLINE', closed: true }, eq: 1 },
+      { kind: 'area', where: { type: 'POLYLINE' }, value: 60 * 16 + Math.PI * 8 ** 2 },
+      { kind: 'extents', min: [-38, -8, 0], max: [38, 8, 0] },
+      onlyTypes('POLYLINE'),
+    ],
+    budget: 6,
+    video: true,
+  },
+  {
+    id: '2d-gasket',
+    category: 'draw2d',
+    title: 'Flange gasket with six bolt holes',
+    prompt: 'Draw a flange gasket centred at 0,0: outside Ø150, inside Ø80 and six Ø12 bolt holes on a Ø120 bolt circle, the first one on the +X axis.',
+    checks: [
+      ...circlesAt(75, [[0, 0]]),
+      ...circlesAt(40, [[0, 0]]),
+      { kind: 'count', where: { type: 'CIRCLE', radius: 6 }, eq: 6 },
+      ...circlesAt(6, [[60, 0], [-60, 0], [30, 60 * Math.sin(Math.PI / 3)]]),
+      { kind: 'extents', min: [-75, -75, 0], max: [75, 75, 0] },
+      onlyTypes('CIRCLE'),
+    ],
+    budget: 6,
+    video: true,
+  },
+  {
+    id: '2d-l-profile',
+    category: 'draw2d',
+    title: 'L profile',
+    prompt: 'Draw an L-shaped profile as one closed polyline starting at 0,0: 80 mm wide, 60 mm tall, both legs 15 mm thick.',
+    checks: [
+      { kind: 'count', where: { type: 'POLYLINE', closed: true }, eq: 1 },
+      { kind: 'area', where: { type: 'POLYLINE' }, value: 80 * 15 + 15 * 45 },
+      { kind: 'extents', min: [0, 0, 0], max: [80, 60, 0] },
+      onlyTypes('POLYLINE'),
+    ],
+    budget: 6,
+    video: false,
+  },
+  {
+    id: '2d-rounded-plate',
+    category: 'draw2d',
+    title: 'Plate with rounded corners',
+    prompt: 'Draw a 100 × 50 mm rectangle with its lower left corner at 0,0 and round its four corners with an 8 mm radius.',
+    checks: [
+      { kind: 'count', where: OUTLINE, eq: 1 },
+      // Cada esquina redondeada le quita (4 − π)·r²/4 al rectángulo.
+      { kind: 'area', where: OUTLINE, value: 100 * 50 - (4 - Math.PI) * 8 ** 2 },
+      { kind: 'extents', min: [0, 0, 0], max: [100, 50, 0] },
+      onlyTypes('RECTANGLE', 'POLYLINE'),
+    ],
+    budget: 6,
+    video: true,
+  },
+  {
+    id: '2d-hole-grid',
+    category: 'draw2d',
+    title: 'Grid of holes',
+    prompt: 'Draw a grid of Ø6 holes: 3 rows and 5 columns, 20 mm apart, with the first hole centred at 10,10.',
+    checks: [
+      { kind: 'count', where: { type: 'CIRCLE', radius: 3 }, eq: 15 },
+      ...circlesAt(3, [[10, 10], [90, 10], [90, 50], [10, 50]]),
+      { kind: 'extents', min: [7, 7, 0], max: [93, 53, 0] },
+      onlyTypes('CIRCLE'),
+    ],
+    budget: 6,
+    video: true,
+  },
+  {
+    id: '2d-axes-layer',
+    category: 'draw2d',
+    title: 'Circle with centre lines on their own layer',
+    prompt:
+      'Create a layer called Axes, red, with the CENTER linetype. Draw a Ø100 circle at 0,0 on layer 0, and its two centre lines on layer Axes, 10 mm longer than the circle on each side.',
+    checks: [
+      { kind: 'layer', name: 'Axes', color: 'red', linetype: 'CENTER' },
+      { kind: 'count', where: { type: 'LINE', layer: 'Axes', length: 120 }, eq: 2 },
+      ...circlesAt(50, [[0, 0]], { layer: '0' }),
+      { kind: 'extents', min: [-60, -60, 0], max: [60, 60, 0] },
+      onlyTypes('LINE', 'CIRCLE'),
+    ],
+    budget: 8,
+    video: true,
+  },
+]

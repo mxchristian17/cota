@@ -208,6 +208,8 @@ export interface AppState {
   commandLineCompact: boolean
   /** Cubo de vistas visible (NAVVCUBE). */
   viewCubeOn: boolean
+  /** No mostrar el email de la cuenta en la barra superior (al compartir pantalla o grabar). */
+  hideAccount: boolean
   /** Panel del agente abierto (abierto la primera vez) y pestaña "Agents" a la derecha cuando está cerrado. */
   agentOpen: boolean
   agentTab: boolean
@@ -467,7 +469,7 @@ export interface AppState {
   setLayerNewVpFreeze: (id: string, frozen: boolean) => void
   toggleAutosave: () => void
   /** Ajustes de pantalla: pantalla limpia, línea de comandos compacta, cubo de vistas. */
-  setScreen: (patch: { cleanScreen?: boolean; commandLineCompact?: boolean; viewCubeOn?: boolean; viewNetStd?: ProjStd; mobileView?: boolean }) => void
+  setScreen: (patch: { cleanScreen?: boolean; commandLineCompact?: boolean; viewCubeOn?: boolean; viewNetStd?: ProjStd; mobileView?: boolean; hideAccount?: boolean }) => void
   redraw: () => void
   openAi: () => void
   closeAi: () => void
@@ -1865,6 +1867,7 @@ export const useStore = create<AppState>((set, get) => {
       commandLineCompact: s.commandLineCompact,
       cmdHeight: s.cmdHeight,
       viewCubeOn: s.viewCubeOn,
+      hideAccount: s.hideAccount,
       viewNetStd: s.viewNetStd,
       toolIconSize: s.toolIconSize,
       agentOpen: s.agentOpen,
@@ -1927,6 +1930,7 @@ export const useStore = create<AppState>((set, get) => {
     if (typeof d.commandLineCompact === 'boolean') patch.commandLineCompact = d.commandLineCompact
     if (typeof d.cmdHeight === 'number' && d.cmdHeight >= 48 && d.cmdHeight <= 400) patch.cmdHeight = d.cmdHeight
     if (typeof d.viewCubeOn === 'boolean') patch.viewCubeOn = d.viewCubeOn
+    if (typeof d.hideAccount === 'boolean') patch.hideAccount = d.hideAccount
     if (typeof d.agentOpen === 'boolean') patch.agentOpen = d.agentOpen
     if (typeof d.agentTab === 'boolean') patch.agentTab = d.agentTab
     if (d.viewMode === 'auto' || d.viewMode === 'mobile' || d.viewMode === 'full') patch.viewMode = d.viewMode
@@ -2122,6 +2126,7 @@ export const useStore = create<AppState>((set, get) => {
     cleanScreen: false,
     commandLineCompact: false,
     viewCubeOn: true,
+    hideAccount: false,
     // Primera visita: abierto sólo si la ventana deja lugar al dibujo (la preferencia guardada manda después).
     agentOpen: typeof window === 'undefined' ? true : agentOpensByDefault(window.innerWidth),
     agentTab: true,
