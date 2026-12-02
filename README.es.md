@@ -17,7 +17,7 @@ sin instalar, sin cuenta, sin licencia.
 [Documentación (en inglés)](https://mxchristian17.github.io/cota/docs/) ·
 [**Sponsor**](https://github.com/sponsors/mxchristian17)
 
-[![Un cuadro de bicicleta de ruta en Cota: el modelo 3D con sólidos exactos abiertos desde un STEP y su lámina con vistas lateral y superior, cotas, tabla de tubos, notas y rótulo](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
+[![Un cuadro de bicicleta de ruta en Cota: el modelo 3D con sólidos exactos abiertos desde un STEP y su plano técnico con vistas lateral y superior, cotas, tabla de piezas, notas y rótulo](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
 
 </div>
 
@@ -30,7 +30,7 @@ sin instalar, sin cuenta, sin licencia.
   Enter. Si usaste un CAD clásico de escritorio, ya sabés usar Cota.
 - **2D y 3D en el mismo dibujo.** Perfiles que se extruyen o revolucionan en sólidos, booleanas, empalmes y
   chaflanes de aristas, rotar, simetría y matrices en cualquier vista.
-- **Del modelo a la lámina.** Layouts con ventanas a escala, vistas proyectadas desde el 3D, líneas ocultas, acotación
+- **Del modelo al plano.** Layouts con ventanas a escala, vistas proyectadas desde el 3D, líneas ocultas, acotación
   automática, rótulos con campos y salida a PDF vectorial.
 - **Corre en cualquier lado.** Es una web app estática: abrís el navegador y dibujás, o la instalás como app con su
   propia ventana y uso sin conexión. Tus dibujos son archivos `.cota` en tu disco. Abre y guarda DWG en el navegador.
@@ -52,8 +52,8 @@ sin instalar, sin cuenta, sin licencia.
 
 | | | |
 | --- | --- | --- |
-| [![Disco de freno ventilado y perforado con su maza, espárragos y pinza de cuatro pistones](examples/freno-disco.png)](examples/README.md#disc-brake--3d-assembly) | [![Dos vigas IPE 100 empalmadas con chapas de testa y cuatro bulones](examples/empalme-ipe100.png)](examples/README.md#bolted-splice-of-two-ipe-100-beams--3d-assembly) | [![Lámina de un soporte de rodamiento con vistas proyectadas, cotas y rótulo](examples/soporte-rodamiento-lamina.png)](examples/README.md#bearing-support--3d-part-and-drawing-sheet) |
-| Freno a disco: 23 sólidos hechos con comandos | Empalme abulonado de dos IPE 100 | Soporte de rodamiento: de la pieza 3D a la lámina acotada |
+| [![Disco de freno ventilado y perforado con su maza, espárragos y pinza de cuatro pistones](examples/freno-disco.png)](examples/README.md#disc-brake--3d-assembly) | [![Dos vigas IPE 100 empalmadas con chapas de testa y cuatro bulones](examples/empalme-ipe100.png)](examples/README.md#bolted-splice-of-two-ipe-100-beams--3d-assembly) | [![Plano de un soporte de rodamiento con vistas proyectadas, cotas y rótulo](examples/soporte-rodamiento-lamina.png)](examples/README.md#bearing-support--3d-part-and-drawing-sheet) |
+| Freno a disco: 23 sólidos hechos con comandos | Empalme abulonado de dos IPE 100 | Soporte de rodamiento: de la pieza 3D al plano acotado |
 
 Cada ejemplo trae su archivo `.cota` y los comandos con que se hizo: ver [ejemplos](examples/README.md).
 
@@ -61,9 +61,8 @@ Cada ejemplo trae su archivo `.cota` y los comandos con que se hizo: ver [ejempl
 
 - **Sin historial paramétrico ni restricciones de croquis** por ahora: los sólidos se editan directamente.
 - **Sin ensambles con uniones ni movimiento** todavía (planificado).
-- **STEP sólo se importa**; exportar STEP está como idea en el [roadmap](ROADMAP.md).
-- **La exportación DWG y DXF** explota los bloques y deja afuera los layouts; los sólidos 3D leídos de DWG se abren
-  como mallas. Detalle en [cobertura DWG y DXF](docs/dwg-coverage.md).
+- **La exportación DWG y DXF** explota los bloques y deja afuera los layouts (planificado). Detalle en
+  [cobertura DWG y DXF](docs/dwg-coverage.md).
 - **El panel de agentes de IA está en beta.** Revisá la geometría que propone.
 
 Si algo de esto te frena, contalo en [Discussions](https://github.com/mxchristian17/cota/discussions): ayuda a

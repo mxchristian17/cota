@@ -24,6 +24,16 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 - `capture_view` where there is no 3D view returns a note, not an error, so the agent goes on with `query_objects`
   and `describe_object`.
 
+## [2.53.0] — 2026-12-01
+
+### Added
+- **Welcome screen**: the first time Cota opens with an empty drawing, it offers three ways to start: open one of the
+  example drawings (a road bike frame with its sheets, a disc brake, a bearing support), choose your own DWG, DXF,
+  STEP, IGES, STL or OBJ file, or type four commands that model a plate with a hole. It shows once; `WELCOME` (Help
+  menu) opens it again, and `?welcome=1` in the address shows it on start.
+- **Link previews**: a link to the online app shared on LinkedIn, X or a chat shows the Cota picture, title and
+  description.
+
 ## [2.52.2] — 2026-11-27
 
 ### Fixed

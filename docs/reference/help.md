@@ -1,5 +1,17 @@
 # Help commands
 
+## WELCOME
+
+Opens the welcome screen: example drawings to open (when the site has them), a button to open your own DWG, DXF,
+STEP, IGES, STL or OBJ file, and the first commands to draw a plate with a hole. It shows by itself the first time
+Cota opens with an empty drawing; once you close it, use WELCOME to see it again.
+
+**Aliases** none · **Menu** Help
+
+**Notes**
+
+- Adding `?welcome=1` to the address opens it on start, even if you closed it before.
+
 ## HELP
 
 Opens the help panel and lists every command with its aliases and description in the command line.

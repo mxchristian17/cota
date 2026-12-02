@@ -17,7 +17,7 @@ sem instalar, sem conta, sem licença.
 [Documentação (em inglês)](https://mxchristian17.github.io/cota/docs/) ·
 [**Patrocine**](https://github.com/sponsors/mxchristian17)
 
-[![Um quadro de bicicleta de estrada no Cota: o modelo 3D com sólidos exatos abertos de um STEP e sua prancha com vistas lateral e superior, cotas, tabela de tubos, notas e carimbo](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
+[![Um quadro de bicicleta de estrada no Cota: o modelo 3D com sólidos exatos abertos de um STEP e sua prancha com vistas lateral e superior, cotas, tabela de peças, notas e carimbo](docs/images/hero.png)](examples/README.md#road-bike-frame-size-56--exact-solids-from-a-step-and-two-drawing-sheets)
 
 </div>
 
@@ -61,9 +61,8 @@ Cada exemplo vem com seu arquivo `.cota` e os comandos usados: veja os [exemplos
 
 - **Sem histórico paramétrico nem restrições de esboço** por enquanto: os sólidos são editados diretamente.
 - **Sem montagens com juntas ou movimento** ainda (planejado).
-- **STEP só é importado**; exportar STEP é uma ideia no [roadmap](ROADMAP.md).
-- **A exportação DWG e DXF** explode os blocos e deixa os layouts de fora; sólidos 3D lidos de DWG abrem como
-  malhas. Detalhes em [cobertura DWG e DXF](docs/dwg-coverage.md).
+- **A exportação DWG e DXF** explode os blocos e deixa os layouts de fora (planejado). Detalhes em
+  [cobertura DWG e DXF](docs/dwg-coverage.md).
 - **O painel de agentes de IA está em beta.** Confira a geometria que ele propõe.
 
 Se algo disso te impede, conte em [Discussions](https://github.com/mxchristian17/cota/discussions): ajuda a decidir
