@@ -8,6 +8,9 @@ import { useStore } from '../store/store'
 import { agentVisible } from '../core/ui/phone'
 import { isPhone } from './appWindow'
 import { UiIcon } from './uiIcons'
+import { AgentTurnCard } from './AgentTurnCard'
+import { AgentMarkdown } from './agentMarkdown'
+import { slug } from '../agent/turns'
 
 /**
  * Panel del agente (colapsable, a la derecha): conversación con un LLM que maneja Cota con las herramientas del
@@ -73,6 +76,18 @@ function AgentBody() {
     return () => clearTimeout(t)
   }, [s.promptSeq])
 
+  // Un lote por aprobar lleva el foco a Run (Enter lo corre, Esc lo rechaza), salvo que el usuario esté escribiendo en
+  // otro lado (un campo con texto, la línea de comandos a medio escribir): ahí un Enter suyo no debe aprobar nada.
+  const runBtn = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const pendingScript = s.pending?.script
+  useEffect(() => {
+    if (pendingScript === undefined) return
+    const a = document.activeElement
+    const idleCommandLine = a instanceof HTMLInputElement && a.dataset.testid === 'command-input' && !a.value
+    if (!a || a === document.body || idleCommandLine || panel.current?.contains(a)) runBtn.current?.focus()
+  }, [pendingScript])
+
   // El mensaje se borra sólo si se mandó: sin clave queda escrito y se muestran los ajustes con el foco en la clave.
   const openKeySettings = () => {
     setShowSettings(true)
@@ -93,7 +108,7 @@ function AgentBody() {
   }
 
   return (
-    <aside className="agent-panel" data-testid="agent-panel">
+    <aside className="agent-panel" data-testid="agent-panel" ref={panel}>
       <div className="agent-head">
         <strong>Agent</strong>
         <span className="agent-beta" title="Beta: the agent is new and can make mistakes; check what it builds.">beta</span>
@@ -120,6 +135,7 @@ function AgentBody() {
           <UiIcon name="close" />
         </button>
       </div>
+      {conv && <ConversationActions id={conv.id} title={conv.title} />}
       {showSettings && <Settings onDone={() => setShowSettings(false)} focusKey={focusKey} />}
       {s.external.on && (
         <div className={`agent-ext-bar agent-ext-${s.external.status}`} data-testid="agent-external-bar">
@@ -148,7 +164,7 @@ function AgentBody() {
           Compact
         </button>
       </div>
-      <div className="agent-feed" data-testid="agent-feed">
+      <div className="agent-feed" data-testid="agent-feed" role="log" aria-live="polite" aria-relevant="additions">
         {!s.feed.length && (
           <div className="empty-state">
             <UiIcon name="agent" />
@@ -170,6 +186,13 @@ function AgentBody() {
                 {i === s.feed.length - 1 && !s.running && remedy(f)}
               </div>
             )
+          if (f.kind === 'turn') return <AgentTurnCard key={i} item={f} index={i} />
+          if (f.kind === 'assistant')
+            return (
+              <div key={i} className="agent-msg agent-assistant">
+                <AgentMarkdown text={f.text} />
+              </div>
+            )
           if (f.kind === 'check')
             return (
               <div key={i} className="agent-check" data-testid="agent-check">
@@ -186,14 +209,28 @@ function AgentBody() {
           )
         })}
         {s.pending && (
-          <div className="agent-approve" data-testid="agent-approve">
-            <div className="muted">Run these commands?</div>
+          <div
+            className="agent-approve"
+            data-testid="agent-approve"
+            role="group"
+            aria-label="Run these commands?"
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return
+              e.preventDefault()
+              e.stopPropagation()
+              s.answer(false)
+            }}
+          >
+            <div className="muted">Run these commands? (Enter runs, Esc rejects)</div>
             <pre>{s.pending.script}</pre>
+            <div className={`agent-preview${s.pending.preview?.kind === 'ghost' ? ' agent-preview-ghost' : ''}`} data-testid="agent-preview">
+              {s.pending.line ?? 'Preparing the preview…'}
+            </div>
             <div className="agent-row">
               <button className="btn ghost" onClick={() => s.answer(false)} data-testid="agent-reject">
                 Reject
               </button>
-              <button className="btn primary" onClick={() => s.answer(true)} data-testid="agent-accept">
+              <button ref={runBtn} className="btn primary" onClick={() => s.answer(true)} onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} data-testid="agent-accept">
                 Run
               </button>
             </div>
@@ -235,6 +272,89 @@ function AgentBody() {
         </div>
       </div>
     </aside>
+  )
+}
+
+/** Renombrar, exportar (JSON sin keys) y borrar la conversación abierta. */
+function ConversationActions({ id, title }: { id: string; title: string }) {
+  const { renameChat, deleteChat, exportChat, running } = useAgentStore()
+  const [mode, setMode] = useState<'idle' | 'rename' | 'delete'>('idle')
+  const [name, setName] = useState(title)
+  const download = async () => {
+    const json = await exportChat(id)
+    if (!json) return
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${slug(title)}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  if (mode === 'rename')
+    return (
+      <form
+        className="agent-conv-actions"
+        onSubmit={(e) => {
+          e.preventDefault()
+          renameChat(id, name)
+          setMode('idle')
+        }}
+      >
+        <input
+          className="field"
+          value={name}
+          autoFocus
+          aria-label="Conversation name"
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Escape') setMode('idle')
+          }}
+          data-testid="agent-rename-input"
+        />
+        <button className="btn btn-sm primary" type="submit" data-testid="agent-rename-save">
+          Save
+        </button>
+      </form>
+    )
+  if (mode === 'delete')
+    return (
+      <div className="agent-conv-actions" role="alert">
+        <span>Delete this conversation? The drawing keeps what was built.</span>
+        <button className="btn btn-sm" onClick={() => setMode('idle')}>
+          Cancel
+        </button>
+        <button
+          className="btn btn-sm danger"
+          onClick={() => {
+            setMode('idle')
+            void deleteChat(id)
+          }}
+          data-testid="agent-delete-confirm"
+        >
+          Delete
+        </button>
+      </div>
+    )
+  return (
+    <div className="agent-conv-actions">
+      <button
+        className="btn btn-sm"
+        onClick={() => {
+          setName(title)
+          setMode('rename')
+        }}
+        data-testid="agent-rename"
+      >
+        Rename
+      </button>
+      <button className="btn btn-sm" onClick={() => void download()} title="Download it as JSON, without API keys (it can become an evaluation case)" data-testid="agent-export">
+        Export
+      </button>
+      <button className="btn btn-sm" disabled={running} onClick={() => setMode('delete')} data-testid="agent-delete">
+        Delete
+      </button>
+    </div>
   )
 }
 

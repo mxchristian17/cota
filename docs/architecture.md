@@ -168,7 +168,7 @@ FastAPI, SQLModel, Alembic. Endpoints (all under `/api` when proxied):
 | `config` | `GET/PUT /config` (user settings) |
 | `convert` | `GET /convert/status`, `POST /convert/dwg-to-dxf`, `POST /convert/dxf-to-dwg` |
 | `ai` | `GET/PUT /ai/config` (the user's LLM provider and key) |
-| `agent` | `POST /agent/step`, `GET /agent/conversations`, `PUT /agent/conversations/{id}` |
+| `agent` | `POST /agent/step`, `GET /agent/conversations`, `PUT /agent/conversations/{id}`, `DELETE /agent/conversations/{id}` |
 | system | `GET /health` |
 
 Sessions are JWTs in an HTTP-only cookie. User LLM keys are encrypted with Fernet. `/agent/step` makes one model

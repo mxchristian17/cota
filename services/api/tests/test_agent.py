@@ -104,6 +104,16 @@ def test_conversations_are_saved_per_user(client: TestClient) -> None:
     assert client.get("/agent/conversations", headers=b).json() == []
 
 
+def test_a_user_deletes_only_their_own_conversations(client: TestClient) -> None:
+    a = auth_headers(client, "a@example.com")
+    b = auth_headers(client, "b@example.com")
+    client.put("/agent/conversations/c1", json={"title": "Plate", "messages": [], "context": 0}, headers=a)
+    assert client.delete("/agent/conversations/c1", headers=b).status_code == 404
+    assert client.delete("/agent/conversations/c1", headers=a).status_code == 204
+    assert client.get("/agent/conversations", headers=a).json() == []
+    assert client.delete("/agent/conversations/c1", headers=a).status_code == 404
+
+
 def test_pydantic_ai_categories_are_recognized_by_name() -> None:
     # pydantic-ai ≥ 2 clasifica las fallas aunque no traigan estado HTTP (p. ej. errores dentro de un stream).
     class ModelContextWindowExceededError(RuntimeError):

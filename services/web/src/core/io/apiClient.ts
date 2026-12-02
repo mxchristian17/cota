@@ -143,6 +143,7 @@ export const api = {
   agentConversations: () => request<Array<{ id: string; title: string; messages: unknown[]; context: number; updated_at: string }>>('GET', '/agent/conversations'),
   putAgentConversation: (id: string, c: { title: string; messages: unknown[]; context: number }) =>
     request<{ id: string }>('PUT', `/agent/conversations/${encodeURIComponent(id)}`, c),
+  deleteAgentConversation: (id: string) => request<void>('DELETE', `/agent/conversations/${encodeURIComponent(id)}`),
   // Conversión DWG<->DXF (requiere binario en el backend).
   convertStatus: () => request<{ dwgToDxf: boolean; dxfToDwg: boolean }>('GET', '/convert/status'),
   dwgToDxf: (dwg: ArrayBuffer) =>

@@ -14,6 +14,9 @@ import { connectExternal, EXTERNAL_PORT, type ExternalStatus } from './external'
 import { AGENT_STORAGE } from './storage'
 import { classifyError, type AgentError, type ErrorRemedy } from './errors'
 import { modelInfo, shouldCompact, type ModelInfo } from './models'
+import { previewLine, type BatchPreview } from './preview'
+import { exportConversation, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
+import type { AgentUndoMark } from '../store/store'
 
 /**
  * Estado del panel del agente (modo navegador): ajustes, conversaciones guardadas en IndexedDB (no se pierden al
@@ -49,6 +52,8 @@ export type FeedItem =
   | { kind: 'note'; text: string }
   | { kind: 'tool'; name: string; summary: string; isError?: boolean }
   | { kind: 'check'; scope: 'batch' | 'turn'; lines: string[] }
+  /** Tarjeta del turno: resumen, advertencias, uso y el paso para deshacerlo entero. Sólo en esta sesión. */
+  | { kind: 'turn'; turn: TurnSummary; undo: AgentUndoMark | null; undone?: boolean }
 
 const toolItem = (name: string, text: string, isError?: boolean): FeedItem => ({ kind: 'tool', name, summary: text.split('\n')[0].slice(0, 120), isError })
 const checkItem = (scope: 'batch' | 'turn', ws: GeometryWarning[]): FeedItem => ({ kind: 'check', scope, lines: warningLines(ws, 5) })
@@ -115,8 +120,8 @@ interface AgentState {
   currentId: string | null
   feed: FeedItem[]
   running: boolean
-  /** Lote esperando aprobación (modo preguntar). */
-  pending: { script: string; resolve: (ok: boolean) => void } | null
+  /** Lote esperando aprobación (modo preguntar), con su vista previa cuando está lista (`preview` null: calculándose). */
+  pending: { script: string; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null } | null
   /** Key escrita esperando la decisión de guardarla o no. */
   keyAwaitingDecision: string | null
   /** Agente externo (OpenCode, Claude Code…) por el puente MCP: encendido, puerto y estado de la conexión. */
@@ -139,10 +144,27 @@ interface AgentState {
   answer: (ok: boolean) => void
   newChat: () => void
   openChat: (id: string) => void
+  renameChat: (id: string, title: string) => void
+  /** Borra la conversación (en el navegador o en el servidor). */
+  deleteChat: (id: string) => Promise<void>
+  /** La conversación en JSON, sin keys (sirve de borrador de caso de la eval). */
+  exportChat: (id: string) => Promise<string | null>
+  /** Muestra en la vista lo que tocó un turno (resaltado temporal). */
+  showTurn: (ids: string[]) => void
+  /** Deshace el turno de la tarjeta `index` del panel, en un paso. */
+  undoTurn: (index: number) => void
   compact: () => Promise<boolean>
 }
 
 let abort: AbortController | null = null
+/** Vista previa en curso: la respuesta a la aprobación espera a que termine (el lote no corre sobre la copia). */
+let previewDone: Promise<unknown> = Promise.resolve()
+let highlightTimer: ReturnType<typeof setTimeout> | undefined
+/** Cuánto dura el resaltado de lo que tocó un turno. */
+const HIGHLIGHT_MS = 4000
+/** Conversaciones cuyo último turno se deshizo: el próximo mensaje se lo dice al modelo. */
+const undoneIn = new Set<string>()
+export const UNDONE_NOTE = '(I undid your last turn: the drawing is back to how it was before it.)'
 let stopExternal: (() => void) | null = null
 const EXTERNAL_KEY = 'cota.agent.external'
 
@@ -176,7 +198,7 @@ function browserHost(): AgentHost {
 function feedOf(messages: ChatMessage[]): FeedItem[] {
   const out: FeedItem[] = []
   for (const m of messages) {
-    if (m.role === 'user') out.push({ kind: 'user', text: m.text })
+    if (m.role === 'user') out.push({ kind: 'user', text: m.text.startsWith(UNDONE_NOTE) ? m.text.slice(UNDONE_NOTE.length).trimStart() : m.text })
     else if (m.role === 'assistant') {
       if (m.text) out.push({ kind: 'assistant', text: m.text })
     } else for (const r of m.results) out.push(toolItem(r.name, r.text, r.isError), ...storedWarnings(r.text))
@@ -207,6 +229,31 @@ export const useAgentStore = create<AgentState>((set, get) => {
   }
 
   const push = (...items: FeedItem[]) => set({ feed: [...get().feed, ...items] })
+  /** Resaltado temporal de objetos del dibujo (lo que tocó un turno). */
+  const highlight = (ids: string[]) => {
+    clearTimeout(highlightTimer)
+    useStore.getState().setAgentOverlay(ids.length ? { ghosts: [], marks: ids, tone: 'touched' } : null)
+    if (ids.length) highlightTimer = setTimeout(() => useStore.getState().agentOverlay?.tone === 'touched' && useStore.getState().setAgentOverlay(null), HIGHLIGHT_MS)
+  }
+  /**
+   * Pide aprobación de un lote (*Ask*) y, mientras, lo prueba: la vista muestra el fantasma de lo que haría. Si la
+   * vista previa no puede (lote pesado, comando sensible…), la tarjeta dice por qué y queda sólo el texto.
+   */
+  const ask = (script: string): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      set({ pending: { script, resolve, preview: null, line: null } })
+      const run = useStore
+        .getState()
+        .previewScript(script)
+        .catch((err: unknown): BatchPreview => ({ kind: 'text', reason: `The preview failed (${(err as Error).message}).` }))
+        .then((preview) => {
+          const p = get().pending
+          if (p?.resolve !== resolve) return // ya se respondió
+          set({ pending: { ...p, preview, line: previewLine(preview) } })
+          if (preview.kind === 'ghost') useStore.getState().setAgentOverlay({ ghosts: [...preview.created, ...preview.changed], marks: [...preview.deleted, ...preview.changed.map((e) => e.id)], tone: 'preview' })
+        })
+      previewDone = run
+    })
   /** Compacta la conversación con el mismo modelo; devuelve la nueva (o null si falló, con el error en el panel). */
   const compactConv = async (conv: Conversation, c: ProviderConfig): Promise<Conversation | null> => {
     try {
@@ -223,10 +270,19 @@ export const useAgentStore = create<AgentState>((set, get) => {
   const runTurn = async (conv: Conversation, text: string | null, c: ProviderConfig) => {
     abort = new AbortController()
     set({ running: true })
+    const app = useStore.getState()
+    const start = app.agentTurnBegin()
+    const before = spaceTypes(app.doc)
+    const t0 = Date.now()
+    const tokens = { input: 0, output: 0 }
     const onEvent = (e: AgentEvent) => {
       if (e.kind === 'assistant') push({ kind: 'assistant', text: e.text })
       else if (e.kind === 'tool') push(toolItem(e.name, e.result, e.isError))
-      else if (e.kind === 'check') push(checkItem(e.scope, e.warnings))
+      else if (e.kind === 'check' && e.scope === 'batch') push(checkItem(e.scope, e.warnings)) // las del turno van en su tarjeta
+      else if (e.kind === 'usage') {
+        tokens.input += e.input
+        tokens.output += e.output
+      }
     }
     try {
       let base = conv
@@ -239,14 +295,20 @@ export const useAgentStore = create<AgentState>((set, get) => {
         cfg: c,
         host: browserHost(),
         mode: get().settings.mode,
-        approve: (script) => new Promise<boolean>((resolve) => set({ pending: { script, resolve } })),
+        approve: ask,
         onEvent,
         signal: abort.signal,
       })
       const done = { ...base, messages: r.messages, context: r.context || base.context, updatedAt: Date.now() }
       saveConvs(get().conversations.map((x) => (x.id === base.id ? done : x)), done)
+      // El turno entero es un paso de deshacer; su tarjeta lo resume y resalta un momento lo que tocó.
+      const undo = useStore.getState().agentTurnEnd(start)
+      const turn = summarizeTurn(useStore.getState().doc, before, r.touched, r.warnings, tokens, Date.now() - t0)
+      push({ kind: 'turn', turn, undo })
+      highlight(turn.touched)
       if (r.error) push(errorItem(r.error))
     } catch (err) {
+      useStore.getState().agentTurnEnd(start)
       push(errorItem(classifyError(err)))
     } finally {
       abort = null
@@ -273,7 +335,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         run: async (name, args): Promise<ToolResult> => {
           if (name === 'run_commands' && get().settings.mode === 'ask') {
             if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true }) // la pregunta tiene que verse
-            const ok = await new Promise<boolean>((resolve) => set({ pending: { script: String(args.script ?? ''), resolve } }))
+            const ok = await ask(String(args.script ?? ''))
             if (!ok) {
               set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: 'rejected by the user', isError: true }] })
               return { text: 'The user rejected this script. Do not run it again; ask what to change.', isError: true }
@@ -367,7 +429,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         set({ currentId: conv.id })
       }
       push({ kind: 'user', text: t })
-      await runTurn(conv, t, c)
+      await runTurn(conv, undoneIn.delete(conv.id) ? `${UNDONE_NOTE}\n\n${t}` : t, c)
       return 'sent'
     },
     resume: async () => {
@@ -385,17 +447,51 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
     stop: () => {
       abort?.abort()
-      get().pending?.resolve(false)
+      get().answer(false)
     },
     answer: (ok) => {
       const p = get().pending
+      if (!p) return
       set({ pending: null })
-      p?.resolve(ok)
+      if (useStore.getState().agentOverlay?.tone === 'preview') useStore.getState().setAgentOverlay(null)
+      // Si la vista previa todavía corre sobre la copia, el lote espera a que vuelva el dibujo original.
+      void previewDone.then(() => p.resolve(ok))
     },
     newChat: () => set({ currentId: null, feed: [] }),
     openChat: (id) => {
       const c = get().conversations.find((x) => x.id === id)
       if (c) set({ currentId: id, feed: feedOf(c.messages) })
+    },
+    renameChat: (id, title) => {
+      const t = title.trim().slice(0, 80)
+      const c = get().conversations.find((x) => x.id === id)
+      if (!c || !t || t === c.title) return
+      const done = { ...c, title: t }
+      saveConvs(get().conversations.map((x) => (x.id === id ? done : x)), done)
+    },
+    deleteChat: async (id) => {
+      if (get().running && get().currentId === id) return
+      const list = get().conversations.filter((x) => x.id !== id)
+      if (serverMode()) await api.deleteAgentConversation(id).catch(() => undefined)
+      set({ conversations: list })
+      if (!serverMode()) await idbSet(CONV_KEY, list)
+      if (get().currentId === id) set({ currentId: null, feed: [] })
+    },
+    exportChat: async (id) => {
+      const c = get().conversations.find((x) => x.id === id)
+      if (!c) return null
+      const { provider, model } = get().settings
+      const stored = Object.values((await idbGet<Record<string, string>>(KEYS_KEY)) ?? {})
+      return exportConversation(c, serverMode() ? { provider: 'server', model: get().serverModel } : { provider, model }, [...stored, ...sessionKeys.values()])
+    },
+    showTurn: (ids) => highlight(ids),
+    undoTurn: (index) => {
+      const f = get().feed[index]
+      if (f?.kind !== 'turn' || !f.undo || f.undone || get().running) return
+      if (!useStore.getState().undoAgentTurn(f.undo)) return
+      highlight([])
+      if (get().currentId) undoneIn.add(get().currentId!)
+      set({ feed: get().feed.map((x, i) => (i === index ? { ...f, undone: true } : x)) })
     },
     compact: async () => {
       const conv = current()
