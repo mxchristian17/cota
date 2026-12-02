@@ -377,6 +377,12 @@ agent draws it with commands you can see and undo.
 
 - The key stays in your browser and is sent only to the provider you choose. See
   [modeling agent](../guides/agent.md) and [external agents](../external-agents.md).
+- After each batch of commands the agent's work is checked for problems (zero sizes, invalid or empty solids, exact
+  duplicates, sizes out of scale, objects on layers that are off or frozen, text of height 0). The warnings go back to
+  the model, which fixes them, and appear in the panel under **Geometry warnings**.
+- The agent can also call `check_geometry` (the same checks on some objects, or on the whole current space) and
+  `measure` (bounding box, length, area, surface and volume of objects, and their totals) to verify what it built
+  before it answers.
 
 ## COMPACT
 
@@ -386,13 +392,14 @@ Summarizes the agent conversation to free its context. The drawing keeps everyth
 
 ## PROMPT
 
-Generates or edits the model with natural language through the optional server: opens a prompt box.
+Asks the modeling agent: type what to model and the agent panel opens with your request written in its message box,
+ready to review and send. Press Enter with nothing typed to just open the panel.
 
 **Aliases** `AI` · **Menu** Tools › Other
 
 **Notes**
 
-- It needs the optional server with a configured language model. Without a server, use [AGENT](#agent).
+- It works like [AGENT](#agent), with or without the optional server.
 
 ## ATTSYNC
 
