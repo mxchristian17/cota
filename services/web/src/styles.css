@@ -722,7 +722,7 @@ textarea {
 }
 
 /* --- Status bar --- */
-/* Finita (PRD058): una sola línea, como la barra de estado del CAD clásico. Grupos separados por aire, no por cajas. */
+/* Finita: una sola línea, como la barra de estado del CAD clásico. Grupos separados por aire, no por cajas. */
 .statusbar {
   display: flex;
   align-items: center;
@@ -2980,7 +2980,7 @@ div.lt-row {
 .touch-aim { position: absolute; display: none; width: 0; pointer-events: none; z-index: 6; border-left: 1px dashed rgba(255, 255, 255, 0.55); }
 .touch-aim::before { content: ''; position: absolute; left: -16px; top: -16px; width: 28px; height: 28px; border: 2px solid var(--c-stake); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
 
-/* --- Vista mobile para obra (PRD076): pantalla completa, botones grandes para el dedo. --- */
+/* --- Vista mobile para obra: pantalla completa, botones grandes para el dedo. --- */
 .mobile-app { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--c-ground); color: var(--c-text); font-size: 15px; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .m-top { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 6px 4px 14px; padding-top: max(4px, env(safe-area-inset-top)); background: var(--c-shell); border-bottom: 1px solid var(--c-line); }
 .m-top .brand { flex: none; }
@@ -3636,7 +3636,7 @@ div.lt-row {
   text-overflow: ellipsis;
 }
 
-/* Bienvenida del primer minuto (PRD105): ejemplos, abrir un archivo, primeros comandos. La estaca naranja marca la
+/* Bienvenida del primer minuto: ejemplos, abrir un archivo, primeros comandos. La estaca naranja marca la
    tarjeta que se va a abrir. */
 .modal.welcome {
   width: min(820px, calc(100vw - 48px));

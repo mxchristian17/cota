@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || url.pathname.includes('/api/')) return
   // Las docs son otro sitio: van a la red y nunca reemplazan la página de la app guardada para usar sin conexión.
   if (url.pathname.startsWith(new URL('docs/', self.registration.scope).pathname)) return
-  // Los ejemplos de la bienvenida (PRD105) tampoco: se bajan cuando se abren.
+  // Los ejemplos de la bienvenida tampoco: se bajan cuando se abren.
   if (url.pathname.startsWith(new URL('examples/', self.registration.scope).pathname)) return
   if (req.mode === 'navigate') {
     // La página: primero la red (versión nueva), sin conexión la guardada.

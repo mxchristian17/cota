@@ -5,7 +5,7 @@ import { UiIcon } from './uiIcons'
 import { exampleUrl, FIRST_COMMANDS, markWelcomeSeen, WELCOME_BRAND, welcomeExamples, type WelcomeExample } from './welcome'
 
 /**
- * Bienvenida del primer minuto (PRD105): abrir un ejemplo, abrir un archivo propio o empezar a dibujar. Sale al
+ * Bienvenida del primer minuto: abrir un ejemplo, abrir un archivo propio o empezar a dibujar. Sale al
  * arrancar por primera vez (ver `shouldShowWelcome`) y con WELCOME (Help ▸ Welcome).
  */
 export function WelcomeDialog() {

@@ -125,7 +125,7 @@ export default function App() {
     }
   }, [])
 
-  // Bienvenida del primer minuto (PRD105): se decide con la URL de entrada (antes de que un `#script=` se borre) y con
+  // Bienvenida del primer minuto: se decide con la URL de entrada (antes de que un `#script=` se borre) y con
   // el dibujo inicial, que puede haberlo abierto un enlace, la carpeta de trabajo o la nube.
   useEffect(() => {
     const { search, hash } = window.location
@@ -383,7 +383,7 @@ export default function App() {
   /** Tamaño de los botones de las barras (Options ▸ Display): fija `--tb-btn` y `--tb-icon` en el CSS. */
   const toolIconSize = useStore((s) => s.toolIconSize)
 
-  // Vista para el celular en obra (PRD076): reemplaza el editor completo.
+  // Vista para el celular en obra: reemplaza el editor completo.
   if (mobile) return <MobileApp />
   const phone = isPhone()
 
