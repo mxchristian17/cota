@@ -23,6 +23,10 @@ describe('service worker de la app instalable', () => {
     expect(() => new Function(occt)).not.toThrow()
   })
 
+  it('los ejemplos de la bienvenida van a la red, sin guardarse', () => {
+    expect(src).toContain("new URL('examples/', self.registration.scope)")
+  })
+
   it('es JavaScript válido', () => {
     expect(() => new Function(src)).not.toThrow()
   })

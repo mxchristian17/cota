@@ -22,6 +22,17 @@ export function makeHelpCommand(getCommands: () => Command[]): Command {
   }
 }
 
+/** WELCOME: vuelve a abrir la bienvenida del primer minuto. */
+export const welcomeCommand: Command = {
+  name: 'WELCOME',
+  aliases: [],
+  description: 'Open the welcome screen: examples, open a file, first commands',
+  async run(ctx) {
+    if (ctx.app.openWelcome) ctx.app.openWelcome()
+    else ctx.print('The welcome screen is not available here.')
+  },
+}
+
 /** DOCS: abre la documentación (guías y referencia) en otra pestaña. */
 export const docsCommand: Command = {
   name: 'DOCS',

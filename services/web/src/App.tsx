@@ -34,6 +34,8 @@ import { XrefDialog } from './ui/XrefDialog'
 import { AttEditDialog } from './ui/AttEditDialog'
 import { PageSetupDialog } from './ui/PageSetupDialog'
 import { TemplateDialog } from './ui/TemplateDialog'
+import { WelcomeDialog } from './ui/WelcomeDialog'
+import { shouldShowWelcome, welcomeSeen } from './ui/welcome'
 import { AiDialog } from './ui/AiDialog'
 import { LinetypeDialog } from './ui/LinetypeDialog'
 import { HatchPanel } from './ui/HatchPanel'
@@ -122,6 +124,24 @@ export default function App() {
       window.removeEventListener('dragover', over)
       window.removeEventListener('drop', drop)
     }
+  }, [])
+
+  // Bienvenida del primer minuto (PRD105): se decide con la URL de entrada (antes de que un `#script=` se borre) y con
+  // el dibujo inicial, que puede haberlo abierto un enlace, la carpeta de trabajo o la nube.
+  useEffect(() => {
+    const { search, hash } = window.location
+    const t = window.setTimeout(() => {
+      const show = shouldShowWelcome({
+        search,
+        hash,
+        webdriver: navigator.webdriver === true,
+        phone: isPhone() || useStore.getState().viewMode === 'mobile',
+        seen: welcomeSeen(),
+        hasContent: useStore.getState().doc.entities.length > 0,
+      })
+      if (show) useStore.getState().openWelcome()
+    }, 300)
+    return () => window.clearTimeout(t)
   }, [])
 
   // Un enlace compartido (`#script=…`) abre el lote en el diálogo SCRIPT: se revisa y sólo corre si se confirma.
@@ -486,6 +506,7 @@ export default function App() {
       <AttEditDialog />
       <PageSetupDialog />
       <TemplateDialog />
+      <WelcomeDialog />
       <LayerDialog />
       <LinetypeDialog />
       <HatchPanel />
