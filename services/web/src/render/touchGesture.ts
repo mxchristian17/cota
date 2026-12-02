@@ -1,5 +1,5 @@
 /**
- * Gestos táctiles del viewport (PRD076). La matemática pura vive acá (con tests); el viewport la aplica.
+ * Gestos táctiles del viewport. La matemática pura vive acá (con tests); el viewport la aplica.
  *
  * - `mobile` (vista para obra): un dedo navega (orbita en 3D, desplaza en 2D y en el papel) y, en un prompt de
  *   punto, apunta con una mira desplazada sobre el dedo; dos dedos hacen pinza y desplazan; doble toque = extents.

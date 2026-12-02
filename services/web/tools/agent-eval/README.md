@@ -18,7 +18,7 @@ with vitest (`src/agent/eval/eval.replay.test.ts`), without keys or video.
 - Video: lossless capture in real time (`x11grab`, cursor drawn), then H.264 MP4 (`-crf 18 -preset slow
   -pix_fmt yuv420p -movflags +faststart`, 30 fps), 1920×1080 by default.
 - Screen guards: a key or an email on screen deletes the video and stops the run; a private brand or a name from the
-  hashed competitor list (`src/agent/eval/denylist.ts`) marks the case as not usable for marketing.
+  hashed competitor list (`src/agent/eval/denylist.ts`) marks the case as not usable as a showcase video.
 
 ## Setup
 

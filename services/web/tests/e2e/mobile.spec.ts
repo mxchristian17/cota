@@ -1,7 +1,7 @@
 import { devices, expect, test, type CDPSession, type Page } from '@playwright/test'
 import { ACadVersion, CadDocument, Circle, DwgWriter, Line, XY, XYZ } from '@node-projects/acad-ts'
 
-/** Vista mobile para obra (PRD076): teléfono emulado con pantalla táctil; los dedos van por CDP (toques reales). */
+/** Vista mobile para obra: teléfono emulado con pantalla táctil; los dedos van por CDP (toques reales). */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { defaultBrowserType: _phoneBrowser, ...phone } = devices['Pixel 5']
 

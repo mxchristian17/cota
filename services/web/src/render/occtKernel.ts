@@ -1,5 +1,5 @@
 /**
- * Cliente del núcleo de sólidos exacto (OpenCascade en Workers, PRD082). Los Workers y el módulo (~4,7 MB comprimido)
+ * Cliente del núcleo de sólidos exacto (OpenCascade en Workers). Los Workers y el módulo (~4,7 MB comprimido)
  * se crean recién con el primer sólido que lo necesita. Los pedidos se atienden el más nuevo primero; si uno no vuelve
  * en 20 s (OCCT puede colgarse en casos límite), su Worker se descarta y se crea otro.
  *
