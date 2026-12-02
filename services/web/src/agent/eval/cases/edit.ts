@@ -1,0 +1,96 @@
+import { circlesAt, onlyTypes, OUTLINE, type EvalCase } from './types'
+
+const PLATE_WITH_HOLES = ['RECTANGLE 0,0 @120,80', 'CIRCLE 20,20 5', 'CIRCLE 100,20 5', 'CIRCLE 100,60 5', 'CIRCLE 20,60 5', 'CIRCLE 60,40 15'].join('\n')
+
+/** Edición de un dibujo existente: el agente tiene que encontrar los objetos y no tocar los demás. */
+export const EDIT: EvalCase[] = [
+  {
+    id: 'edit-copy',
+    category: 'edit',
+    title: 'Copy a circle to two points',
+    prompt: 'Copy the circle to 60,20 and to 100,20.',
+    seed: { script: 'CIRCLE 20,20 5' },
+    checks: [{ kind: 'count', where: { type: 'CIRCLE', radius: 5 }, eq: 3 }, ...circlesAt(5, [[20, 20], [60, 20], [100, 20]]), { kind: 'seedKept' }, onlyTypes('CIRCLE')],
+    budget: 6,
+    video: false,
+  },
+  {
+    id: 'edit-mirror',
+    category: 'edit',
+    title: 'Mirror a half profile',
+    prompt: 'Mirror the profile about the Y axis, keeping the original.',
+    seed: { script: 'PLINE 0,0 @30,0 @0,10 @-20,20 @-10,0 ""' },
+    checks: [
+      { kind: 'count', where: { type: 'POLYLINE' }, eq: 2 },
+      { kind: 'count', where: { type: 'POLYLINE', created: true, length: 30 + 10 + 20 * Math.SQRT2 + 10 }, eq: 1 },
+      { kind: 'extents', min: [-30, 0, 0], max: [30, 30, 0] },
+      { kind: 'seedKept' },
+      onlyTypes('POLYLINE'),
+    ],
+    budget: 6,
+    video: true,
+  },
+  {
+    id: 'edit-offset',
+    category: 'edit',
+    title: 'Offset an outline inwards',
+    prompt: 'Offset the outline 5 mm to the inside.',
+    seed: { script: 'RECTANGLE 0,0 @100,60' },
+    checks: [
+      { kind: 'count', where: OUTLINE, eq: 2 },
+      { kind: 'area', where: { ...OUTLINE, created: true }, value: 90 * 50 },
+      { kind: 'extents', where: { created: true }, min: [5, 5, 0], max: [95, 55, 0] },
+      { kind: 'seedKept' },
+      onlyTypes('RECTANGLE', 'POLYLINE'),
+    ],
+    budget: 6,
+    video: false,
+  },
+  {
+    id: 'edit-fillet',
+    category: 'edit',
+    title: 'Fillet a corner',
+    prompt: 'Round the corner where the two lines meet with a 10 mm radius.',
+    seed: { script: 'LINE 0,0 @80,0 ""\nLINE 0,0 @0,50 ""' },
+    checks: [
+      { kind: 'count', where: { type: 'ARC', radius: 10, center: [10, 10] }, eq: 1 },
+      { kind: 'count', where: { type: 'LINE', length: 70 }, eq: 1 },
+      { kind: 'count', where: { type: 'LINE', length: 40 }, eq: 1 },
+      { kind: 'count', where: { type: 'LINE' }, eq: 2 },
+      { kind: 'extents', min: [0, 0, 0], max: [80, 50, 0] },
+    ],
+    budget: 6,
+    video: false,
+  },
+  {
+    id: 'edit-rotate-scale',
+    category: 'edit',
+    title: 'Rotate and scale a rectangle',
+    prompt: 'Rotate the rectangle 90° about its lower left corner, then scale it to twice its size from the same point.',
+    seed: { script: 'RECTANGLE 0,0 @40,20' },
+    checks: [
+      { kind: 'count', where: OUTLINE, eq: 1 },
+      { kind: 'area', where: OUTLINE, value: 80 * 40 },
+      { kind: 'extents', min: [-40, 0, 0], max: [0, 80, 0] },
+    ],
+    budget: 6,
+    video: false,
+  },
+  {
+    id: 'edit-layer-holes',
+    category: 'edit',
+    title: 'Move the small holes to a new layer',
+    prompt: 'Put the four small holes on a new layer called Holes, coloured red. Leave everything else as it is.',
+    seed: { script: PLATE_WITH_HOLES },
+    checks: [
+      { kind: 'layer', name: 'Holes', color: 'red' },
+      { kind: 'count', where: { type: 'CIRCLE', radius: 5, layer: 'Holes' }, eq: 4 },
+      { kind: 'count', where: { layer: 'Holes' }, eq: 4 },
+      { kind: 'count', where: { type: 'CIRCLE', radius: 15, layer: '0' }, eq: 1 },
+      { kind: 'count', where: { ...OUTLINE, layer: '0' }, eq: 1 },
+      { kind: 'count', where: { created: true }, eq: 0 },
+    ],
+    budget: 6,
+    video: true,
+  },
+]

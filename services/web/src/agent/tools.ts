@@ -92,7 +92,7 @@ export interface AgentHost {
   undo(steps: number): void
   commands(): Command[]
   ucsName(): string | null
-  /** PNG de la vista activa (data URL); null si no hay vista. */
+  /** PNG de la vista activa (data URL); null si no hay vista. Sin el método (sin WebGL), capture_view da una nota. */
   captureView?(): string | null
 }
 
@@ -105,6 +105,7 @@ export interface ToolResult {
 
 const layerName = (doc: DocumentModel, id: string) => doc.layers.find((l) => l.id === id)?.name ?? id
 const MAX_TRANSCRIPT = 60
+const NO_IMAGES = 'Images are not available here (no 3D view). Check the result with query_objects or describe_object instead.'
 
 /** Ejecuta una herramienta y devuelve su resultado en texto. */
 export async function runTool(host: AgentHost, name: string, args: Record<string, unknown>): Promise<ToolResult> {
@@ -181,7 +182,9 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
       return { text: `${k} object(s) changed.` }
     }
     case 'capture_view': {
-      const img = host.captureView?.() ?? null
+      // Sin vistas (harness de la evaluación, sin WebGL): una nota, no un error, para que el agente siga con los datos.
+      if (!host.captureView) return { text: NO_IMAGES }
+      const img = host.captureView()
       return img ? { text: 'Image of the active view.', image: img } : { text: 'No view to capture.', isError: true }
     }
     case 'read_doc':

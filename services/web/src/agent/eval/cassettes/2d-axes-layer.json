@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "case": "2d-axes-layer",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-01",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "read_doc",
+                    "args": {
+                      "id": "properties"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2650,
+          "candidatesTokenCount": 21,
+          "totalTokenCount": 2671
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "run_commands",
+                    "args": {
+                      "script": "-LINETYPE L CENTER \"\"\n-LAYER M Axes C red Axes L CENTER Axes \"\"\nLINE -60,0 60,0 \"\"\nLINE 0,-60 0,60 \"\"\n-LAYER S 0 \"\"\nCIRCLE 0,0 D 100"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3241,
+          "candidatesTokenCount": 57,
+          "totalTokenCount": 3298
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: layer Axes (red, CENTER), the Ø100 circle on layer 0 and its two 120 mm centre lines on Axes. Layer 0 is current again."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3418,
+          "candidatesTokenCount": 35,
+          "totalTokenCount": 3453
+        }
+      }
+    }
+  ]
+}

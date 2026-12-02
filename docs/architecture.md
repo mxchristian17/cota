@@ -180,4 +180,6 @@ fails to start with default secrets, SQLite or no host allowlist. See [self-host
 | Unit (web) | `npm test` in `services/web` | Engine, geometry, commands (headless), file formats, PDF |
 | End-to-end | `npx playwright install chromium` once, then `npm run test:e2e` | The app in a real browser, driven like a user |
 | Types | `npm run typecheck` | |
+| Agent eval (replay) | Part of `npm test`; alone, `npx vitest run src/agent/eval` | The modeling agent on 30 cases, from recorded answers, without network or keys |
+| Agent eval (live) | `npm run agent:eval:live` in `services/web` (local, Linux) | The same cases in the browser with free-tier models, recorded on video; see [the runner](../services/web/tools/agent-eval/README.md) |
 | Server | `.venv/bin/pytest` in `services/api` | Endpoints and services |

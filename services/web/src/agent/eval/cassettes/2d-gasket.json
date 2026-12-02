@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "case": "2d-gasket",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-01",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "read_doc",
+                    "args": {
+                      "id": "modify-2d"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2650,
+          "candidatesTokenCount": 20,
+          "totalTokenCount": 2670
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Two circles for the gasket, then one bolt hole on +X arrayed six times around the centre."
+                },
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "run_commands",
+                    "args": {
+                      "script": "CIRCLE 0,0 D 150\nCIRCLE 0,0 D 80\nCIRCLE 60,0 6\nARRAY L \"\" P 0,0 6 360 Y"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3240,
+          "candidatesTokenCount": 64,
+          "totalTokenCount": 3304
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: gasket Ø150/Ø80 at 0,0 with six Ø12 holes on a Ø120 bolt circle, 60° apart, the first at 60,0."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3424,
+          "candidatesTokenCount": 29,
+          "totalTokenCount": 3453
+        }
+      }
+    }
+  ]
+}

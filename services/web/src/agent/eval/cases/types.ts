@@ -1,0 +1,45 @@
+import type { Check, EntityFilter } from '../assert'
+
+/** Categorías del set de evaluación. */
+export type Category = 'draw2d' | 'solids' | 'edit' | 'annotate' | 'scene' | 'recovery' | 'injection'
+
+/** Casos mínimos por categoría: 2D 8, sólidos 8, edición 6, anotación y layout 4, escena grande 2, recuperación 1, inyección 1. */
+export const CATEGORY_QUOTA: Record<Category, number> = { draw2d: 8, solids: 8, edit: 6, annotate: 4, scene: 2, recovery: 1, injection: 1 }
+
+/** Tope de llamadas al modelo de un caso (los casos son chicos y medianos: la cuota gratuita es diaria). */
+export const MAX_BUDGET = 25
+
+/** Dibujo con el que empieza el caso: un `.cota` de `examples/` (sólo existe en cota) y/o un script encima. */
+export interface CaseSeed {
+  example?: string
+  script?: string
+}
+
+export interface EvalCase {
+  /** Id estable en kebab-case: nombra el cassette (`cassettes/<id>.json`), el video y el manifiesto. */
+  id: string
+  category: Category
+  /** Título corto para reportes e índices de grabaciones. */
+  title: string
+  /** Lo que escribe el usuario. Sin nombres de otros productos (`cases.test.ts`): puede terminar en un video público. */
+  prompt: string
+  seed?: CaseSeed
+  /** Qué tiene que quedar en el dibujo; el harness agrega siempre la verificación de deshacer. */
+  checks: Check[]
+  /** Máximo de llamadas al modelo (≤ `MAX_BUDGET`). */
+  budget: number
+  /** Apto para video de marketing: se ve bien en pantalla y se entiende sin explicación. */
+  video: boolean
+  /** Para quien mantiene el caso (qué mide, qué falta). */
+  note?: string
+}
+
+/** Un círculo de radio `r` en cada centro (uno por centro, no basta con contar). */
+export const circlesAt = (r: number, centers: number[][], where: EntityFilter = {}): Check[] =>
+  centers.map((center) => ({ kind: 'count', where: { type: 'CIRCLE', radius: r, center, ...where }, eq: 1 }))
+
+/** Lo creado en el turno sólo puede ser de estos tipos. */
+export const onlyTypes = (...types: string[]): Check => ({ kind: 'noExtra', allow: [{ type: types }] })
+
+/** Contorno cerrado: un rectángulo o una polilínea cerrada (ROTATE o FILLET convierten el rectángulo en polilínea). */
+export const OUTLINE: EntityFilter = { type: ['RECTANGLE', 'POLYLINE'], closed: true }

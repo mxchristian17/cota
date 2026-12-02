@@ -149,6 +149,8 @@ export function makeEngine(hooks: Partial<AppHooks> = {}) {
     views,
     calls,
     ucs: (): Ucs => ucs,
+    /** Nombre de la UCS actual (null si no tiene nombre), como lo informa la app. */
+    ucsName: (): string | null => ucsName,
     plans,
     setViewAxes(right: Vec3, up: Vec3): void {
       viewAxes = { right, up }

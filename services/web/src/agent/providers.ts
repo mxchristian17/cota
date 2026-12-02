@@ -116,7 +116,7 @@ async function postOnce(url: string, headers: Record<string, string>, body: unkn
 }
 
 /** Espera que pide Google en el cuerpo del 429 (`RetryInfo.retryDelay`, p. ej. "24.4s" o "10h48m15s"), en ms. */
-function retryDelayOf(json: Record<string, unknown>): number {
+export function retryDelayOf(json: Record<string, unknown>): number {
   const details = ((json.error as { details?: Array<{ retryDelay?: string }> } | undefined)?.details ?? []).map((d) => d.retryDelay).find(Boolean)
   const m = details ? /^(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?$/.exec(details) : null
   return m ? ((Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0)) * 60 + Number(m[3] ?? 0)) * 1000 : 0
