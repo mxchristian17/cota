@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SolidProps } from '../core/document/types'
+import type { KernelResult } from './occtKernel'
 
 /** Worker de mentira: guarda lo que recibe y deja contestar a mano. */
 class FakeWorker {
@@ -212,5 +213,19 @@ describe('cliente del núcleo exacto', () => {
     vi.advanceTimersByTime(60)
     expect(seen.sort()).toEqual([a, b].map((p) => JSON.stringify(p)).sort())
     vi.doUnmock('./kernelCache')
+  })
+})
+
+describe('veredicto del núcleo para los chequeos del agente', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sin resultado, arranque fallido o tiempo agotado no dice nada; si no, volumen o el porqué', async () => {
+    const { verdictOf, KERNEL_TIMEOUT_MS } = await load()
+    expect(verdictOf(undefined)).toBeNull()
+    const built = { ok: true, mesh: okMesh, stats: { ...okStats, volume: 2.5 } } as unknown as KernelResult
+    expect(verdictOf(built)).toEqual({ ok: true, volume: 2.5 })
+    expect(verdictOf({ ok: false, op: 'INIT', message: 'module failed' })).toBeNull()
+    expect(verdictOf({ ok: false, op: 'FILLETEDGE', message: `no answer in ${KERNEL_TIMEOUT_MS / 1000} s` })).toBeNull()
+    expect(verdictOf({ ok: false, op: 'FILLETEDGE', message: 'fillet failed' })).toEqual({ ok: false, message: 'fillet failed' })
   })
 })

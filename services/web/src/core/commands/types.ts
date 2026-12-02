@@ -315,8 +315,6 @@ export interface AppHooks {
    * tienen pantalla) = pedir los renglones en la línea de comandos, como sin él.
    */
   editTextInPlace?(props: TextProps): Promise<TextEditState | null | 'lines'>
-  /** Abre el asistente de IA (comando PROMPT): genera/edita el modelo con lenguaje natural. */
-  openAi(): void
   /**
    * Proyecta los sólidos 3D indicados (o todos si la lista está vacía) a las vistas ortográficas
    * estándar (front/top/right) con líneas visibles y ocultas, dispuestas según ISO E (primer diedro)

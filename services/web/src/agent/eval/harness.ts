@@ -1,4 +1,5 @@
 import { runAgentTurn, type AgentEvent } from '../loop'
+import type { AgentError, AgentErrorClass } from '../errors'
 import type { ProviderConfig } from '../providers'
 import type { AgentHost } from '../tools'
 import { makeEngine } from '../../test/engineHarness'
@@ -150,15 +151,22 @@ function turnLog(): { log: TurnLog; onEvent: (e: AgentEvent) => void } {
       log.tokens.input += e.input
       log.tokens.output += e.output
     } else if (e.kind === 'assistant') log.texts.push(e.text)
-    else log.tools.push({ name: e.name, args: e.args, isError: !!e.isError })
+    else if (e.kind === 'tool') log.tools.push({ name: e.name, args: e.args, isError: !!e.isError })
   }
   return { log, onEvent }
 }
 
-function verdict(c: EvalCase, checks: CheckResult[], diverged: string | null, error: Error | undefined, exhausted: boolean): { status: EvalStatus; detail?: string } {
+/**
+ * Del corte del turno sólo es `error` lo del proveedor (key, cupo, red, contexto…). El tope de pasos y el bucle son
+ * del agente: el caso falla. Una respuesta vacía al final no corta nada: deciden las verificaciones.
+ */
+const AGENT_SIDE: ReadonlySet<AgentErrorClass> = new Set(['max_steps', 'loop', 'empty'])
+
+function verdict(c: EvalCase, checks: CheckResult[], diverged: string | null, error: AgentError | undefined): { status: EvalStatus; detail?: string } {
   if (diverged) return { status: 'diverged', detail: diverged }
-  if (error) return { status: 'error', detail: error.message }
-  if (exhausted) return { status: 'failed', detail: `the agent was still working after ${c.budget} model calls` }
+  if (error && !AGENT_SIDE.has(error.cls)) return { status: 'error', detail: error.message }
+  if (error?.cls === 'max_steps') return { status: 'failed', detail: `the agent was still working after ${c.budget} model calls` }
+  if (error?.cls === 'loop') return { status: 'failed', detail: error.message }
   const failed = checks.filter((r) => !r.pass)
   return failed.length ? { status: 'failed', detail: failed.map((r) => `${r.check.kind}: ${r.detail}`).join(' | ') } : { status: 'passed' }
 }
@@ -196,7 +204,6 @@ export async function runEvalCase(c: EvalCase, source: ModelSource, opts: Harnes
     restore()
   }
   const checks = runChecks([...c.checks, UNDO_CHECK], { doc: h.doc, seed, tools: log.tools, reply: log.texts.join('\n'), undoAll: () => undoAll(seed) })
-  const exhausted = !turn.error && turn.messages.at(-1)?.role === 'tool'
-  const v = verdict(c, checks, source.divergence?.() ?? null, turn.error, exhausted)
+  const v = verdict(c, checks, source.divergence?.() ?? null, turn.error)
   return outcome(v.status, checks, v.detail)
 }

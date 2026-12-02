@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import '../render/csg'
 import { makeEngine } from '../test/engineHarness'
 import { parseScript } from '../core/commands/script'
-import { runAgentTurn, compactConversation } from './loop'
+import { runAgentTurn, compactConversation, LOOP_FAILURES, type AgentEvent } from './loop'
 import type { AgentHost } from './tools'
 
 /** Proveedor simulado (API de Anthropic): devuelve las respuestas guionadas en orden y guarda lo que recibió. */
@@ -65,6 +65,98 @@ describe('Ciclo del agente (navegador)', () => {
     expect(r.error?.message).toContain('quota exceeded')
     expect(r.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool'])
     expect(h.doc.entities).toHaveLength(1)
+  })
+
+  it('advertencias de geometría: por lote como evento y, al cerrar el turno, las de todo lo tocado que sigue', async () => {
+    const twice = { content: [{ type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'CIRCLE 0,0 10' } }, { type: 'tool_use', id: 't2', name: 'run_commands', input: { script: 'CIRCLE 0,0 10' } }], usage: { input_tokens: 9, output_tokens: 9 } }
+    const seen = fakeAnthropic([twice])
+    const { host: hh } = host()
+    const events: AgentEvent[] = []
+    const r = await runAgentTurn([], 'draw', { cfg, host: hh, mode: 'auto', approve: async () => true, onEvent: (e) => events.push(e) })
+    const checks = events.filter((e) => e.kind === 'check')
+    expect(checks.map((e) => e.scope)).toEqual(['batch', 'turn'])
+    expect(r.touched).toEqual(['e1', 'e2'])
+    expect(r.warnings).toMatchObject([{ id: 'e1', rule: 'duplicate' }])
+    // Al modelo le llega el texto con las advertencias, sin los datos que usa sólo el panel.
+    const sent = JSON.stringify(seen[1].messages)
+    expect(sent).toContain('is an exact duplicate of e1')
+    expect(sent).not.toContain('"touched"')
+  })
+
+  it('un turno sin cambios no chequea nada; detenido, igual cierra con el chequeo', async () => {
+    fakeAnthropic([{ content: [{ type: 'text', text: 'Nothing to do.' }], usage: { input_tokens: 1, output_tokens: 1 } }])
+    const { host: hh } = host()
+    expect(await runAgentTurn([], 'hi', { cfg, host: hh, mode: 'auto', approve: async () => true })).toMatchObject({ touched: [], warnings: [] })
+    const ctrl = new AbortController()
+    ctrl.abort()
+    expect(await runAgentTurn([], 'hi', { cfg, host: hh, mode: 'auto', approve: async () => true, signal: ctrl.signal })).toMatchObject({ touched: [], warnings: [] })
+  })
+
+  it('una herramienta que revienta vuelve como error de texto', async () => {
+    fakeAnthropic([toolUse('CIRCLE 0,0 10')])
+    const { host: hh } = host()
+    const r = await runAgentTurn([], 'draw', { cfg, host: { ...hh, runScript: () => Promise.reject(new Error('boom')) }, mode: 'auto', approve: async () => true })
+    expect(JSON.stringify(r.messages[2])).toContain('Tool error: boom')
+  })
+
+  it('clases de error: 401 → auth (sin reintentos), detenido → aborted', async () => {
+    fakeAnthropic([{ __status: 401, error: { message: 'invalid x-api-key' } }])
+    const { host: hh } = host()
+    const r = await runAgentTurn([], 'draw', { cfg, host: hh, mode: 'auto', approve: async () => true })
+    expect(r.error?.cls).toBe('auth')
+    expect(r.error?.action).toContain('settings')
+    const ctrl = new AbortController()
+    ctrl.abort()
+    expect((await runAgentTurn([], 'hi', { cfg, host: hh, mode: 'auto', approve: async () => true, signal: ctrl.signal })).error?.cls).toBe('aborted')
+  })
+
+  it('respuesta vacía: no se guarda y queda como empty (Continue reintenta)', async () => {
+    fakeAnthropic([{ content: [], usage: { input_tokens: 5, output_tokens: 0 } }])
+    const { host: hh } = host()
+    const r = await runAgentTurn([], 'draw', { cfg, host: hh, mode: 'auto', approve: async () => true })
+    expect(r.error?.cls).toBe('empty')
+    expect(r.messages.map((m) => m.role)).toEqual(['user'])
+  })
+
+  it('argumentos inválidos: el modelo recibe el problema (bad_args) y corrige', async () => {
+    const seen = fakeAnthropic([{ content: [{ type: 'tool_use', id: 'b1', name: 'run_commands', input: { text: 'CIRCLE 0,0 5' } }], usage: { input_tokens: 9, output_tokens: 1 } }, toolUse('CIRCLE 0,0 5')])
+    const { h, host: hh } = host()
+    const r = await runAgentTurn([], 'draw', { cfg, host: hh, mode: 'auto', approve: async () => true })
+    expect(JSON.stringify((seen[1] as { messages: unknown[] }).messages[2])).toContain('Invalid arguments for run_commands: script is required')
+    expect(r.error).toBeUndefined()
+    expect(h.doc.entities).toHaveLength(1)
+  })
+
+  it(`bucle: la misma llamada fallando ${LOOP_FAILURES} veces corta el turno (los argumentos en otro orden cuentan igual)`, async () => {
+    const bad = (input: Record<string, unknown>) => ({ content: [{ type: 'tool_use', id: `l${Math.random()}`, name: 'set_properties', input }], usage: { input_tokens: 9, output_tokens: 1 } })
+    const seen = fakeAnthropic([bad({ ids: ['x'], layer: 'NOPE' }), bad({ layer: 'NOPE', ids: ['x'] }), bad({ ids: ['x'], layer: 'NOPE' }), toolUse('CIRCLE 0,0 5')])
+    const { host: hh } = host()
+    const r = await runAgentTurn([], 'move it', { cfg, host: hh, mode: 'auto', approve: async () => true })
+    expect(r.error?.cls).toBe('loop')
+    expect(r.error?.message).toContain('set_properties')
+    expect(seen).toHaveLength(3)
+    expect(r.messages.at(-1)?.role).toBe('tool')
+  })
+
+  it('un rechazo del usuario no cuenta como falla repetida', async () => {
+    fakeAnthropic([toolUse('CIRCLE 0,0 5'), toolUse('CIRCLE 0,0 5'), toolUse('CIRCLE 0,0 5'), { content: [{ type: 'text', text: 'What should I change?' }], usage: { input_tokens: 9, output_tokens: 1 } }])
+    const { host: hh } = host()
+    const r = await runAgentTurn([], 'draw', { cfg, host: hh, mode: 'ask', approve: async () => false })
+    expect(r.error).toBeUndefined()
+  })
+
+  it('tope de pasos: pausa (max_steps) y Continue retoma sin un mensaje nuevo', async () => {
+    fakeAnthropic([toolUse('CIRCLE 0,0 5'), toolUse('CIRCLE 20,0 5'), { content: [{ type: 'text', text: 'Two circles.' }], usage: { input_tokens: 9, output_tokens: 1 } }])
+    const { h, host: hh } = host()
+    const r = await runAgentTurn([], 'draw two', { cfg, host: hh, mode: 'auto', approve: async () => true, maxSteps: 2 })
+    expect(r.error?.cls).toBe('max_steps')
+    expect(r.error?.message).toBe('Paused after 2 steps.')
+    expect(r.error?.remedy).toBe('continue')
+    const again = await runAgentTurn(r.messages, null, { cfg, host: hh, mode: 'auto', approve: async () => true })
+    expect(again.error).toBeUndefined()
+    expect(again.messages.filter((m) => m.role === 'user')).toHaveLength(1)
+    expect(again.messages.at(-1)).toMatchObject({ role: 'assistant', text: 'Two circles.' })
+    expect(h.doc.entities).toHaveLength(2)
   })
 
   it('COMPACT reemplaza la conversación por un resumen', async () => {

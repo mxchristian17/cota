@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { CONTEXT_LIMIT, serverMode, useAgentStore } from '../agent/agentStore'
+import { serverMode, useAgentStore, type FeedItem } from '../agent/agentStore'
 import { PROVIDERS, type ProviderId } from '../agent/providers'
+import { AUTO_COMPACT_AT, contextPct, modelInfo } from '../agent/models'
 import { BRIDGE_FILE, EXTERNAL_PORT } from '../agent/external'
 import { focusCommandLine } from './focus'
 import { useStore } from '../store/store'
@@ -33,11 +34,13 @@ function AgentBody() {
   const [showSettings, setShowSettings] = useState(!s.hasKey && !s.external.on)
   /** Cada vez que falta la clave al mandar: los ajustes llevan el foco a su campo. */
   const [focusKey, setFocusKey] = useState(0)
-  const [text, setText] = useState('')
+  const text = s.draft
   const feedEnd = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const conv = s.conversations.find((c) => c.id === s.currentId)
   const used = conv?.context ?? 0
-  const pct = Math.min(100, Math.round((used / CONTEXT_LIMIT) * 100))
+  const ctxWindow = s.model().context
+  const pct = contextPct(used, ctxWindow)
   // Con servidor, las conversaciones y la key son de la cuenta: se vuelven a cargar al entrar o salir (el panel puede
   // abrirse antes de que termine el inicio de sesión del arranque).
   const email = useStore((st) => st.email)
@@ -58,15 +61,35 @@ function AgentBody() {
   useEffect(() => {
     if (s.external.status === 'connected') setShowSettings(false)
   }, [s.external.status])
+  // PROMPT deja el pedido escrito: el foco va a la caja del mensaje, al final del texto, para revisarlo y mandarlo con
+  // Enter. Después de la tecla que cerró el comando: si no, su salto de línea caería en la caja.
+  useEffect(() => {
+    if (!s.promptSeq) return
+    const t = setTimeout(() => {
+      const el = input.current
+      el?.focus()
+      el?.setSelectionRange(el.value.length, el.value.length)
+    }, 0)
+    return () => clearTimeout(t)
+  }, [s.promptSeq])
 
   // El mensaje se borra sólo si se mandó: sin clave queda escrito y se muestran los ajustes con el foco en la clave.
+  const openKeySettings = () => {
+    setShowSettings(true)
+    setFocusKey((n) => n + 1)
+  }
   const send = () => {
     const t = text
-    void s.send(t, () => setText((cur) => (cur === t ? '' : cur))).then((r) => {
-      if (r !== 'no-key') return
-      setShowSettings(true)
-      setFocusKey((n) => n + 1)
+    void s.send(t, () => useAgentStore.getState().draft === t && s.setDraft('')).then((r) => {
+      if (r === 'no-key') openKeySettings()
     })
+  }
+  /** El botón que resuelve el último error (seguir, compactar o ir a los ajustes). */
+  const remedy = (f: Extract<FeedItem, { kind: 'error' }>) => {
+    if (f.remedy === 'continue') return <button className="btn btn-sm" disabled={s.running} onClick={() => void s.resume()} data-testid="agent-continue">Continue</button>
+    if (f.remedy === 'compact') return <button className="btn btn-sm" disabled={s.running} onClick={() => void s.compact()} data-testid="agent-error-compact">Compact</button>
+    if (f.remedy === 'settings') return <button className="btn btn-sm" onClick={openKeySettings} data-testid="agent-error-settings">Settings</button>
+    return null
   }
 
   return (
@@ -112,7 +135,11 @@ function AgentBody() {
           </button>
         </div>
       )}
-      <div className="agent-meter" title={`${used.toLocaleString()} of ~${CONTEXT_LIMIT.toLocaleString()} tokens`} data-testid="agent-meter">
+      <div
+        className={`agent-meter${pct >= AUTO_COMPACT_AT * 100 ? ' agent-meter-high' : ''}`}
+        title={`${used.toLocaleString()} of ${ctxWindow.toLocaleString()} tokens. At ${AUTO_COMPACT_AT * 100}% the next message compacts the conversation first.`}
+        data-testid="agent-meter"
+      >
         <span>Context {pct}%</span>
         <div className="agent-bar">
           <div style={{ width: `${pct}%` }} />
@@ -128,17 +155,36 @@ function AgentBody() {
             <p className="muted agent-hint">Ask for what you want to model, e.g. “a 100×60 plate with four Ø8 holes 10 mm from the corners”.</p>
           </div>
         )}
-        {s.feed.map((f, i) =>
-          f.kind === 'tool' ? (
-            <div key={i} className={`agent-tool${f.isError ? ' agent-err' : ''}`}>
-              {f.name} · {f.summary}
-            </div>
-          ) : (
+        {s.feed.map((f, i) => {
+          if (f.kind === 'tool')
+            return (
+              <div key={i} className={`agent-tool${f.isError ? ' agent-err' : ''}`}>
+                {f.name} · {f.summary}
+              </div>
+            )
+          if (f.kind === 'error')
+            return (
+              <div key={i} className="agent-msg agent-error" role="alert" data-testid="agent-error">
+                <div>{f.text}</div>
+                {f.action && <div className="agent-error-action">{f.action}</div>}
+                {i === s.feed.length - 1 && !s.running && remedy(f)}
+              </div>
+            )
+          if (f.kind === 'check')
+            return (
+              <div key={i} className="agent-check" data-testid="agent-check">
+                <div className="agent-check-title">{f.scope === 'turn' ? 'Still to review at the end of the turn' : 'Geometry warnings'}</div>
+                {f.lines.map((l) => (
+                  <div key={l}>{l}</div>
+                ))}
+              </div>
+            )
+          return (
             <div key={i} className={`agent-msg agent-${f.kind}`}>
               {f.text}
             </div>
-          ),
-        )}
+          )
+        })}
         {s.pending && (
           <div className="agent-approve" data-testid="agent-approve">
             <div className="muted">Run these commands?</div>
@@ -158,10 +204,11 @@ function AgentBody() {
       </div>
       <div className="agent-input">
         <textarea
+          ref={input}
           className="field"
           value={text}
           placeholder="Message the agent (Enter sends, Shift+Enter new line)"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => s.setDraft(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation()
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -255,6 +302,17 @@ function Settings({ onDone, focusKey = 0 }: { onDone: () => void; focusKey?: num
       <label>
         Model
         <input className="field" value={s.settings.model} onChange={(e) => s.setSettings({ model: e.target.value })} data-testid="agent-model" />
+      </label>
+      <label>
+        Context window (tokens)
+        <input
+          className="field"
+          inputMode="numeric"
+          value={s.settings.contextWindow || ''}
+          placeholder={`Automatic: ${modelInfo(server ? s.serverModel : s.settings.model).context.toLocaleString()}`}
+          onChange={(e) => s.setSettings({ contextWindow: Math.max(0, Math.round(Number(e.target.value.replace(/\D/g, '')) || 0)) })}
+          data-testid="agent-context"
+        />
       </label>
       {(s.settings.provider === 'compatible' || s.settings.provider === 'openai') && (
         <label>
