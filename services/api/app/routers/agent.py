@@ -59,3 +59,13 @@ def put_conversation(conv_id: str, body: ConversationIn, user: CurrentUser, sess
     session.commit()
     session.refresh(c)
     return _out(c)
+
+
+@router.delete("/conversations/{conv_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_conversation(conv_id: str, user: CurrentUser, session: DbSession) -> None:
+    """Borra una conversación del usuario. Sólo las propias: la de otro usuario da 404, como una que no existe."""
+    c = session.get(AgentConversation, (user.id, conv_id))
+    if c is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found.")
+    session.delete(c)
+    session.commit()

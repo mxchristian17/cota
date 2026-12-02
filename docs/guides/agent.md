@@ -9,9 +9,11 @@ key** (Anthropic, OpenAI, Google Gemini, OpenRouter —for DeepSeek, Kimi, GLM a
 API); Cota has none. The key goes only from your browser to that provider. The first time, Cota asks whether to
 remember it in this browser, explaining the risk, and keeps that choice.
 
-- **Ask before running** (default) shows each batch of commands and runs it only when you press Run;
-  **Run automatically** lets the agent work alone. Each batch is one undo step.
-- Conversations are kept in the browser and listed at the top of the panel.
+- **Ask before running** (default) shows each batch of commands, with a preview in the view, and runs it only when
+  you press Run; **Run automatically** lets the agent work alone. A whole turn of the agent is one undo step (see
+  [Review and undo](#review-and-undo)).
+- Conversations are kept in the browser and listed at the top of the panel, where you can rename, export and delete
+  them.
 - Closed, it leaves a narrow **Agents** tab at the right edge to open it again; **Options ▸ User Preferences** hides
   the tab. Whether it is open, and the tab, are saved with your preferences (in your account when signed in).
 - The bar shows how much of the model's context is used; **Compact** (or the **COMPACT** command) replaces the
@@ -24,6 +26,24 @@ remember it in this browser, explaining the risk, and keeps that choice.
 
 - **PROMPT** (alias `AI`) asks for your request and opens the agent panel with it written in the message box, so you
   can review it and press Send.
+
+## Review and undo
+
+- **Preview:** in *Ask before running*, each batch is tried first on a copy of the drawing and shown in the view as a
+  ghost: green for what it would create or how a changed object would end up, red for what it would delete or move
+  away. **Run** (Enter) runs it; **Reject** (Esc) leaves no trace: no undo step, no command line output, and the
+  selection, the saved state, the system variables and the remembered values stay as they were. Long batches,
+  drawings of more than 20,000 objects, batches that touch more than 2,000 objects and commands that act outside the
+  drawing or on the view (save, export, view, UCS…) are shown only as text, with the reason.
+- **Turn card:** at the end of each turn the agent leaves a card with what it created, changed and deleted (by type),
+  the geometry warnings that remain, tokens and time. **Show** selects and highlights what it touched; **Undo turn**
+  undoes the whole turn in one step («Undo: AGENT turn.»). It is disabled, with the reason, once the drawing changed
+  after the turn. Cards are kept only in this session.
+- **Conversations:** **Rename** gives a conversation a name; **Export** downloads it as JSON, without API keys (it
+  includes a draft evaluation case); **Delete** removes it (the drawing keeps what was built). With the optional
+  server, deleting removes it from your account too (`DELETE /agent/conversations/{id}`).
+- The agent's text is shown with minimal, safe formatting (paragraphs, lists, code, bold and italics); HTML is never
+  rendered.
 
 ## Geometry checks
 

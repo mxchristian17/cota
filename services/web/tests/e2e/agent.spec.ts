@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Page } from '@playwright/test'
 
 // El panel abre solo en la primera visita en pantallas anchas (≥ 1680 px, propuesta de interfaz 2026-11-17): estas
 // pruebas usan una ventana ancha; la última describe la ventana angosta, donde arranca cerrado.
@@ -319,6 +319,161 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
     await page.getByTestId('agent-external-port').fill('19999') // sin puente: el pedido falla
     await page.getByTestId('agent-external-on').click()
     await expect(page.getByTestId('agent-external-bar')).toContainText('allow local network access', { timeout: 10_000 })
+  })
+})
+
+const said = (text: string) => ({ content: [{ type: 'text', text }], usage: { input_tokens: 100, output_tokens: 10 } })
+
+/** Key de mentira sólo para esta sesión (el proveedor está simulado). */
+async function sessionKey(page: Page) {
+  await page.getByTestId('agent-key').fill('sk-test-e4-not-a-real-key')
+  await page.getByTestId('agent-save').click()
+  await page.getByTestId('agent-key-session').click()
+  await expect(page.getByTestId('agent-settings')).toHaveCount(0)
+}
+
+test.describe('Review, accept and undo', () => {
+  test('Ask previews the batch as a ghost; Reject leaves no trace in the drawing, undo, selection or saved state', async ({ page }) => {
+    await fakeProvider(page, [plate, said('Ok, tell me what to change.'), plate, said('Ok.')])
+    await page.goto('/')
+    await expect(page.getByTestId('command-input')).toBeVisible()
+    await sessionKey(page)
+    const output = await st<number>(page, 'return s.output.length')
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 2 created.')
+    expect(await st<string>(page, "const o = s.agentOverlay; return o.tone + ' ' + o.ghosts.map((e) => e.type).sort().join(',')")).toBe('preview CIRCLE,RECTANGLE')
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    expect(await st<boolean>(page, 'return s.isDirty()')).toBe(false)
+    expect(await st<number>(page, 'return s.output.length')).toBe(output) // la vista previa no escribe en la línea de comandos
+    // Esc (con el foco en la tarjeta) rechaza.
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('agent-feed')).toContainText('Ok, tell me what to change.')
+    expect(await st<unknown>(page, 'return s.agentOverlay')).toBeNull()
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    expect(await st<boolean>(page, 'return s.isDirty()')).toBe(false)
+    // Con un objeto elegido: la selección y la pila de deshacer quedan como estaban.
+    await st(page, "s.runScript('LINE 0,0 10,0 \"\"', { finish: 'cancel', fresh: true })")
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(1)
+    const id = await st<string>(page, 'return s.doc.entities[0].id')
+    await page.evaluate((x) => (window as any).__cotaStore.setState({ selection: [x] }), id)
+    await page.getByTestId('agent-input').fill('plate again')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 2 created.')
+    expect(await st<string[]>(page, 'return s.selection')).toEqual([id])
+    await page.getByTestId('agent-reject').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Ok.')
+    expect(await st<string[]>(page, 'return s.selection')).toEqual([id])
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(1)
+    await st(page, 's.undo()')
+    expect(await st<string>(page, 'return s.output.at(-1)')).toBe('Undo: selection.')
+    await st(page, 's.undo()')
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+  })
+
+  test('a batch with a command that acts outside the drawing is shown as text only', async ({ page }) => {
+    await fakeProvider(page, [{ content: [{ type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'ZOOM E' } }], usage: { input_tokens: 10, output_tokens: 2 } }, said('Ok.')])
+    await page.goto('/')
+    await expect(page.getByTestId('command-input')).toBeVisible()
+    await sessionKey(page)
+    await page.getByTestId('agent-input').fill('zoom')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-preview')).toHaveText('ZOOM acts outside the drawing or on the view: no preview.')
+    expect(await st<unknown>(page, 'return s.agentOverlay')).toBeNull()
+    await page.getByTestId('agent-reject').click()
+  })
+
+  test('Enter runs; the turn card sums it up, shows it and undoes the whole turn in one step', async ({ page }) => {
+    const twoBatches = {
+      content: [
+        { type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'RECTANGLE 0,0 @100,60' } },
+        { type: 'tool_use', id: 't2', name: 'run_commands', input: { script: 'CIRCLE 50,30 4' } },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 50 },
+    }
+    const bodies = await fakeProvider(page, [twoBatches, said('Plate done.'), said('Sure.'), plate, said('Again.')])
+    await page.goto('/')
+    const input = page.getByTestId('command-input')
+    await expect(input).toBeVisible()
+    await sessionKey(page)
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').click()
+    for (const n of [1, 2]) {
+      await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 1 created.')
+      await expect(page.getByTestId('agent-accept')).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(n)
+    }
+    const card = page.getByTestId('agent-turn').last()
+    await expect(card).toContainText('Created: 1 CIRCLE, 1 RECTANGLE')
+    await expect(card.getByTestId('agent-turn-usage')).toContainText('1,160 tokens')
+    // Resaltado temporal al terminar y con "Show".
+    expect(await st<string>(page, 'return s.agentOverlay?.tone')).toBe('touched')
+    await card.getByTestId('agent-turn-show').click()
+    expect(await st<number>(page, 'return s.agentOverlay.marks.length')).toBe(2)
+    await card.getByTestId('agent-turn-undo').click()
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    await expect(card.getByTestId('agent-turn-undone')).toBeVisible()
+    expect(await st<string>(page, 'return s.output.at(-1)')).toBe('Undo: AGENT turn.')
+    // El próximo mensaje le avisa al modelo que el turno se deshizo.
+    await page.getByTestId('agent-input').fill('thanks')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Sure.')
+    expect(bodies.at(-1)).toContain('I undid your last turn')
+    await expect(page.getByTestId('agent-feed')).not.toContainText('I undid your last turn')
+    // Con un cambio encima, "Undo turn" queda deshabilitado y dice por qué.
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Again.')
+    await st(page, "s.runScript('LINE 0,0 5,5 \"\"', { finish: 'cancel', fresh: true })")
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(3)
+    const last = page.getByTestId('agent-turn').last()
+    await expect(last.getByTestId('agent-turn-undo')).toBeDisabled()
+    await expect(last.getByTestId('agent-turn-why')).toHaveText('The drawing changed after this turn: undo those changes first.')
+  })
+})
+
+test.describe('Agent conversations on a phone', () => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { defaultBrowserType: _browser, ...phone } = devices['Pixel 5']
+  test.use(phone)
+  test('preview and Run, undo the turn, then rename, export without keys and delete the conversation', async ({ page }) => {
+    await fakeProvider(page, [plate, said('Plate done.')])
+    await page.goto('/')
+    await page.getByTestId('m-menu').tap()
+    await page.getByTestId('m-full-editor').tap()
+    const input = page.getByTestId('command-input')
+    await expect(input).toBeVisible()
+    await input.fill('AGENT')
+    await input.press('Enter')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await sessionKey(page)
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').tap()
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 2 created.')
+    await page.getByTestId('agent-accept').tap()
+    await expect(page.getByTestId('agent-feed')).toContainText('Plate done.')
+    await page.getByTestId('agent-turn-undo').tap()
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    await page.getByTestId('agent-rename').tap()
+    await page.getByTestId('agent-rename-input').fill('Placa base')
+    await page.getByTestId('agent-rename-save').tap()
+    await expect(page.getByTestId('agent-convs').locator('option:checked')).toHaveText('Placa base')
+    const download = page.waitForEvent('download')
+    await page.getByTestId('agent-export').tap()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('placa-base.json')
+    const json = await (await file.createReadStream()).toArray().then((c) => Buffer.concat(c).toString('utf8'))
+    expect(json).not.toContain('sk-test-e4-not-a-real-key')
+    expect(JSON.parse(json)).toMatchObject({ format: 'cota-agent-conversation', title: 'Placa base', evalCase: { prompt: 'plate' } })
+    await page.getByTestId('agent-delete').tap()
+    await page.getByTestId('agent-delete-confirm').tap()
+    await expect(page.getByTestId('agent-convs').locator('option')).toHaveCount(1) // sólo "New conversation"
+    await page.reload() // el editor completo quedó elegido
+    await page.getByTestId('command-input').fill('AGENT')
+    await page.getByTestId('command-input').press('Enter')
+    await expect(page.getByTestId('agent-convs').locator('option')).toHaveCount(1)
   })
 })
 

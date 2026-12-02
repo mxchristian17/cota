@@ -34,8 +34,21 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   [the runner](services/web/tools/agent-eval/README.md).
 - **Options ▸ User Preferences ▸ Hide the account email on screen**: the top bar shows «Signed in» instead of your
   email, for sharing the screen or recording. Saved with your preferences.
+- **Review and undo in the agent panel**: in *Ask before running* each batch is previewed on a copy of the drawing
+  and shown as a ghost in the view (green what it would create or change, red what it would delete or move);
+  **Reject** (Esc) leaves no trace, **Run** (Enter) runs it. Long batches, very large drawings and commands that act
+  outside the drawing are shown only as text.
+- **A card for each agent turn**: created, changed and deleted objects by type, the geometry warnings that remain,
+  tokens and time, **Show** (highlights what the turn touched) and **Undo turn** (the whole turn in one step; disabled,
+  with the reason, if the drawing changed afterwards).
+- **Rename, export and delete agent conversations**: the export is a JSON file without API keys, with a draft
+  evaluation case. Server: `DELETE /agent/conversations/{id}` (only your own; 404 otherwise).
+- The agent's answers are shown with minimal, safe formatting (paragraphs, lists, code, bold, italics); never HTML.
+  The conversation is announced to screen readers as a live log.
 
 ### Changed
+- A turn of the agent leaves a single undo step («Undo: AGENT turn.»), not one per batch.
+- Autosave and the recovery copy no longer run when there are no unsaved changes.
 - The agent no longer names other CAD programs or their makers, even when asked; it says «classic CAD programs». The
   bridge for external agents passes on the same rule.
 - `capture_view` where there is no 3D view returns a note, not an error, so the agent goes on with `query_objects`

@@ -183,6 +183,7 @@ function ViewportPane({ paneKey, view, style }: { paneKey: string; view?: ViewNa
         attdisp: s.doc.attdisp,
         linetypes: s.doc.linetypeContext('model'),
         lwPxPerMm: s.doc.vars.LWDISPLAY ? MODEL_LW_PX_PER_MM : undefined,
+        agentOverlay: s.agentOverlay,
       }
     })
     vp.setPreviewProvider((cursor) => computePreview(cursor))
