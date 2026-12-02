@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { callModel, type ChatMessage } from './providers'
+import { classifyError } from './errors'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -39,5 +40,28 @@ describe('proveedores del agente', () => {
     await callModel({ provider: 'openai', model: 'gpt-5', apiKey: 'k' }, 'system', history, [])
     expect(JSON.stringify(seen[0].body.messages)).not.toContain('image_url')
     expect(JSON.stringify(seen[1].body.messages)).toContain('image_url')
+  })
+
+  it('modo servidor: la clase y la espera que manda el backend llegan a la taxonomía', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ detail: "The AI provider's rate limit or quota was reached." }), { status: 429, headers: { 'retry-after': '12', 'x-agent-error': 'quota' } }))
+    const err = await callModel({ provider: 'server', model: '', apiKey: '' }, 'system', history, []).catch((e: unknown) => e)
+    const c = classifyError(err)
+    expect(c.cls).toBe('quota')
+    expect(c.retryAfterMs).toBe(12_000)
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    expect(classifyError(await callModel({ provider: 'server', model: '', apiKey: '' }, 'system', history, []).catch((e: unknown) => e)).cls).toBe('network')
+  })
+
+  it('un 401 del proveedor no se reintenta y queda como auth', async () => {
+    let calls = 0
+    vi.stubGlobal('fetch', async () => {
+      calls++
+      return new Response(JSON.stringify({ error: { message: 'invalid x-api-key' } }), { status: 401 })
+    })
+    const err = await callModel({ provider: 'anthropic', model: 'claude-x', apiKey: 'bad' }, 'system', history, []).catch((e: unknown) => e)
+    expect(calls).toBe(1)
+    expect(classifyError(err).cls).toBe('auth')
   })
 })

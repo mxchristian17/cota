@@ -72,6 +72,18 @@ describe('Harness de la eval', () => {
     expect(r.detail).toBe('the agent was still working after 1 model calls')
   })
 
+  it('la misma llamada fallando 3 veces corta el turno: failed (no error del proveedor)', async () => {
+    const bad = (sent: CassetteInteraction['sent']) => gemini('', [['set_properties', { ids: ['x'], layer: 'NOPE' }]], sent)
+    const r = await run(circleCase(), [bad([]), bad(['error']), bad(['error'])])
+    expect(r.status).toBe('failed')
+    expect(r.detail).toContain('repeated the same failing call 3 times')
+  })
+
+  it('una respuesta vacía al final no corta el caso: deciden las verificaciones', async () => {
+    const r = await run(circleCase(), [gemini('', [['run_commands', { script: 'CIRCLE 0,0 10' }]]), gemini('')])
+    expect(r.status).not.toBe('error')
+  })
+
   it('un error del proveedor grabado → error', async () => {
     const r = await run(circleCase(), [{ status: 400, body: { error: { message: 'API key not valid' } } }])
     expect(r.status).toBe('error')

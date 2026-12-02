@@ -1704,97 +1704,6 @@ input::placeholder {
   cursor: pointer;
 }
 
-/* --- AI dialog --- */
-.ai-textarea {
-  min-height: 120px;
-  resize: vertical;
-  font-family: inherit;
-  line-height: 1.4;
-}
-.ai-processing {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-md);
-  color: var(--c-ink-text);
-}
-.ai-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--border);
-  border-top-color: var(--c-ink-text);
-  border-radius: 50%;
-  animation: ai-spin 0.8s linear infinite;
-}
-@keyframes ai-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.ai-message {
-  font-size: var(--fs-md);
-  color: var(--c-text);
-  background: var(--c-shell);
-  border: 1px solid var(--c-line);
-  padding: 6px 10px;
-  border-radius: var(--r-2);
-  white-space: pre-wrap;
-}
-.ai-changes {
-  background: rgba(0, 0, 0, 0.25);
-  border-radius: 3px;
-  padding: 6px 10px;
-  max-height: 160px;
-  overflow: auto;
-}
-.ai-log {
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  border-radius: 3px;
-  padding: 6px 10px;
-  max-height: 200px;
-  overflow-y: auto;
-  font-family: monospace;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text);
-}
-.ai-log-line {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.ai-changes ul {
-  margin: 0;
-  padding-left: 18px;
-  font-family: monospace;
-  font-size: 12px;
-  color: var(--text);
-}
-.ai-min-chip {
-  position: fixed;
-  right: 16px;
-  bottom: 64px;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--c-raised);
-  color: var(--c-text);
-  border: 1px solid var(--c-line-strong);
-  border-radius: 18px;
-  padding: 8px 14px;
-  font-size: var(--fs-md);
-  cursor: pointer;
-  box-shadow: var(--shadow-pop);
-}
-.ai-min-chip:hover {
-  background: var(--c-hover);
-}
-.ai-min-restore {
-  opacity: 0.7;
-  font-size: 11px;
-}
-
 /* --- Barra superior de comandos (menús por categoría) --- */
 .command-bar {
   display: flex;
@@ -2805,6 +2714,20 @@ div.lt-row {
 }
 .agent-error {
   color: var(--c-danger);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+}
+.agent-error-action {
+  color: var(--c-text-2);
+}
+.agent-note {
+  color: var(--c-text-3);
+  font-size: var(--fs-micro);
+}
+.agent-meter-high .agent-bar > div {
+  background: var(--c-danger);
 }
 .agent-tool {
   font-family: var(--font-mono);
@@ -2818,6 +2741,19 @@ div.lt-row {
 }
 .agent-err {
   color: var(--c-danger);
+}
+/* Advertencias de la geometría: un aviso, no un error. */
+.agent-check {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--c-text-2);
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--c-warn);
+  overflow-wrap: anywhere;
+}
+.agent-check-title {
+  color: var(--c-warn);
+  font-weight: 600;
 }
 .agent-approve {
   border: 1px solid var(--c-line-strong);

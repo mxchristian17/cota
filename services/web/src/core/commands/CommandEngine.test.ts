@@ -76,7 +76,6 @@ const setup = () => {
       openTemplateDialog: () => {},
       saveLayoutTemplate: () => {},
       sheetInit: () => undefined,
-      openAi: () => {},
       projectOrthographic: () => 0,
     },
     onPrompt: () => {},

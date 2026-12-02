@@ -30,7 +30,9 @@ subfolder: `COTA_BASE=/cota/ npm run build`.
 - `src/render/` — Three.js viewports, cameras and boolean evaluation.
 - `src/ui/` — React components.
 - `src/store/store.ts` — application state; connects the UI, the engine and the viewports.
-- `src/agent/eval/` — the AI agent evaluation set: 30 cases with automatic checks, replayed by `npm test` from
+- `src/agent/` — the AI agent: tool loop, tools, geometry checks (`checks.ts`), error classes (`errors.ts`),
+  tool argument validation (`validate.ts`) and the model table (`models.ts`).
+- `src/agent/eval/` — the AI agent evaluation set: 31 cases with automatic checks, replayed by `npm test` from
   recorded answers (no network, no keys).
 - `tools/agent-eval/` — the live runner and recorder for that set.
 

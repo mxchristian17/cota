@@ -117,6 +117,24 @@ export function kernelResult(key: string): KernelResult | undefined {
   return results.get(key)
 }
 
+/** Lo que dijo el núcleo exacto de un sólido: su volumen, o por qué no pudo construirlo. */
+export type KernelVerdict = { ok: true; volume: number } | { ok: false; message: string }
+
+/**
+ * Veredicto del núcleo exacto sobre un sólido (chequeos del agente). null si el núcleo no está cargado,
+ * todavía no lo evaluó o no llegó a hacerlo (arranque fallido, tiempo agotado): eso no dice nada del sólido.
+ */
+export function kernelVerdict(props: SolidProps): KernelVerdict | null {
+  return unavailable ? null : verdictOf(results.get(JSON.stringify(props)))
+}
+
+/** Un resultado del núcleo como veredicto (ver `kernelVerdict`). */
+export function verdictOf(r: KernelResult | undefined): KernelVerdict | null {
+  if (!r) return null
+  if (r.ok) return { ok: true, volume: r.stats.volume }
+  return r.op === 'INIT' || r.message === TIMEOUT_MESSAGE ? null : { ok: false, message: r.message }
+}
+
 /** Cuántos Workers se usan como mucho: la mitad de los núcleos, hasta 3, y menos con poca memoria (celulares). */
 export function maxWorkers(cores = navigatorCores(), memoryGb = navigatorMemory()): number {
   const byMemory = memoryGb === undefined ? 3 : memoryGb < 4 ? 1 : memoryGb < 8 ? 2 : 3

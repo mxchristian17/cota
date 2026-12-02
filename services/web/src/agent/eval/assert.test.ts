@@ -100,6 +100,18 @@ describe('Verificaciones de la eval (assert.ts)', () => {
     expect(runChecks([{ kind: 'seedKept' }], ctx)[0]).toMatchObject({ pass: false })
   })
 
+  it('geometry: lo creado o cambiado en el turno, sin advertencias (un duplicado o una capa apagada fallan)', async () => {
+    expect(await check({ kind: 'geometry' })).toMatchObject({ pass: true })
+    const dup = await drawing()
+    await dup.h.run('RECTANGLE', '0,0', '@20,10')
+    const r = runChecks([{ kind: 'geometry' }], dup.ctx)[0]
+    expect(r.pass).toBe(false)
+    expect(r.detail).toMatch(/exact duplicate/)
+    const off = await drawing()
+    await off.h.run('-LAYER', 'OFF', 'Red', '')
+    expect(runChecks([{ kind: 'geometry' }], off.ctx)[0]).toMatchObject({ pass: false, detail: expect.stringMatching(/Red/) })
+  })
+
   it('layer: existe, con su color (nombre, índice o #rrggbb) y su tipo de línea', async () => {
     expect(await check({ kind: 'layer', name: 'RED', color: 'red', linetype: 'continuous' })).toMatchObject({ pass: true })
     expect(await check({ kind: 'layer', name: 'Red', color: '1' })).toMatchObject({ pass: true })

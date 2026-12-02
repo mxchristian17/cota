@@ -11,15 +11,6 @@ export interface DocumentSummary {
   updated_at: string
 }
 
-/** Operación sobre el modelo propuesta por el LLM. */
-export interface AiOp {
-  action: 'add' | 'delete' | 'update'
-  id?: string | null
-  type?: string | null
-  layer: string
-  props?: Record<string, unknown> | null
-}
-
 export interface DocumentPayload {
   id: string
   name: string
@@ -38,9 +29,19 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Clase de error del agente que manda el servidor (`X-Agent-Error`), si la hay. */
+    public code?: string,
+    /** Espera pedida con `Retry-After`, en ms (0 = sin dato). */
+    public retryAfterMs = 0,
   ) {
     super(message)
   }
+}
+
+/** `Retry-After` en segundos → ms (la forma de fecha HTTP no la usa el backend). */
+const retryAfterOf = (res: Response): number => {
+  const s = Number(res.headers.get('retry-after'))
+  return Number.isFinite(s) && s > 0 ? s * 1000 : 0
 }
 
 interface FastApiErrorItem {
@@ -88,7 +89,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     } catch {
       /* respuesta sin cuerpo JSON */
     }
-    throw new ApiError(res.status, formatApiDetail(detail, res.statusText))
+    throw new ApiError(res.status, formatApiDetail(detail, res.statusText), res.headers.get('x-agent-error') ?? undefined, retryAfterOf(res))
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
@@ -142,68 +143,6 @@ export const api = {
   agentConversations: () => request<Array<{ id: string; title: string; messages: unknown[]; context: number; updated_at: string }>>('GET', '/agent/conversations'),
   putAgentConversation: (id: string, c: { title: string; messages: unknown[]; context: number }) =>
     request<{ id: string }>('PUT', `/agent/conversations/${encodeURIComponent(id)}`, c),
-  aiGenerate: (prompt: string, document: unknown, lod?: number) =>
-    request<{ operations: AiOp[]; message: string }>('POST', '/ai/generate', { prompt, document, lod }),
-  // Igual que aiGenerate pero con progreso en vivo (SSE): `onEvent` recibe cada evento del pipeline
-  // (start/plan/part_start/part_done/retry/…) y la promesa resuelve con el resultado final.
-  aiGenerateStream: async (
-    prompt: string,
-    document: unknown,
-    lod: number | undefined,
-    onEvent: (ev: Record<string, unknown>) => void,
-  ): Promise<{ operations: AiOp[]; message: string }> => {
-    const res = await fetch(`${BASE_URL}/ai/generate/stream`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ prompt, document, lod }),
-    })
-    if (!res.ok || !res.body) {
-      let detail = res.statusText
-      try {
-        const j = await res.json()
-        detail = j.detail ?? detail
-      } catch {
-        /* sin cuerpo JSON */
-      }
-      throw new ApiError(res.status, typeof detail === 'string' ? detail : 'Request failed')
-    }
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let result: { operations: AiOp[]; message: string } | null = null
-    let errorMsg: string | null = null
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      let sep: number
-      while ((sep = buffer.indexOf('\n\n')) !== -1) {
-        const chunk = buffer.slice(0, sep)
-        buffer = buffer.slice(sep + 2)
-        const dataLine = chunk.split('\n').find((l) => l.startsWith('data:'))
-        if (!dataLine) continue
-        const json = dataLine.slice(5).trim()
-        if (!json) continue
-        let ev: Record<string, unknown>
-        try {
-          ev = JSON.parse(json)
-        } catch {
-          continue
-        }
-        if (ev.type === 'result') {
-          result = { operations: (ev.operations as AiOp[]) ?? [], message: (ev.message as string) ?? '' }
-        } else if (ev.type === 'error') {
-          errorMsg = (ev.message as string) ?? 'AI error'
-        } else {
-          onEvent(ev)
-        }
-      }
-    }
-    if (errorMsg) throw new ApiError(502, errorMsg)
-    if (!result) throw new ApiError(502, 'AI stream ended without a result')
-    return result
-  },
   // Conversión DWG<->DXF (requiere binario en el backend).
   convertStatus: () => request<{ dwgToDxf: boolean; dxfToDwg: boolean }>('GET', '/convert/status'),
   dwgToDxf: (dwg: ArrayBuffer) =>

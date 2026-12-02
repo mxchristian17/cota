@@ -36,7 +36,6 @@ import { PageSetupDialog } from './ui/PageSetupDialog'
 import { TemplateDialog } from './ui/TemplateDialog'
 import { WelcomeDialog } from './ui/WelcomeDialog'
 import { shouldShowWelcome, welcomeSeen } from './ui/welcome'
-import { AiDialog } from './ui/AiDialog'
 import { LinetypeDialog } from './ui/LinetypeDialog'
 import { HatchPanel } from './ui/HatchPanel'
 import { RealtimeMenu } from './ui/RealtimeMenu'
@@ -511,7 +510,6 @@ export default function App() {
       <LinetypeDialog />
       <HatchPanel />
       <RealtimeMenu />
-      <AiDialog />
       <FlatshotDialog />
       <PlotDialog />
       <QSelectDialog />

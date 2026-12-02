@@ -1,6 +1,8 @@
-import { callModel, type ChatMessage, type ProviderConfig, type ToolResultMsg } from './providers'
-import { AGENT_TOOLS, runTool, type AgentHost } from './tools'
+import { callModel, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResultMsg } from './providers'
+import { AGENT_TOOLS, modelPart, runTool, type AgentHost, type ToolResult } from './tools'
 import { SYSTEM_PROMPT } from './systemPrompt'
+import { checkEntities, type GeometryWarning } from './checks'
+import { classifyError, loopError, type AgentError } from './errors'
 
 /** Modos de aplicación: el agente ejecuta solo, o cada lote de comandos se aprueba antes (como los permisos de Claude Code). */
 export type ApplyMode = 'auto' | 'ask'
@@ -9,6 +11,8 @@ export type AgentEvent =
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; args: Record<string, unknown>; result: string; isError?: boolean }
   | { kind: 'usage'; input: number; output: number }
+  /** Advertencias de la geometría: de un lote (`batch`) o de todo lo tocado, al cerrar el turno (`turn`). */
+  | { kind: 'check'; scope: 'batch' | 'turn'; warnings: GeometryWarning[] }
 
 export interface TurnOptions {
   cfg: ProviderConfig
@@ -18,52 +22,113 @@ export interface TurnOptions {
   approve: (script: string) => Promise<boolean>
   onEvent?: (e: AgentEvent) => void
   signal?: AbortSignal
-  /** Máximo de llamadas al modelo por turno (corta bucles). */
+  /** Máximo de llamadas al modelo por turno: al llegar, el turno se pausa (`max_steps`) y se puede continuar. */
   maxSteps?: number
+}
+
+/** Llamadas al modelo por turno antes de pausar. */
+export const MAX_STEPS = 30
+/** Veces que la misma herramienta con los mismos argumentos puede fallar en un turno antes de cortarlo (`loop`). */
+export const LOOP_FAILURES = 3
+
+/** Lo que devuelve un turno. */
+export interface TurnResult {
+  /** La conversación completa (la que se guarda). */
+  messages: ChatMessage[]
+  /** Tokens de la última llamada (contexto). */
+  context: number
+  /** Por qué terminó antes de tiempo (clase, mensaje y acción, `errors.ts`); sin él, el modelo terminó de responder. */
+  error?: AgentError
+  /** Objetos creados o cambiados en el turno (los que siguen existiendo y los que se deshicieron después). */
+  touched: string[]
+  /** Chequeo de todo lo tocado que sigue en el dibujo, al cerrar el turno (lo usa la tarjeta del turno). */
+  warnings: GeometryWarning[]
+}
+
+const REJECTED = 'The user rejected this script. Do not run it again; ask what to change.'
+const STOPPED = 'Stopped by the user.'
+
+/** Una llamada a herramienta: detenido, rechazado en modo `ask`, o su resultado (un error de la herramienta es texto). */
+async function execTool(c: ToolCall, o: TurnOptions): Promise<ToolResult> {
+  if (o.signal?.aborted) return { text: STOPPED, isError: true }
+  if (c.name === 'run_commands' && o.mode === 'ask' && !(await o.approve(String(c.args.script ?? '')))) return { text: REJECTED, isError: true }
+  try {
+    return await runTool(o.host, c.name, c.args)
+  } catch (err) {
+    return { text: `Tool error: ${(err as Error).message}`, isError: true }
+  }
+}
+
+/** Lo que se acumula en un turno: objetos tocados y fallas por llamada (herramienta + argumentos). */
+interface TurnState {
+  touched: Set<string>
+  failures: Map<string, number>
+}
+
+/** Clave de una llamada: herramienta y argumentos con las claves ordenadas (el mismo pedido, escrito igual o no). */
+const callKey = (c: ToolCall): string => `${c.name} ${JSON.stringify(c.args, (_k, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v))}`
+
+/**
+ * Corre las herramientas que pidió el modelo, en orden. Devuelve los resultados y, si una misma llamada ya falló
+ * `LOOP_FAILURES` veces en el turno, su nombre (el ciclo corta: `loop`). Ni los rechazos del usuario ni lo detenido
+ * cuentan como fallas.
+ */
+async function runToolCalls(calls: ToolCall[], o: TurnOptions, st: TurnState): Promise<{ results: ToolResultMsg[]; looped?: string }> {
+  const results: ToolResultMsg[] = []
+  let looped: string | undefined
+  for (const c of calls) {
+    const res = await execTool(c, o)
+    for (const id of res.touched ?? []) st.touched.add(id)
+    o.onEvent?.({ kind: 'tool', name: c.name, args: c.args, result: res.text, isError: res.isError })
+    if (res.warnings?.length) o.onEvent?.({ kind: 'check', scope: 'batch', warnings: res.warnings })
+    results.push({ id: c.id, name: c.name, ...modelPart(res) })
+    if (res.isError && res.text !== REJECTED && res.text !== STOPPED) {
+      const k = callKey(c)
+      const n = (st.failures.get(k) ?? 0) + 1
+      st.failures.set(k, n)
+      if (n >= LOOP_FAILURES) looped ??= c.name
+    }
+  }
+  return { results, ...(looped ? { looped } : {}) }
 }
 
 /**
  * Un turno del agente: el pedido del usuario y las vueltas modelo → herramientas hasta que el modelo responde sin
- * pedir más. Devuelve la conversación completa (la que se guarda) y los tokens de la última llamada (contexto).
+ * pedir más. Con `userText` null retoma la conversación tal como quedó (Continue, tras una pausa o un error). Al
+ * cerrar (también con error o detenido) chequea la geometría de todo lo que tocó.
  */
-export async function runAgentTurn(history: ChatMessage[], userText: string, o: TurnOptions): Promise<{ messages: ChatMessage[]; context: number; error?: Error }> {
-  const messages: ChatMessage[] = [...history, { role: 'user', text: userText }]
+export async function runAgentTurn(history: ChatMessage[], userText: string | null, o: TurnOptions): Promise<TurnResult> {
+  const messages: ChatMessage[] = userText === null ? [...history] : [...history, { role: 'user', text: userText }]
+  const st: TurnState = { touched: new Set(), failures: new Map() }
   let context = 0
-  for (let step = 0; step < (o.maxSteps ?? 30); step++) {
-    if (o.signal?.aborted) break
+  const end = (error?: AgentError): TurnResult => {
+    const warnings = checkEntities(o.host.doc, st.touched)
+    if (warnings.length) o.onEvent?.({ kind: 'check', scope: 'turn', warnings })
+    return { messages, context, touched: [...st.touched], warnings, ...(error ? { error } : {}) }
+  }
+  const max = o.maxSteps ?? MAX_STEPS
+  for (let step = 0; step < max; step++) {
+    if (o.signal?.aborted) return end(loopError('aborted'))
     let r: Awaited<ReturnType<typeof callModel>>
     try {
       r = await callModel(o.cfg, SYSTEM_PROMPT, messages, AGENT_TOOLS, o.signal)
     } catch (err) {
       // El turno se corta (cupo agotado, red…) pero lo hecho queda en la conversación: con otro modelo o más tarde,
-      // "seguí" continúa desde acá.
-      if ((err as Error).name === 'AbortError') return { messages, context }
-      return { messages, context, error: err as Error }
+      // Continue retoma desde acá.
+      return end(classifyError(err))
     }
     context = r.usage.input + r.usage.output
     o.onEvent?.({ kind: 'usage', input: r.usage.input, output: r.usage.output })
+    // Una respuesta vacía no se guarda (varias API rechazan un mensaje del asistente sin contenido): se puede reintentar.
+    if (!r.text.trim() && !r.toolCalls.length) return end(loopError('empty'))
     messages.push({ role: 'assistant', text: r.text, toolCalls: r.toolCalls, ...(r.raw !== undefined ? { raw: r.raw } : {}) })
     if (r.text) o.onEvent?.({ kind: 'assistant', text: r.text })
-    if (!r.toolCalls.length) return { messages, context }
-    const results: ToolResultMsg[] = []
-    for (const c of r.toolCalls) {
-      let res: { text: string; image?: string; isError?: boolean }
-      if (o.signal?.aborted) res = { text: 'Stopped by the user.', isError: true }
-      else if (c.name === 'run_commands' && o.mode === 'ask' && !(await o.approve(String(c.args.script ?? '')))) {
-        res = { text: 'The user rejected this script. Do not run it again; ask what to change.', isError: true }
-      } else {
-        try {
-          res = await runTool(o.host, c.name, c.args)
-        } catch (err) {
-          res = { text: `Tool error: ${(err as Error).message}`, isError: true }
-        }
-      }
-      o.onEvent?.({ kind: 'tool', name: c.name, args: c.args, result: res.text, isError: res.isError })
-      results.push({ id: c.id, name: c.name, ...res })
-    }
+    if (!r.toolCalls.length) return end()
+    const { results, looped } = await runToolCalls(r.toolCalls, o, st)
     messages.push({ role: 'tool', results })
+    if (looped) return end(loopError('loop', looped))
   }
-  return { messages, context }
+  return end(o.signal?.aborted ? loopError('aborted') : loopError('max_steps', String(max)))
 }
 
 const COMPACT_PROMPT =
