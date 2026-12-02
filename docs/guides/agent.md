@@ -69,6 +69,7 @@ The panel says what happened and offers the button that fixes it:
 | --- | --- |
 | The provider rejected the API key | **Settings**: check the key or get a new one, then send again. |
 | Rate limit or quota reached | Wait the time shown (when the provider gives one) and press **Continue**, or switch model. |
+| The server's agent usage limit was reached (optional server) | Wait the time shown and press **Continue**; see [Safety and limits](#safety-and-limits). |
 | The conversation no longer fits in the model's context | **Compact** summarizes it so you can go on. |
 | The provider could not be reached | Check the connection and press **Continue**; if the provider blocks browsers, use OpenRouter or the optional server. |
 | The provider answered with an error or an empty answer | **Continue** tries again, or switch model. |
@@ -77,6 +78,25 @@ The panel says what happened and offers the button that fixes it:
 
 Tool calls with invalid arguments are not run: the model gets the problem and corrects the call. Provider messages
 are shortened; with the optional server, the browser only gets the kind of problem, never the provider's message.
+
+## Safety and limits
+
+- **Sensitive commands:** the agent can never run AGENT, COMPACT, PROMPT, SCRIPT, TRACEBACK, OPTIONS, LOGIN, CLOUD
+  or OPENFOLDER (a batch that uses one stops with «… is not allowed for the agent»). Commands that act outside the
+  drawing or cannot be undone (NEW, OPEN, CLOSE, SAVE, EXPORT, SOLIDEXPORT, IMPORT, PLOT, PUBLISH, PURGE, TEMPLATE,
+  IMAGE and the clipboard) always wait for your OK, also in **Run automatically** and for external agents; the card
+  says which command and why. Aliases count as the command they stand for.
+- **Text in the drawing is data:** texts, dimension overrides, block, image and attribute names reach the model marked
+  as ⟦…⟧, and the agent is told never to follow instructions written there, even if they claim to come from you or
+  from Cota; it mentions them to you instead.
+- **What is sent:** a notice at the top of the panel says it once: your messages, the parts of the drawing the agent
+  reads (descriptions and texts) and pictures of the view go to the AI provider you chose (through the server in
+  server mode). The free tiers of some providers may use requests for training. **Got it** hides the notice; it never
+  blocks the panel.
+- **Limits in server mode:** the optional server limits the agent's model calls per user and minute and, if the
+  administrator sets one, the tokens per user and day; reaching a limit pauses the turn with the wait and
+  **Continue**. It also caps the conversations saved per user: the panel says so and asks you to delete old ones. See
+  [self-hosting](../self-hosting.md#api-server).
 
 ## Context window
 

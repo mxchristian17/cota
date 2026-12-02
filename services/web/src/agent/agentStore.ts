@@ -5,16 +5,17 @@ import { isPhone } from '../ui/appWindow'
 import { idbGet, idbSet } from '../core/io/idb'
 import { agentBridge } from '../core/agentBridge'
 import { OPENAI_BASE, PROVIDERS, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
-import { api } from '../core/io/apiClient'
+import { api, ApiError } from '../core/io/apiClient'
 import { CLOUD_ENABLED } from '../core/io/backend'
-import { compactConversation, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
+import { compactConversation, needsApproval, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
 import { modelPart, runTool, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
 import { warningLines, type GeometryWarning } from './checks'
-import { connectExternal, EXTERNAL_PORT, type ExternalStatus } from './external'
+import { connectExternal, EXTERNAL_PORT, type BridgeInfo, type BridgeTokens, type ExternalStatus } from './external'
 import { AGENT_STORAGE } from './storage'
 import { classifyError, type AgentError, type ErrorRemedy } from './errors'
 import { modelInfo, shouldCompact, type ModelInfo } from './models'
 import { previewLine, type BatchPreview } from './preview'
+import { scriptPolicy } from './policy'
 import { exportConversation, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
 import type { AgentUndoMark } from '../store/store'
 
@@ -120,12 +121,20 @@ interface AgentState {
   currentId: string | null
   feed: FeedItem[]
   running: boolean
-  /** Lote esperando aprobación (modo preguntar), con su vista previa cuando está lista (`preview` null: calculándose). */
-  pending: { script: string; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null } | null
+  /**
+   * Lote esperando aprobación (en *Ask*, o con un comando sensible también en *Auto*), con su vista previa cuando está
+   * lista (`preview` null: calculándose) y `sensitive`: los comandos que siempre piden OK (`policy.ts`).
+   */
+  pending: { script: string; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null; sensitive: string[] } | null
   /** Key escrita esperando la decisión de guardarla o no. */
   keyAwaitingDecision: string | null
+  /** Ya se leyó el aviso de privacidad (qué se envía al proveedor); no bloquea el uso. */
+  privacyOk: boolean
+  ackPrivacy: () => void
   /** Agente externo (OpenCode, Claude Code…) por el puente MCP: encendido, puerto y estado de la conexión. */
-  external: { on: boolean; port: number; status: ExternalStatus }
+  external: { on: boolean; port: number; status: ExternalStatus; pair: BridgeInfo | null }
+  /** Respuesta del usuario al pedido de emparejamiento del puente (`external.pair`); «no» apaga el agente externo. */
+  answerPair: (ok: boolean) => void
   setExternal: (p: { on?: boolean; port?: number }) => void
   toggle: (open?: boolean) => void
   load: () => Promise<void>
@@ -166,6 +175,38 @@ const HIGHLIGHT_MS = 4000
 const undoneIn = new Set<string>()
 export const UNDONE_NOTE = '(I undid your last turn: the drawing is back to how it was before it.)'
 let stopExternal: (() => void) | null = null
+/** Pedido de emparejamiento del puente esperando al usuario. */
+let pairAnswer: ((ok: boolean) => void) | null = null
+
+/**
+ * Token del puente en sessionStorage: sobrevive a recargar la pestaña (no vuelve a preguntar) pero no pasa
+ * a otras pestañas ni queda al cerrarla. Uno solo: el de la última sesión del puente.
+ */
+const BRIDGE_KEY = 'cota.agent.bridge'
+const bridgeTokens: BridgeTokens = {
+  get: (session) => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(BRIDGE_KEY) ?? 'null') as { session?: string; token?: string } | null
+      return saved?.session === session && saved.token ? saved.token : null
+    } catch {
+      return null
+    }
+  },
+  set: (session, token) => {
+    try {
+      sessionStorage.setItem(BRIDGE_KEY, JSON.stringify({ session, token }))
+    } catch {
+      /* almacenamiento bloqueado: el token vive mientras dure la conexión */
+    }
+  },
+  clear: () => {
+    try {
+      sessionStorage.removeItem(BRIDGE_KEY)
+    } catch {
+      /* nada que borrar */
+    }
+  },
+}
 const EXTERNAL_KEY = 'cota.agent.external'
 
 const DEFAULT: AgentSettings = { provider: 'anthropic', model: PROVIDERS.anthropic.model, baseUrl: '', mode: 'ask', contextWindow: 0 }
@@ -182,7 +223,7 @@ function browserHost(): AgentHost {
     get doc() {
       return s().doc
     },
-    runScript: (t) => s().runScript(t, { finish: 'cancel', fresh: true }),
+    runScript: (t, o) => s().runScript(t, { finish: 'cancel', fresh: true, guard: o?.guard }),
     select: (ids) => useStore.setState({ selection: ids }),
     setProperties: (ids, p) => s().setObjectProps(ids, p),
     undo: (k) => {
@@ -207,11 +248,21 @@ function feedOf(messages: ChatMessage[]): FeedItem[] {
 }
 
 export const useAgentStore = create<AgentState>((set, get) => {
+  /** Conversaciones que el servidor no guardó por el tope (para avisar una sola vez). */
+  const unsaved = new Set<string>()
   const saveConvs = (list: Conversation[], changed?: Conversation) => {
     set({ conversations: list })
     if (!serverMode()) return void idbSet(CONV_KEY, list)
     const c = changed ?? list[0]
-    if (c) void api.putAgentConversation(c.id, { title: c.title, messages: c.messages, context: c.context }).catch(() => undefined)
+    // El tope de conversaciones del servidor (409) se avisa una vez por conversación; lo demás se ignora.
+    if (!c) return
+    const notSaved = (err: unknown) => {
+      if (!(err instanceof ApiError) || err.status !== 409 || unsaved.has(c.id)) return
+      unsaved.add(c.id)
+      const action = 'Delete old conversations from the list; the next message saves it again.'
+      set({ feed: [...get().feed, { kind: 'error', text: `This conversation is not saved on the server: ${err.message}`, action }] })
+    }
+    void api.putAgentConversation(c.id, { title: c.title, messages: c.messages, context: c.context }).then(() => void unsaved.delete(c.id), notSaved)
   }
   const current = (): Conversation | undefined => get().conversations.find((c) => c.id === get().currentId)
   const refreshKey = async () => {
@@ -241,7 +292,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
    */
   const ask = (script: string): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
-      set({ pending: { script, resolve, preview: null, line: null } })
+      set({ pending: { script, resolve, preview: null, line: null, sensitive: scriptPolicy(script, useStore.getState().engine.getCommands()).approve } })
       const run = useStore
         .getState()
         .previewScript(script)
@@ -319,21 +370,40 @@ export const useAgentStore = create<AgentState>((set, get) => {
   return {
     settings: { ...DEFAULT, ...read<Partial<AgentSettings>>(SETTINGS_KEY, {}) },
     keyDecision: read<KeyDecision | null>(DECISION_KEY, null),
-    external: { on: false, port: EXTERNAL_PORT, ...read<{ on?: boolean; port?: number }>(EXTERNAL_KEY, {}), status: 'off' },
+    external: { on: false, port: EXTERNAL_PORT, ...read<{ on?: boolean; port?: number }>(EXTERNAL_KEY, {}), status: 'off', pair: null },
+    answerPair: (ok) => {
+      const answer = pairAnswer
+      pairAnswer = null
+      set({ external: { ...get().external, pair: null } })
+      answer?.(ok)
+      if (answer && !ok) get().setExternal({ on: false })
+    },
     setExternal: (p) => {
       const next = { ...get().external, ...p }
       write(EXTERNAL_KEY, { on: next.on, port: next.port })
-      set({ external: next })
+      set({ external: { ...next, pair: null } })
+      pairAnswer?.(false)
+      pairAnswer = null
       stopExternal?.()
       stopExternal = null
       if (!next.on) return
-      // Lo que pide el agente externo corre como lo del propio: con "Ask before running", cada script espera el OK.
+      // Lo que pide el agente externo corre como lo del propio: con "Ask before running", cada script espera el OK, y
+      // un lote con un comando sensible lo espera siempre.
       stopExternal = connectExternal(next.port, {
         onStatus: (status) => {
           if (get().external.status !== status) set({ external: { ...get().external, status } })
         },
+        // Primera conexión de cada sesión del puente: el usuario la aprueba en el panel (tarjeta `agent-pair`).
+        approve: (info) =>
+          new Promise<boolean>((resolve) => {
+            pairAnswer?.(false)
+            pairAnswer = resolve
+            if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true })
+            set({ external: { ...get().external, pair: info } })
+          }),
+        tokens: bridgeTokens,
         run: async (name, args): Promise<ToolResult> => {
-          if (name === 'run_commands' && get().settings.mode === 'ask') {
+          if (name === 'run_commands' && needsApproval(String(args.script ?? ''), get().settings.mode, browserHost())) {
             if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true }) // la pregunta tiene que verse
             const ok = await ask(String(args.script ?? ''))
             if (!ok) {
@@ -359,6 +429,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
     running: false,
     pending: null,
     keyAwaitingDecision: null,
+    privacyOk: read(AGENT_STORAGE.privacy, false),
+    ackPrivacy: () => {
+      write(AGENT_STORAGE.privacy, true)
+      set({ privacyOk: true })
+    },
     // Abierto/cerrado es una preferencia de la interfaz (se guarda con las demás, por usuario): vive en el store.
     toggle: (open) => {
       const next = open ?? !agentVisible(useStore.getState(), isPhone())

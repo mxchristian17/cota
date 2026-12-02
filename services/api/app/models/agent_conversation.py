@@ -16,3 +16,5 @@ class AgentConversation(SQLModel, table=True):
     messages: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON))
     context: int = 0
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    #: Datos de la conversación que no son mensajes (p. ej. cajas de contexto); null = ninguno.
+    meta: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))

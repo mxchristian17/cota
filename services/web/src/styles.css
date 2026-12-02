@@ -2774,6 +2774,25 @@ div.lt-row {
   color: var(--c-text-2);
 }
 /* Vista previa del lote, tarjeta del turno, acciones de la conversación y formato del texto. */
+.agent-privacy {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  font-size: var(--fs-micro);
+  color: var(--c-text-2);
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--c-line-strong);
+}
+.agent-privacy .btn {
+  flex: none;
+}
+.agent-sensitive {
+  font-size: var(--fs-micro);
+  color: var(--c-warn);
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--c-warn);
+  overflow-wrap: anywhere;
+}
 .agent-preview {
   font-size: var(--fs-micro);
   color: var(--c-text-2);

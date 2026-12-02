@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { makeEngine } from '../test/engineHarness'
 import { parseScript } from '../core/commands/script'
 import { runTool, type AgentHost } from './tools'
-import { connectExternal, EXTERNAL_INSTRUCTIONS, externalTools, type ExternalStatus } from './external'
+import { connectExternal, EXTERNAL_INSTRUCTIONS, externalTools, type BridgeInfo, type BridgeTokens, type ExternalStatus } from './external'
 
 /**
  * El puente (`public/cota-mcp.mjs`) lleva una copia del catálogo de herramientas: este test la mantiene al día
@@ -54,10 +54,10 @@ function startBridge(port: number, ...extra: string[]) {
 }
 
 /** Un pedido HTTP con el origen que manda un navegador (fetch de Node no lo deja poner). */
-function http(port: number, method: string, path: string, origin: string, body?: unknown): Promise<{ status: number; body: string }> {
+function http(port: number, method: string, path: string, origin: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body)
-    const req = request({ host: '127.0.0.1', port, method, path, headers: { origin, ...(data ? { 'content-type': 'application/json' } : {}) } }, (res) => {
+    const req = request({ host: '127.0.0.1', port, method, path, headers: { origin, ...headers, ...(data ? { 'content-type': 'application/json' } : {}) } }, (res) => {
       let b = ''
       res.on('data', (c) => (b += c))
       res.on('end', () => resolve({ status: res.statusCode ?? 0, body: b }))
@@ -71,7 +71,7 @@ function http(port: number, method: string, path: string, origin: string, body?:
 function browserFetch(origin: string) {
   return async (url: string, init: RequestInit = {}): Promise<Response> => {
     const u = new URL(url)
-    const r = await http(Number(u.port), init.method ?? 'GET', u.pathname, origin, init.body ? JSON.parse(String(init.body)) : undefined)
+    const r = await http(Number(u.port), init.method ?? 'GET', u.pathname, origin, init.body ? JSON.parse(String(init.body)) : undefined, (init.headers ?? {}) as Record<string, string>)
     return new Response(r.status === 204 ? null : r.body, { status: r.status })
   }
 }
@@ -108,7 +108,7 @@ describe('agente externo por el puente MCP', () => {
     const h = makeEngine()
     const host: AgentHost = {
       doc: h.doc,
-      runScript: (t) => h.engine.runScript(parseScript(t), { finish: 'cancel' }),
+      runScript: (t, o) => h.engine.runScript(parseScript(t), { finish: 'cancel', guard: o?.guard }),
       select: (ids) => h.setSelection(ids),
       setProperties: () => 0,
       undo: () => {},
@@ -118,7 +118,9 @@ describe('agente externo por el puente MCP', () => {
     }
     vi.stubGlobal('fetch', browserFetch('http://localhost:5173'))
     const status: ExternalStatus[] = []
-    const stop = connectExternal(port, { onStatus: (s) => status.push(s), run: (name, args) => runTool(host, name, args) })
+    const asked: BridgeInfo[] = []
+    const approve = async (info: BridgeInfo) => (asked.push(info), true)
+    const stop = connectExternal(port, { onStatus: (s) => status.push(s), run: (name, args) => runTool(host, name, args), approve })
     try {
       const drawn = await b.rpc('tools/call', { name: 'run_commands', arguments: { script: 'CIRCLE 50,50 20' } })
       expect(drawn.result!.isError).toBeUndefined()
@@ -130,6 +132,11 @@ describe('agente externo por el puente MCP', () => {
       expect((view.result!.content as Array<{ type: string; mimeType?: string }>).find((c) => c.type === 'image')).toMatchObject({ mimeType: 'image/png' })
       const bad = await b.rpc('tools/call', { name: 'nope', arguments: {} })
       expect(bad.result!.isError).toBe(true)
+      // Cota pidió el OK una vez, con la sesión que el puente anuncia.
+      const st = JSON.parse((await http(port, 'GET', '/cota/status', 'http://localhost:5173')).body) as { session: string; protocol: number; paired: boolean }
+      expect(st).toMatchObject({ protocol: 2, paired: true })
+      expect(asked).toEqual([{ session: st.session, version: '1.1.0' }])
+      expect(status).toContain('pairing')
     } finally {
       stop()
     }
@@ -149,7 +156,7 @@ describe('agente externo por el puente MCP', () => {
     expect((r.result!.content as Array<{ text: string }>)[0].text).toContain('External agent')
 
     vi.stubGlobal('fetch', browserFetch('https://mxchristian17.github.io'))
-    const stop = connectExternal(port, { onStatus: () => {}, run: async () => ({ text: 'view', image: 'data:image/png;base64,AAAA' }) })
+    const stop = connectExternal(port, { onStatus: () => {}, run: async () => ({ text: 'view', image: 'data:image/png;base64,AAAA' }), approve: async () => true })
     try {
       const v = await b.rpc('tools/call', { name: 'capture_view', arguments: {} })
       const content = v.result!.content as Array<{ type: string; text?: string }>
@@ -159,4 +166,61 @@ describe('agente externo por el puente MCP', () => {
       stop()
     }
   }, 40_000)
+
+  it('emparejamiento: sin token 401, un segundo emparejamiento 409, una recarga reusa el token y negarse no conecta', async () => {
+    const port = 18668 + Math.floor(Math.random() * 500)
+    const b = startBridge(port)
+    children.push(b.child)
+    await b.ready
+    const page = 'http://localhost:5173'
+    expect((await http(port, 'POST', '/cota/hello', page, { version: 'x' })).status).toBe(401)
+    expect((await http(port, 'GET', '/cota/poll', page)).status).toBe(401)
+
+    // Negarse: no se empareja ni se conecta.
+    vi.stubGlobal('fetch', browserFetch(page))
+    const statuses: ExternalStatus[] = []
+    let denied!: () => void
+    const deniedOnce = new Promise<void>((r) => (denied = r))
+    const stop0 = connectExternal(port, { onStatus: (s) => statuses.push(s), run: async () => ({ text: '' }), approve: async () => (denied(), false) })
+    await deniedOnce
+    await new Promise((r) => setTimeout(r, 200))
+    stop0()
+    expect(statuses).not.toContain('connected')
+    expect(JSON.parse((await http(port, 'GET', '/cota/status', page)).body).paired).toBe(false)
+
+    // Aprobar: el token queda guardado por sesión; otra conexión con el mismo almacén no vuelve a preguntar.
+    const saved = new Map<string, string>()
+    const tokens: BridgeTokens = { get: (s) => saved.get(s) ?? null, set: (s, t) => void saved.set(s, t), clear: () => saved.clear() }
+    let asks = 0
+    const connect = () =>
+      new Promise<() => void>((resolve) => {
+        const stop = connectExternal(port, { onStatus: (s) => s === 'connected' && resolve(stop), run: async () => ({ text: 'ok' }), approve: async () => (asks++, true), tokens })
+      })
+    ;(await connect())()
+    expect(asks).toBe(1)
+    const [[, token]] = [...saved]
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    ;(await connect())()
+    expect(asks).toBe(1)
+    expect((await http(port, 'GET', '/cota/poll', page, undefined, { 'x-cota-token': 'f'.repeat(64) })).status).toBe(401)
+    // Otra pestaña (sin el token) no puede emparejarse: el puente ya tiene dueño.
+    expect((await http(port, 'POST', '/cota/pair', page, {})).status).toBe(409)
+  }, 30_000)
+
+  it('--no-pair (obsoleto): conecta sin token, igual con el OK del usuario', async () => {
+    const port = 19168 + Math.floor(Math.random() * 500)
+    const b = startBridge(port, '--no-pair')
+    children.push(b.child)
+    await b.ready
+    const st = JSON.parse((await http(port, 'GET', '/cota/status', 'http://localhost:5173')).body) as { pairing: boolean }
+    expect(st.pairing).toBe(false)
+    expect((await http(port, 'POST', '/cota/pair', 'http://localhost:5173', {})).status).toBe(400)
+    vi.stubGlobal('fetch', browserFetch('http://localhost:5173'))
+    const asked: BridgeInfo[] = []
+    const stop = await new Promise<() => void>((resolve) => {
+      const s = connectExternal(port, { onStatus: (x) => x === 'connected' && resolve(s), run: async () => ({ text: 'ok' }), approve: async (i) => (asked.push(i), true) })
+    })
+    stop()
+    expect(asked).toEqual([{ session: '', version: '1.1.0' }])
+  }, 30_000)
 })

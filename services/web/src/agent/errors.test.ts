@@ -6,6 +6,7 @@ describe('taxonomía de errores del agente', () => {
   it('cada clase tiene mensaje y acción', () => {
     const made = new Map<string, AgentError>([
       ['auth', classifyError(new ProviderError('401: bad key', 401))],
+      ['limit', classifyError(new ProviderError('Too many agent steps: the limit is 30 per minute. Try again in 40 s.', 429, 40_000, 'limit'))],
       ['quota', classifyError(new ProviderError('429: slow down', 429, 24_000))],
       ['context_overflow', classifyError(new ProviderError('400: maximum context length is 8192 tokens', 400))],
       ['network', classifyError(new ProviderError('Could not reach the provider'))],
@@ -22,6 +23,15 @@ describe('taxonomía de errores del agente', () => {
       expect(e.message.length).toBeGreaterThan(10)
       expect(e.action.length).toBeGreaterThan(10)
     }
+  })
+
+  it('limit: el 429 del límite propio del servidor (no del proveedor), con su espera y Continue', () => {
+    const e = classifyError(new ProviderError('The daily agent budget of 1000 tokens is used up. It resets at 00:00 UTC.', 429, 3_600_000, 'limit'))
+    expect(e.cls).toBe('limit')
+    expect(e.message).toMatch(/^The daily agent budget/)
+    expect(e.action).toBe(`Wait ${waitText(3_600_000)} and press Continue.`)
+    expect(e.remedy).toBe('continue')
+    expect(classifyError(new ProviderError('', 429, 0, 'limit')).message).toMatch(/usage limit of this server/)
   })
 
   it('auth: 401 y 403, o la clase que manda el servidor (su 400)', () => {

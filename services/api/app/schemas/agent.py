@@ -2,8 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-#: Clase de una falla del proveedor en `/agent/step` (cabecera `X-Agent-Error`; el navegador la usa en `errors.ts`).
-AgentErrorCode = Literal["auth", "quota", "context_overflow", "network", "provider"]
+#: Clase de una falla del proveedor (o `limit`: límite de uso propio) en `/agent/step` (cabecera `X-Agent-Error`; el navegador la usa en `errors.ts`).
+AgentErrorCode = Literal["auth", "quota", "context_overflow", "network", "provider", "limit"]
 
 
 class AgentStepIn(BaseModel):

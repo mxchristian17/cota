@@ -58,6 +58,9 @@ export interface EngineSession {
   sysvars: Sysvars
 }
 
+/** Decide si un comando puede correr dentro de un lote: devuelve el motivo del rechazo (con «not allowed») o null. */
+export type CommandGuard = (name: string) => string | null
+
 /** Mensajes con los que un comando rechaza una entrada y la vuelve a pedir. */
 const SCRIPT_ERROR = /invalid|requires|cannot|not found|unknown|must be|out of range|not allowed|no .*found/i
 
@@ -384,6 +387,9 @@ export class CommandEngine {
     if (line) this.deps.onPrint(line)
   }
 
+  /** Política del lote en curso: devuelve por qué no se permite un comando (o null). Sólo vive durante `runScript`. */
+  private guard: CommandGuard | null = null
+
   /** Entrada rechazada por el motor (punto, valor, opción o comando inválido): el lote de comandos se corta ahí. */
   private rejected = false
   private reject(msg: string): void {
@@ -402,9 +408,12 @@ export class CommandEngine {
    * entrada no sirve se cancela el comando y el lote se corta ahí. Al final, `finish: 'cancel'` cancela el comando
    * que haya quedado esperando (el agente); `'leave'`, lo deja para seguir a mano.
    */
-  async runScript(inputs: string[], opts: { finish?: 'cancel' | 'leave'; timeoutMs?: number; quiet?: boolean } = {}): Promise<ScriptResult> {
+  async runScript(inputs: string[], opts: { finish?: 'cancel' | 'leave'; timeoutMs?: number; quiet?: boolean; guard?: CommandGuard } = {}): Promise<ScriptResult> {
     const lines: string[] = []
     const print = this.deps.onPrint
+    // `guard` (política del agente): vale para todo comando que arranque durante el lote.
+    const guard = this.guard
+    this.guard = opts.guard ?? null
     // `quiet` (vista previa del agente): la salida queda en el resultado y no llega a la línea de comandos.
     this.deps.onPrint = (msg) => {
       lines.push(msg)
@@ -451,6 +460,7 @@ export class CommandEngine {
       return { ok: true, ran: inputs.length, transcript: lines, ...(this.activeCommand ? { waitingAt: this.currentPrompt } : {}) }
     } finally {
       this.deps.onPrint = print
+      this.guard = guard
     }
   }
 
@@ -661,6 +671,12 @@ export class CommandEngine {
     const cmd = this.lookup.get(stripUnderscore(input).toUpperCase())
     if (!cmd) {
       this.reject(`Unknown command: ${input}`)
+      this.setPrompt('')
+      return
+    }
+    const denied = this.guard?.(cmd.name)
+    if (denied) {
+      this.reject(denied)
       this.setPrompt('')
       return
     }

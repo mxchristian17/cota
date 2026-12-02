@@ -20,7 +20,7 @@ function host() {
   const h = makeEngine()
   const host: AgentHost = {
     doc: h.doc,
-    runScript: (t) => h.engine.runScript(parseScript(t), { finish: 'cancel' }),
+    runScript: (t, o) => h.engine.runScript(parseScript(t), { finish: 'cancel', guard: o?.guard }),
     select: (ids) => h.setSelection(ids),
     setProperties: () => 0,
     undo: () => {},
@@ -56,6 +56,18 @@ describe('Ciclo del agente (navegador)', () => {
     await runAgentTurn([], 'draw', { cfg, host: hh, mode: 'ask', approve: async () => false })
     expect(h.doc.entities).toHaveLength(0)
     expect(JSON.stringify(seen[1].messages)).toContain('The user rejected this script')
+  })
+
+  it('en Auto, un lote con un comando sensible pide OK igual; uno bloqueado corta sin correr', async () => {
+    const asked: string[] = []
+    const seen = fakeAnthropic([toolUse('CIRCLE 0,0 10\n_EXP\nx.dxf'), toolUse('CIRCLE 0,0 5\nAGENT'), toolUse('CIRCLE 0,0 7')])
+    const { h, host: hh } = host()
+    await runAgentTurn([], 'draw', { cfg, host: hh, mode: 'auto', approve: async (s) => (asked.push(s), false) })
+    expect(asked).toEqual(['CIRCLE 0,0 10\n_EXP\nx.dxf'])
+    expect(JSON.stringify(seen[1].messages)).toContain('The user rejected this script')
+    expect(JSON.stringify(seen[2].messages)).toContain('AGENT is not allowed for the agent')
+    // El círculo del lote bloqueado corrió antes del corte; el del tercer lote corrió sin preguntar.
+    expect(h.doc.entities.map((e) => (e.props as { radius?: number }).radius)).toEqual([5, 7])
   })
 
   it('si el proveedor corta a mitad de turno, lo hecho queda en la conversación para seguir', async () => {
