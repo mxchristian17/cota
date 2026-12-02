@@ -1,5 +1,5 @@
 /**
- * Núcleo B-rep exacto (PRD082): evalúa el árbol `SolidProps` de Cota con OpenCascade (`occt-wasm`) y lo tesela.
+ * Núcleo B-rep exacto: evalúa el árbol `SolidProps` de Cota con OpenCascade (`occt-wasm`) y lo tesela.
  * Módulo puro: recibe el núcleo ya cargado (el Worker en el navegador; Node en los tests).
  *
  * Costuras: OCCT parametriza la esfera con dos polos y un meridiano de costura, y el cilindro, el cono y el toro con

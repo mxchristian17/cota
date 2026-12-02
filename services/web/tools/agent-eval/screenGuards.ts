@@ -5,7 +5,7 @@ import { deniedTerms, DENYLIST, makeDenyList, type DenyList } from '../../src/ag
  * `MutationObserver`, `GUARD_SCRIPT`) y el runner lo revisa acá, además de un barrido completo al empezar y al
  * terminar cada caso y del prompt y las respuestas del agente:
  * - una key o un email: el video se borra y la corrida se detiene (`fatal`);
- * - la marca privada o un producto de la competencia: el caso no es candidato para marketing.
+ * - la marca privada o un producto de la competencia: el caso no es candidato para video de muestra.
  * Lo que se dibuja en el canvas no es texto: el dibujo de la eval es sintético.
  */
 
@@ -70,7 +70,7 @@ export class ScreenGuard {
     return this.hits.some((h) => h.kind === 'secret' || h.kind === 'email')
   }
 
-  /** Nada que impida usar el video para marketing. */
+  /** Nada que impida usar el video de muestra. */
   get clean(): boolean {
     return this.hits.length === 0
   }

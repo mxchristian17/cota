@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 
 /**
- * Ejemplos de la bienvenida (PRD105): copia del `examples/` de la raíz del repositorio a `examples/` del sitio los
+ * Ejemplos de la bienvenida: copia del `examples/` de la raíz del repositorio a `examples/` del sitio los
  * dibujos que ofrece la bienvenida, con su imagen, y declara cuáles hay en `__COTA_EXAMPLES__`. Sólo se ofrecen los
  * que tienen los dos archivos; sin la carpeta (el repo privado) la lista queda vacía. En `npm run dev` se sirven
  * desde la carpeta.

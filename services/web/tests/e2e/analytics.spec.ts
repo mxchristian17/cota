@@ -31,14 +31,14 @@ test.describe('Cota usage statistics (optional, cookieless)', () => {
       sent.push({ url: route.request().url(), body: route.request().postDataJSON() })
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{}', headers: { 'access-control-allow-origin': '*' } })
     })
-    await page.goto('/?utm_source=linkedin')
+    await page.goto('/?utm_source=example')
     await expect(page.getByTestId('command-input')).toBeVisible()
     await start(page, { VITE_ANALYTICS_UMAMI: SITE })
     await expect.poll(() => sent.length).toBe(1)
     expect(sent[0].url).toBe('https://gateway.umami.is/api/send')
     expect(sent[0].body.type).toBe('event')
     expect(sent[0].body.payload.website).toBe(SITE)
-    expect(sent[0].body.payload.url).toBe('/?utm_source=linkedin') // la atribución del enlace
+    expect(sent[0].body.payload.url).toBe('/?utm_source=example') // la atribución del enlace
     expect(sent[0].body.payload.name).toBeUndefined()
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
     await expect.poll(() => sent.length).toBe(2)

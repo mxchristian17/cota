@@ -18,7 +18,7 @@ import { UiIcon } from '../uiIcons'
 import { ICON_PX, iconMarkup, MOBILE_ICON_SIZE, MOBILE_ICONS, type MobileIconName } from '../icons'
 
 /**
- * Vista mobile para obra (PRD076): abrir dibujos, orbitar con los dedos, medir con DIST, estilos visuales, vistas,
+ * Vista mobile para obra: abrir dibujos, orbitar con los dedos, medir con DIST, estilos visuales, vistas,
  * layouts y capas sólo en pantalla. No es el editor: no hay línea de comandos y el dibujo no se modifica.
  */
 type Sheet = null | 'views' | 'style' | 'layers' | 'menu'

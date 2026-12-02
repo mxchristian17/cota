@@ -1,7 +1,7 @@
 import { ABOUT } from '../core/about'
 
 /**
- * Bienvenida del primer minuto (PRD105): cuándo se muestra, qué ejemplos ofrece y con qué marca. Datos puros, sin
+ * Bienvenida del primer minuto: cuándo se muestra, qué ejemplos ofrece y con qué marca. Datos puros, sin
  * React, para la UI y los tests.
  */
 

@@ -28,7 +28,7 @@ export interface EvalCase {
   checks: Check[]
   /** Máximo de llamadas al modelo (≤ `MAX_BUDGET`). */
   budget: number
-  /** Apto para video de marketing: se ve bien en pantalla y se entiende sin explicación. */
+  /** Apto para un video de muestra: se ve bien en pantalla y se entiende sin explicación. */
   video: boolean
   /** Para quien mantiene el caso (qué mide, qué falta). */
   note?: string

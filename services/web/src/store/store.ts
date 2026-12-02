@@ -150,7 +150,7 @@ export interface AppState {
   output: string[]
   cursor: Pt
   helpOpen: boolean
-  /** Bienvenida del primer minuto (PRD105). */
+  /** Bienvenida del primer minuto. */
   welcomeOpen: boolean
   /** Referencias externas que faltan al abrir un DWG/DXF: el diálogo deja elegir sus archivos antes de terminar. */
   xrefAsk: XrefAsk | null
@@ -219,7 +219,7 @@ export interface AppState {
    */
   agentShown: boolean
   setAgentPanel: (patch: { open?: boolean; tab?: boolean }) => void
-  /** Vista para el celular (PRD076): `auto` = la mobile en teléfonos; `mobile`/`full` = elegida a mano. */
+  /** Vista para el celular: `auto` = la mobile en teléfonos; `mobile`/`full` = elegida a mano. */
   viewMode: ViewMode
   /** `?mobile=1`/`?mobile=0` en la dirección: fuerza la vista en esta pestaña hasta que se elija otra (no se guarda). */
   viewForce: boolean | null

@@ -80,7 +80,7 @@ describe('Manifiesto de la corrida', () => {
     expect(r).toContain('Pasan en todas las repeticiones: 1 (50 %)')
     expect(r).toContain('3 passed, 1 failed, 0 diverged, 0 error, 1 interrupted')
     expect(r).toContain('Promedio por caso: 5.0 llamadas, 1100.0 tokens, 45.0 s')
-    expect(r).toContain('Candidatos para marketing: 3')
+    expect(r).toContain('Candidatos para muestra: 3')
     expect(runReport(empty, { provider: 'p', model: 'm', reps: 1, cases: [], days: [] })).toContain('(—)')
   })
 
