@@ -36,7 +36,8 @@ remember it in this browser, explaining the risk, and keeps that choice.
   drawings of more than 20,000 objects, batches that touch more than 2,000 objects and commands that act outside the
   drawing or on the view (save, export, view, UCS…) are shown only as text, with the reason.
 - **Turn card:** at the end of each turn the agent leaves a card with what it created, changed and deleted (by type),
-  the geometry warnings that remain, tokens and time. **Show** selects and highlights what it touched; **Undo turn**
+  the geometry warnings that remain, model calls, tokens and time («2 calls · 1.4 s · 1,160 tokens»; its tooltip
+  splits input and output tokens). **Show** selects and highlights what it touched; **Undo turn**
   undoes the whole turn in one step («Undo: AGENT turn.»). It is disabled, with the reason, once the drawing changed
   after the turn. Cards are kept only in this session.
 - **Conversations:** **Rename** gives a conversation a name; **Export** downloads it as JSON, without API keys (it
@@ -79,6 +80,12 @@ The panel says what happened and offers the button that fixes it:
 Tool calls with invalid arguments are not run: the model gets the problem and corrects the call. Provider messages
 are shortened; with the optional server, the browser only gets the kind of problem, never the provider's message.
 
+**Reporting a problem with a turn:** **TRACEBACK** (Help menu) also records the agent's turns: where each one starts
+(provider, model, mode and your message) and ends (model calls, tokens, time and what it created, changed and
+deleted), the first line of each tool result, the kind of error and **Undo turn**. Each batch of commands is in the
+file with its text, so `tools/replay-traceback.mjs` replays the turn on the same drawing, as one undo step, without
+calling the model. API keys are never logged. See [TRACEBACK](../reference/help.md#traceback).
+
 ## Safety and limits
 
 - **Sensitive commands:** the agent can never run AGENT, COMPACT, PROMPT, SCRIPT, TRACEBACK, OPTIONS, LOGIN, CLOUD
@@ -95,8 +102,9 @@ are shortened; with the optional server, the browser only gets the kind of probl
   blocks the panel.
 - **Limits in server mode:** the optional server limits the agent's model calls per user and minute and, if the
   administrator sets one, the tokens per user and day; reaching a limit pauses the turn with the wait and
-  **Continue**. It also caps the conversations saved per user: the panel says so and asks you to delete old ones. See
-  [self-hosting](../self-hosting.md#api-server).
+  **Continue**. It also caps the conversations saved per user: the panel says so and asks you to delete old ones. The
+  agent settings (⚙) show your usage on the server (steps and tokens today and in the last 30 days) and its limits.
+  See [self-hosting](../self-hosting.md#api-server).
 
 ## Context window
 

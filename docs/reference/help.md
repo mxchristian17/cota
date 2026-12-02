@@ -50,6 +50,9 @@ events started, so the replay starts from the same state.
 - The file contains your drawing: share it only with whom you trust.
 - To replay it, run the development server (`npm run dev` in `services/web`) and
   `node tools/replay-traceback.mjs traceback.txt --headed`.
+- Agent turns are logged as `agent` events (`turn-start`, `result`, `error`, `turn-end`, `undo-turn`; long texts are
+  cut) and each batch the agent runs as `runAgentScript` with its text. The replay runs those batches again, each turn
+  as one undo step, without calling the model.
 - Passwords and API keys are never logged.
 
 ## ABOUT

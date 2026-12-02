@@ -28,6 +28,21 @@ class AgentStepOut(BaseModel):
     raw: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class AgentUsagePeriod(BaseModel):
+    #: Pasos del agente (llamadas al modelo) que pasaron los límites, salgan bien o no.
+    requests: int
+    tokens: int
+
+
+class AgentUsageOut(BaseModel):
+    """`GET /agent/usage`: hoy y los últimos 30 días UTC (hoy incluido), con los límites (0 = sin límite)."""
+
+    today: AgentUsagePeriod
+    last_30_days: AgentUsagePeriod
+    rate_per_minute: int
+    daily_token_budget: int
+
+
 class ConversationIn(BaseModel):
     title: str = Field(default="", max_length=200)
     messages: list[dict[str, Any]] = Field(default_factory=list, max_length=4000)

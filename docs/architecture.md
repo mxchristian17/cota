@@ -168,7 +168,7 @@ FastAPI, SQLModel, Alembic. Endpoints (all under `/api` when proxied):
 | `config` | `GET/PUT /config` (user settings) |
 | `convert` | `GET /convert/status`, `POST /convert/dwg-to-dxf`, `POST /convert/dxf-to-dwg` |
 | `ai` | `GET/PUT /ai/config` (the user's LLM provider and key) |
-| `agent` | `POST /agent/step`, `GET /agent/conversations`, `PUT /agent/conversations/{id}`, `DELETE /agent/conversations/{id}` |
+| `agent` | `POST /agent/step`, `GET /agent/conversations`, `PUT /agent/conversations/{id}`, `DELETE /agent/conversations/{id}`, `GET /agent/usage` |
 | system | `GET /health` |
 
 Sessions are JWTs in an HTTP-only cookie. User LLM keys are encrypted with Fernet. `/agent/step` makes one model
@@ -176,7 +176,9 @@ call with the user's key (the tool loop runs in the browser) and, when the provi
 the `X-Agent-Error` header (`auth`, `quota` with `Retry-After`, `context_overflow`, `network`, `provider`), never
 with the provider's own message. Each step first takes a place within the user's limits (`services/agent_limits.py`,
 table `agent_usage`: calls per minute and tokens per day, one conditional UPDATE, valid with several instances); over
-a limit it answers 429 with `X-Agent-Error: limit` and `Retry-After`. In production the server
+a limit it answers 429 with `X-Agent-Error: limit` and `Retry-After`. Every step logs one `agent_step` line on the
+`cota.agent` logger (`agent_service.log_step`: user, provider, model, latency, tokens, outcome; never content or
+keys), and `GET /agent/usage` sums the user's `agent_usage` rows for the agent settings. In production the server
 fails to start with default secrets, SQLite or no host allowlist. See [self-hosting](self-hosting.md).
 
 ## Testing

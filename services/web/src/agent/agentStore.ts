@@ -18,6 +18,7 @@ import { previewLine, type BatchPreview } from './preview'
 import { scriptPolicy } from './policy'
 import { exportConversation, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
 import type { AgentUndoMark } from '../store/store'
+import { traceAgent, traceLog } from '../core/session/traceLog'
 
 /**
  * Estado del panel del agente (modo navegador): ajustes, conversaciones guardadas en IndexedDB (no se pierden al
@@ -169,6 +170,12 @@ let abort: AbortController | null = null
 /** Vista previa en curso: la respuesta a la aprobación espera a que termine (el lote no corre sobre la copia). */
 let previewDone: Promise<unknown> = Promise.resolve()
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
+/** Turnos de esta pestaña, para TRACEBACK: `undo-turn` dice qué turno se deshizo. */
+let traceTurns = 0
+const traceTurnOf = new WeakMap<AgentUndoMark, number>()
+/** La primera línea de un resultado (TRACEBACK guarda un resumen, no el texto entero). */
+const firstLine = (text: string): string => text.split('\n', 1)[0] ?? ''
+const total = (rec: Record<string, number>): number => Object.values(rec).reduce((a, b) => a + b, 0)
 /** Cuánto dura el resaltado de lo que tocó un turno. */
 const HIGHLIGHT_MS = 4000
 /** Conversaciones cuyo último turno se deshizo: el próximo mensaje se lo dice al modelo. */
@@ -223,7 +230,9 @@ function browserHost(): AgentHost {
     get doc() {
       return s().doc
     },
-    runScript: (t, o) => s().runScript(t, { finish: 'cancel', fresh: true, guard: o?.guard }),
+    // Con la guarda (siempre, desde las herramientas) el lote es `runAgentScript`, que aplica la misma `commandGuard`:
+    // así TRACEBACK lo registra con su texto y el replay lo repite igual.
+    runScript: (t, o) => (o?.guard ? s().runAgentScript(t) : s().runScript(t, { finish: 'cancel', fresh: true })),
     select: (ids) => useStore.setState({ selection: ids }),
     setProperties: (ids, p) => s().setObjectProps(ids, p),
     undo: (k) => {
@@ -323,17 +332,30 @@ export const useAgentStore = create<AgentState>((set, get) => {
     set({ running: true })
     const app = useStore.getState()
     const start = app.agentTurnBegin()
+    // TRACEBACK: dónde empieza y termina el turno (el replay lo vuelve un paso de deshacer), sus resultados
+    // y su error. Los lotes quedan como `runAgentScript`. Nunca la key.
+    const turn = ++traceTurns
+    const { mode } = get().settings
+    traceAgent('turn-start', { turn, provider: c.provider, model: serverMode() ? get().serverModel : c.model, mode, prompt: text ?? '(continue)' })
     const before = spaceTypes(app.doc)
     const t0 = Date.now()
-    const tokens = { input: 0, output: 0 }
+    const usage = { calls: 0, input: 0, output: 0 }
     const onEvent = (e: AgentEvent) => {
       if (e.kind === 'assistant') push({ kind: 'assistant', text: e.text })
-      else if (e.kind === 'tool') push(toolItem(e.name, e.result, e.isError))
-      else if (e.kind === 'check' && e.scope === 'batch') push(checkItem(e.scope, e.warnings)) // las del turno van en su tarjeta
+      else if (e.kind === 'tool') {
+        push(toolItem(e.name, e.result, e.isError))
+        traceAgent('result', { turn, tool: e.name, ok: !e.isError, text: firstLine(e.result) })
+      } else if (e.kind === 'check' && e.scope === 'batch') push(checkItem(e.scope, e.warnings)) // las del turno van en su tarjeta
       else if (e.kind === 'usage') {
-        tokens.input += e.input
-        tokens.output += e.output
+        usage.calls++
+        usage.input += e.input
+        usage.output += e.output
       }
+    }
+    const traceEnd = (summary: TurnSummary | null, error?: AgentError) => {
+      if (error) traceAgent('error', { turn, class: error.cls })
+      const counts: Record<string, number> = summary ? { created: total(summary.created), changed: total(summary.changed), deleted: summary.deleted } : {}
+      traceAgent('turn-end', { turn, calls: usage.calls, tokens: usage.input + usage.output, ms: Date.now() - t0, ...counts })
     }
     try {
       let base = conv
@@ -345,7 +367,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const r = await runAgentTurn(base.messages, text, {
         cfg: c,
         host: browserHost(),
-        mode: get().settings.mode,
+        mode,
         approve: ask,
         onEvent,
         signal: abort.signal,
@@ -354,13 +376,17 @@ export const useAgentStore = create<AgentState>((set, get) => {
       saveConvs(get().conversations.map((x) => (x.id === base.id ? done : x)), done)
       // El turno entero es un paso de deshacer; su tarjeta lo resume y resalta un momento lo que tocó.
       const undo = useStore.getState().agentTurnEnd(start)
-      const turn = summarizeTurn(useStore.getState().doc, before, r.touched, r.warnings, tokens, Date.now() - t0)
-      push({ kind: 'turn', turn, undo })
-      highlight(turn.touched)
+      const summary = summarizeTurn(useStore.getState().doc, before, r.touched, r.warnings, usage, Date.now() - t0)
+      if (undo) traceTurnOf.set(undo, turn)
+      traceEnd(summary, r.error)
+      push({ kind: 'turn', turn: summary, undo })
+      highlight(summary.touched)
       if (r.error) push(errorItem(r.error))
     } catch (err) {
       useStore.getState().agentTurnEnd(start)
-      push(errorItem(classifyError(err)))
+      const error = classifyError(err)
+      traceEnd(null, error)
+      push(errorItem(error))
     } finally {
       abort = null
       set({ running: false, pending: null })
@@ -408,10 +434,12 @@ export const useAgentStore = create<AgentState>((set, get) => {
             const ok = await ask(String(args.script ?? ''))
             if (!ok) {
               set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: 'rejected by the user', isError: true }] })
+              traceAgent('result', { source: 'external', tool: name, ok: false, text: 'rejected by the user' })
               return { text: 'The user rejected this script. Do not run it again; ask what to change.', isError: true }
             }
           }
           const r = await runTool(browserHost(), name, args)
+          traceAgent('result', { source: 'external', tool: name, ok: !r.isError, text: firstLine(r.text) })
           set({ feed: [...get().feed, toolItem(`external ${name}`, r.text, r.isError), ...(r.warnings?.length ? [checkItem('batch', r.warnings)] : [])] })
           return modelPart(r)
         },
@@ -563,7 +591,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
     undoTurn: (index) => {
       const f = get().feed[index]
       if (f?.kind !== 'turn' || !f.undo || f.undone || get().running) return
-      if (!useStore.getState().undoAgentTurn(f.undo)) return
+      // Sin registrar la acción (su marca no se serializa) ni el `undo` de adentro: TRACEBACK guarda `undo-turn`.
+      const undo = f.undo
+      if (!traceLog.nested(() => useStore.getState().undoAgentTurn(undo))) return
+      traceAgent('undo-turn', { turn: traceTurnOf.get(undo) ?? 0 })
       highlight([])
       if (get().currentId) undoneIn.add(get().currentId!)
       set({ feed: get().feed.map((x, i) => (i === index ? { ...f, undone: true } : x)) })

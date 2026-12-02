@@ -1,11 +1,11 @@
 import { useAgentStore, type FeedItem } from '../agent/agentStore'
-import { summaryLines, usageLine } from '../agent/turns'
+import { summaryLines, usageLine, usageTitle } from '../agent/turns'
 import { useStore } from '../store/store'
 
 /**
  * Tarjeta de un turno del agente: qué creó, cambió y borró por tipo, las advertencias que quedan,
- * tokens y duración, "Show" (resalta lo tocado) y "Undo turn" (el turno entero, un paso; deshabilitado con el motivo
- * si el dibujo cambió después).
+ * llamadas al modelo, tokens y duración (entrada y salida por separado en el título), "Show" (resalta lo tocado)
+ * y "Undo turn" (el turno entero, un paso; deshabilitado con el motivo si el dibujo cambió después).
  */
 export function AgentTurnCard({ item, index }: { item: Extract<FeedItem, { kind: 'turn' }>; index: number }) {
   const running = useAgentStore((s) => s.running)
@@ -18,7 +18,7 @@ export function AgentTurnCard({ item, index }: { item: Extract<FeedItem, { kind:
     <div className="agent-turn" data-testid="agent-turn">
       <div className="agent-turn-head">
         <span className="agent-turn-title">Turn</span>
-        <span className="muted" data-testid="agent-turn-usage">
+        <span className="muted" title={usageTitle(turn)} data-testid="agent-turn-usage">
           {usageLine(turn)}
         </span>
       </div>

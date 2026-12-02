@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { makeEngine } from '../test/engineHarness'
 import { parseScript } from '../core/commands/script'
 import type { ChatMessage } from './providers'
-import { EXPORT_FORMAT, exportConversation, slug, spaceTypes, summarizeTurn, summaryLines, usageLine, type ConversationExport } from './turns'
+import { EXPORT_FORMAT, exportConversation, slug, spaceTypes, summarizeTurn, summaryLines, usageLine, usageTitle, type ConversationExport } from './turns'
 
 describe('summarizeTurn', () => {
   it('counts what the turn created, changed and deleted by type, and keeps only what is still there', async () => {
@@ -13,7 +13,7 @@ describe('summarizeTurn', () => {
     await h.engine.runScript(parseScript('RECTANGLE 20,0 30,10 ERASE C 8,-1 9,1 "" MOVE W -6,-6 6,6 "" 0,0 5,0'), { finish: 'cancel' })
     const rect = h.doc.entities.find((e) => e.type === 'RECTANGLE')!
     const warning = { id: rect.id, type: 'RECTANGLE', rule: 'hidden_layer' as const, message: 'is on a layer that is off' }
-    const t = summarizeTurn(h.doc, before, [rect.id, circle.id, rect.id, 'e99'], [warning], { input: 1200, output: 34 }, 1530)
+    const t = summarizeTurn(h.doc, before, [rect.id, circle.id, rect.id, 'e99'], [warning], { calls: 3, input: 1200, output: 34 }, 1530)
     expect(t.created).toEqual({ RECTANGLE: 1 })
     expect(t.changed).toEqual({ CIRCLE: 1 })
     expect(t.deleted).toBe(1)
@@ -21,14 +21,15 @@ describe('summarizeTurn', () => {
     expect(t.warnings).toHaveLength(1)
     expect(t.warnings[0]).toContain(rect.id)
     expect(summaryLines(t)).toEqual(['Created: 1 RECTANGLE', 'Changed: 1 CIRCLE', 'Deleted: 1'])
-    expect(usageLine(t)).toBe('1.5 s · 1,234 tokens')
+    expect(usageLine(t)).toBe('3 calls · 1.5 s · 1,234 tokens')
+    expect(usageTitle(t)).toBe('3 model calls: 1,200 input + 34 output tokens, 1.53 s')
   })
 
   it('says when the turn did not touch the drawing', () => {
     const h = makeEngine()
-    const t = summarizeTurn(h.doc, spaceTypes(h.doc), [], [], { input: 0, output: 0 }, 12345)
+    const t = summarizeTurn(h.doc, spaceTypes(h.doc), [], [], { calls: 1, input: 0, output: 0 }, 12345)
     expect(summaryLines(t)).toEqual(['No changes to the drawing.'])
-    expect(usageLine(t)).toBe('12 s · 0 tokens')
+    expect(usageLine(t)).toBe('1 call · 12 s · 0 tokens')
   })
 })
 

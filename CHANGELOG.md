@@ -58,6 +58,12 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   **Continue**. The web container's nginx also limits `/api/agent/` per IP address.
 - **Pairing for the external agent bridge** (`cota-mcp.mjs` 1.1.0): the first time a tab connects, Cota asks you to
   allow it and shows the session code the bridge printed; only that tab gets the bridge's token.
+- **Agent observability**: the turn card adds the number of model calls («2 calls · 1.4 s · 1,160 tokens»; the
+  tooltip splits input and output tokens). **TRACEBACK** records the agent's turns (start and end, tool results, kind
+  of error, **Undo turn**; never API keys) and each batch as `runAgentScript`, so `tools/replay-traceback.mjs`
+  replays a turn as one undo step without calling the model. In server mode, each agent step logs one `agent_step`
+  line on the `cota.agent` logger (user, provider, model, latency, tokens and outcome; never content or keys), and
+  `GET /agent/usage` feeds the agent settings with your usage today and in the last 30 days and the server's limits.
 
 ### Changed
 - The external agent bridge refuses requests without the token of the paired tab. `--no-pair` keeps the old

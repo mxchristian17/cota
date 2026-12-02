@@ -13,6 +13,7 @@ import { AgentMarkdown } from './agentMarkdown'
 import { slug } from '../agent/turns'
 import { sensitiveLine } from '../agent/policy'
 import type { ExternalStatus } from '../agent/external'
+import { api, type AgentUsage } from '../core/io/apiClient'
 
 /** Texto de la barra del agente externo por estado (el resto: buscando el puente). */
 const EXTERNAL_TEXT: Partial<Record<ExternalStatus, string>> = {
@@ -532,7 +533,42 @@ function Settings({ onDone, focusKey = 0 }: { onDone: () => void; focusKey?: num
           </button>
         </div>
       )}
+      {server && <ServerUsage />}
       <ExternalAgent />
+    </div>
+  )
+}
+
+const n = (x: number) => x.toLocaleString('en-US')
+
+/** Uso del agente en este servidor: pasos y tokens de hoy y de 30 días, con los límites que haya. */
+function ServerUsage() {
+  const [usage, setUsage] = useState<AgentUsage | null | 'error'>(null)
+  useEffect(() => {
+    let live = true
+    api.agentUsage().then(
+      (u) => live && setUsage(u),
+      () => live && setUsage('error'),
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  if (usage === null) return null
+  if (usage === 'error') return <p className="muted agent-small" data-testid="agent-usage">Usage on this server is not available right now.</p>
+  const { today, last_30_days: month, daily_token_budget: budget, rate_per_minute: rate } = usage
+  const limits = [rate ? `${n(rate)} steps per minute` : '', budget ? `${n(budget)} tokens per day` : ''].filter(Boolean).join(' and ')
+  return (
+    <div className="agent-usage agent-small" data-testid="agent-usage">
+      <strong>Usage on this server</strong>
+      <div data-testid="agent-usage-today">
+        Today: {n(today.requests)} {today.requests === 1 ? 'step' : 'steps'} · {n(today.tokens)}
+        {budget ? ` of ${n(budget)}` : ''} tokens
+      </div>
+      <div data-testid="agent-usage-month">
+        Last 30 days: {n(month.requests)} {month.requests === 1 ? 'step' : 'steps'} · {n(month.tokens)} tokens
+      </div>
+      <div className="muted">{limits ? `Limits: ${limits} (UTC days).` : 'No usage limits on this server.'}</div>
     </div>
   )
 }

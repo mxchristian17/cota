@@ -473,6 +473,12 @@ export interface AppState {
    * esperando al final; `'leave'` (por defecto) lo deja para seguir a mano.
    */
   runScript: (text: string, opts?: { finish?: 'cancel' | 'leave'; fresh?: boolean; guard?: CommandGuard }) => Promise<ScriptResult>
+  /**
+   * Un lote del agente: `runScript` desde la línea vacía, cancelando lo que quede esperando y con la guarda
+   * de comandos sensibles (`commandGuard`). Es una acción propia para que TRACEBACK la registre con sus argumentos
+   * (el texto) y `tools/replay-traceback.mjs` la repita igual, guarda incluida.
+   */
+  runAgentScript: (text: string) => Promise<ScriptResult>
   /** Capa, color, tipo de línea o grosor de objetos existentes (agente), en un paso de deshacer. Devuelve cuántos. */
   setObjectProps: (ids: string[], p: { layer?: string; color?: string; linetype?: string; lineweight?: number }) => number
   /**
@@ -2105,6 +2111,7 @@ export const useStore = create<AppState>((set, get) => {
         }
       }
     },
+    runAgentScript: (text) => get().runScript(text, { finish: 'cancel', fresh: true, guard: commandGuard() }),
     previewScript: (text) =>
       previewBatch(
         {
@@ -4106,6 +4113,9 @@ const TRACE_SKIP = new Set([
   'setCursor', 'registerViewport', 'unregisterViewport', 'viewportViewChanged', 'setCameraState', 'isSelectMode',
   'selectionArea', 'listTemplates', 'isDirty', 'plotPreview', 'computePreview', 'listCommands', 'writeRecovery',
   'restoreSession', 'notify', 'login', 'logout', 'setAiConfig', 'markSaved', 'setActiveViewport',
+  // Agente: la vista previa y el resaltado no cambian el dibujo, y las marcas del turno no se pueden
+  // serializar; el turno queda en los eventos `agent` (`traceAgent`), que el replay convierte en estas llamadas.
+  'previewScript', 'setAgentOverlay', 'agentTurnBegin', 'agentTurnEnd', 'agentTurnUndoBlocker',
 ])
 const TRACE_CHECKPOINT = /^(open|load|new|import|reset|restore|delete)/i
 {
