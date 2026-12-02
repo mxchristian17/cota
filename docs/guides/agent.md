@@ -22,10 +22,46 @@ remember it in this browser, explaining the risk, and keeps that choice.
   account (encrypted, it never comes back to the browser), the server calls the model with pydantic-ai, and the
   conversations are stored in its database. The commands still run in your browser, on the open drawing.
 
-## Natural-language modeling with the server
+- **PROMPT** (alias `AI`) asks for your request and opens the agent panel with it written in the message box, so you
+  can review it and press Send.
 
-`PROMPT` (alias `AI`) opens a box where you describe what you want ("a 100×60×10 plate with four Ø8 holes
-at 10 from the corners") and Cota builds or edits the model. It needs the optional server and your own key for
-a compatible LLM provider, configured in the same dialog. The key is stored encrypted on your server.
+## Geometry checks
+
+After each batch of commands, Cota checks what the agent created or changed: coordinates that are not finite, zero
+length, radius or area, invalid or empty solids, exact duplicates, sizes or positions out of scale, objects on layers
+that are off or frozen, and text of height 0. These are warnings, not errors: they go back to the model, which fixes
+them in its next step (or says why it left them), and the panel lists them under **Geometry warnings**. When the turn
+ends, everything it touched is checked again and anything left appears under **Still to review at the end of the
+turn**.
+
+The agent also has two tools to verify its work before it answers:
+
+- `check_geometry` runs the same checks on the objects it names, or on the whole current space.
+- `measure` gives the bounding box, length, area, surface and volume of objects, and their totals.
+
+External agents connected through the bridge get the same checks and tools.
+
+## When something goes wrong
+
+The panel says what happened and offers the button that fixes it:
+
+| Problem | What to do |
+| --- | --- |
+| The provider rejected the API key | **Settings**: check the key or get a new one, then send again. |
+| Rate limit or quota reached | Wait the time shown (when the provider gives one) and press **Continue**, or switch model. |
+| The conversation no longer fits in the model's context | **Compact** summarizes it so you can go on. |
+| The provider could not be reached | Check the connection and press **Continue**; if the provider blocks browsers, use OpenRouter or the optional server. |
+| The provider answered with an error or an empty answer | **Continue** tries again, or switch model. |
+| The agent reached 30 steps in one turn | It pauses; **Continue** lets it go on without a new message. |
+| The agent repeated the same failing call 3 times | It stops; rephrase the request or fix the drawing. |
+
+Tool calls with invalid arguments are not run: the model gets the problem and corrects the call. Provider messages
+are shortened; with the optional server, the browser only gets the kind of problem, never the provider's message.
+
+## Context window
+
+The panel's context bar shows how much of the model's context is used. Cota knows the window of common
+models (128k tokens for unknown ones); set **Context window (tokens)** in the agent settings to override it. When the
+conversation reaches 85 % of the window, the next message compacts it first.
 
 **See also:** [External agents](../external-agents.md) · [AGENT](../reference/tools.md#agent)
