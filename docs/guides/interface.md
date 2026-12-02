@@ -42,6 +42,9 @@ a compact command line; `NAVVCUBE` and `UCSICON` show or hide the view cube and 
 hides every browser and system bar; press and hold <kbd>Esc</kbd> to leave it (a short <kbd>Esc</kbd> still
 cancels commands).
 
+Signed in, **OPTIONS ▸ User Preferences ▸ Hide the account email on screen** shows «Signed in» in the top bar instead
+of your email, for sharing the screen or recording.
+
 ## Install as an app
 
 In Chrome, Edge and other Chromium browsers, click **Install app** in the top bar (or the install icon in the

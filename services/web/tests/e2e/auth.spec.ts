@@ -48,6 +48,25 @@ test.describe('Cota auth + persistence', () => {
     await expect(page.getByTestId('logout-button')).toBeVisible()
   })
 
+  test('the account email can be hidden on screen (sharing the screen or recording) and the choice is kept', async ({ page }) => {
+    await page.getByTestId('login-button').click()
+    await page.getByTestId('login-email').fill('a@x.com')
+    await page.getByTestId('login-password').fill('secret123')
+    await page.getByTestId('login-submit').click()
+    await expect(page.getByTestId('user-email')).toHaveText('a@x.com')
+    const input = page.getByTestId('command-input')
+    await input.fill('OPTIONS')
+    await input.press('Enter')
+    await page.getByTestId('options-tab-user').click()
+    await page.getByTestId('options-hide-account').check()
+    await expect(page.getByTestId('user-email')).toHaveText('Signed in')
+    await expect(page.locator('.topbar')).not.toContainText('a@x.com')
+    const prefs = await page.evaluate(() => Object.keys(localStorage).map((k) => localStorage.getItem(k) ?? '').find((v) => v.includes('hideAccount')) ?? '')
+    expect(JSON.parse(prefs).hideAccount).toBe(true)
+    await page.getByTestId('options-hide-account').uncheck()
+    await expect(page.getByTestId('user-email')).toHaveText('a@x.com')
+  })
+
   test('SAVE via command line after login', async ({ page }) => {
     await page.getByTestId('login-button').click()
     await page.getByTestId('login-email').fill('a@x.com')
