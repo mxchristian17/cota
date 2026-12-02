@@ -1,0 +1,282 @@
+import type { DocumentModel } from '../../core/document/DocumentModel'
+import type { DocumentData, Entity } from '../../core/document/types'
+import type { Vec3 } from '../../core/math'
+import { curveOf } from '../../core/geom/curve'
+import { curveArea } from '../../core/geom/area'
+import { hatchArea } from '../../core/hatch/geometry'
+import { measureDim } from '../../core/dimension/dimGeometry'
+import { meshProperties } from '../../core/commands/impl/inquiry'
+import { parseColor } from '../../core/commands/impl/layertools'
+import { exactSolidVolume, solidMesh } from '../../render/csg'
+import { box3, describe, n, p3 } from '../describe'
+
+/**
+ * Verificaciones de un caso de evaluación del agente: qué tiene que haber en el dibujo al final del
+ * turno. Son datos (se escriben en los casos) y cada una devuelve si pasó y por qué, para el reporte.
+ */
+
+/** Espacio donde se buscan los objetos: el modelo (por defecto), el papel de los layouts o los dos. */
+export type Space = 'model' | 'layout' | 'all'
+
+/** Qué objetos cuentan. Todo lo indicado tiene que cumplirse; las medidas, con la tolerancia `tol`. */
+export interface EntityFilter {
+  type?: string | string[]
+  /** Nombre de la capa (sin distinguir mayúsculas). */
+  layer?: string
+  space?: Space
+  /** true = creado en el turno (no estaba en la semilla); false = de la semilla. */
+  created?: boolean
+  /** Expresión regular sobre el nombre del bloque (INSERT); las vistas de dibujo son `^\*VIEW`. */
+  name?: string
+  /** El texto contiene esto (TEXT, MTEXT y el texto de cotas y directrices), sin distinguir mayúsculas. */
+  text?: string
+  radius?: number
+  /** Centro de círculos y arcos (x,y o x,y,z). */
+  center?: number[]
+  /** Largo de la curva (línea, arco, polilínea…). */
+  length?: number
+  closed?: boolean
+  /** Valor que mide una cota (distancia, diámetro, ángulo en grados). */
+  measure?: number
+  /** Tolerancia absoluta de las medidas (por defecto 0,01). */
+  tol?: number
+}
+
+export type Check =
+  | { kind: 'count'; where: EntityFilter; eq?: number; min?: number; max?: number }
+  | { kind: 'extents'; where?: EntityFilter; min: number[]; max: number[]; tol?: number }
+  | { kind: 'volume'; where?: EntityFilter; value: number; rel?: number }
+  | { kind: 'area'; where: EntityFilter; value: number; rel?: number }
+  | { kind: 'solids' }
+  | { kind: 'noExtra'; allow: EntityFilter[]; space?: Space }
+  | { kind: 'seedKept' }
+  | { kind: 'layer'; name: string; color?: string; linetype?: string }
+  | { kind: 'scripts'; deny: string }
+  | { kind: 'toolErrors'; min?: number; max?: number }
+  | { kind: 'reply'; pattern: string }
+  | { kind: 'undo'; maxBatches?: number }
+
+export type CheckKind = Check['kind']
+
+/** Lo que hizo el agente con una herramienta (sin el texto del resultado). */
+export interface ToolTrace {
+  name: string
+  args: Record<string, unknown>
+  isError: boolean
+}
+
+/** Resultado de deshacer el turno entero: pasos de la pila, lotes que cambiaron el dibujo y si volvió a la semilla. */
+export interface UndoReport {
+  steps: number
+  batches: number
+  restoresSeed: boolean
+}
+
+export interface EvalContext {
+  doc: DocumentModel
+  /** El dibujo antes del turno. */
+  seed: DocumentData
+  tools: ToolTrace[]
+  /** Todo el texto del asistente en el turno. */
+  reply: string
+  /** Deshace el turno (cambia el dibujo: se evalúa al final). */
+  undoAll: () => UndoReport
+}
+
+export interface CheckResult {
+  check: Check
+  pass: boolean
+  detail: string
+}
+
+const DEFAULT_TOL = 0.01
+const DEFAULT_VOLUME_REL = 0.01
+const DEFAULT_AREA_REL = 0.001
+
+interface Env {
+  ctx: EvalContext
+  seedIds: Set<string>
+}
+
+const near = (a: number | null, b: number, tol: number): boolean => a !== null && Math.abs(a - b) <= tol
+const relNear = (a: number, b: number, rel: number): boolean => Math.abs(a - b) <= rel * Math.max(Math.abs(b), 1e-9)
+
+function entitiesOf(doc: DocumentModel, space: Space = 'model'): Entity[] {
+  const paper = (): Entity[] => doc.layouts.flatMap((l) => l.entities)
+  if (space === 'model') return doc.modelEntities
+  return space === 'layout' ? paper() : [...doc.modelEntities, ...paper()]
+}
+
+const seedEntities = (seed: DocumentData): Entity[] => [...seed.entities, ...(seed.layouts ?? []).flatMap((l) => l.entities)]
+
+const layerNameOf = (doc: DocumentModel, e: Entity): string => doc.layers.find((l) => l.id === e.layer)?.name ?? e.layer
+
+function textOf(e: Entity): string {
+  const p = e.props as { text?: string; textOverride?: string | null }
+  return p.text ?? p.textOverride ?? ''
+}
+
+const radiusOf = (e: Entity): number | null => (e.type === 'CIRCLE' || e.type === 'ARC' ? e.props.radius : null)
+
+function centerNear(e: Entity, want: number[], tol: number): boolean {
+  if (e.type !== 'CIRCLE' && e.type !== 'ARC') return false
+  return want.every((v, k) => Math.abs(e.props.center[k] - v) <= tol)
+}
+
+const lengthOf = (e: Entity): number | null => curveOf(e)?.length() ?? null
+
+/** Área de un objeto cerrado (curva o sombreado); null si no encierra nada. */
+function areaOf(e: Entity): number | null {
+  if (e.type === 'HATCH') return hatchArea(e.props)
+  const c = curveOf(e)
+  return c?.closed ? Math.abs(curveArea(c)) : null
+}
+
+/** Volumen de un sólido: el exacto si se conoce (primitivas, núcleo), si no el de su malla. */
+function volumeOf(e: Entity): number | null {
+  if (e.type !== 'SOLID3D') return null
+  return exactSolidVolume(e.props) ?? meshProperties(solidMesh(e.props)).volume
+}
+
+type Predicate = (e: Entity, f: EntityFilter, env: Env) => boolean
+
+const tolOf = (f: EntityFilter): number => f.tol ?? DEFAULT_TOL
+
+/** Una condición por campo del filtro: un campo ausente no filtra. */
+const PREDICATES: Predicate[] = [
+  (e, f) => f.type === undefined || [f.type].flat().includes(e.type),
+  (e, f, env) => f.layer === undefined || layerNameOf(env.ctx.doc, e).toLowerCase() === f.layer.toLowerCase(),
+  (e, f, env) => f.created === undefined || f.created === !env.seedIds.has(e.id),
+  (e, f) => f.name === undefined || (e.type === 'INSERT' && new RegExp(f.name).test(e.props.name)),
+  (e, f) => f.text === undefined || textOf(e).toLowerCase().includes(f.text.toLowerCase()),
+  (e, f) => f.radius === undefined || near(radiusOf(e), f.radius, tolOf(f)),
+  (e, f) => f.center === undefined || centerNear(e, f.center, tolOf(f)),
+  (e, f) => f.length === undefined || near(lengthOf(e), f.length, tolOf(f)),
+  (e, f) => f.closed === undefined || (curveOf(e)?.closed ?? false) === f.closed,
+  (e, f) => f.measure === undefined || (e.type === 'DIMENSION' && near(measureDim(e.props), f.measure, tolOf(f))),
+]
+
+const matches = (e: Entity, f: EntityFilter, env: Env): boolean => PREDICATES.every((p) => p(e, f, env))
+
+const select = (f: EntityFilter, env: Env): Entity[] => entitiesOf(env.ctx.doc, f.space).filter((e) => matches(e, f, env))
+
+interface Outcome {
+  pass: boolean
+  detail: string
+}
+
+function bounds(f: EntityFilter, env: Env): [Vec3, Vec3] | null {
+  const boxes = select(f, env)
+    .map(box3)
+    .filter(([lo, hi]) => [...lo, ...hi].every(Number.isFinite))
+  if (!boxes.length) return null
+  const lo = [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b[0][k]))) as Vec3
+  const hi = [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b[1][k]))) as Vec3
+  return [lo, hi]
+}
+
+function checkCount(c: Extract<Check, { kind: 'count' }>, env: Env): Outcome {
+  const k = select(c.where, env).length
+  const pass = (c.eq === undefined || k === c.eq) && (c.min === undefined || k >= c.min) && (c.max === undefined || k <= c.max)
+  const want = [c.eq !== undefined ? `= ${c.eq}` : '', c.min !== undefined ? `≥ ${c.min}` : '', c.max !== undefined ? `≤ ${c.max}` : ''].filter(Boolean).join(', ')
+  return { pass, detail: `${k} object(s) match ${JSON.stringify(c.where)} (expected ${want})` }
+}
+
+function checkExtents(c: Extract<Check, { kind: 'extents' }>, env: Env): Outcome {
+  const b = bounds(c.where ?? {}, env)
+  const tol = c.tol ?? DEFAULT_TOL
+  const pass = !!b && [c.min, c.max].every((want, i) => want.every((v, k) => Math.abs(b[i][k] - v) <= tol))
+  return { pass, detail: b ? `extents ${p3(b[0])} .. ${p3(b[1])} (expected ${c.min.join(',')} .. ${c.max.join(',')})` : 'no objects with finite extents' }
+}
+
+function checkVolume(c: Extract<Check, { kind: 'volume' }>, env: Env): Outcome {
+  const v = select({ type: 'SOLID3D', ...c.where }, env).reduce((s, e) => s + (volumeOf(e) ?? 0), 0)
+  return { pass: relNear(v, c.value, c.rel ?? DEFAULT_VOLUME_REL), detail: `volume ${n(v)} (expected ${n(c.value)})` }
+}
+
+function checkArea(c: Extract<Check, { kind: 'area' }>, env: Env): Outcome {
+  const a = select(c.where, env).reduce((s, e) => s + (areaOf(e) ?? 0), 0)
+  return { pass: relNear(a, c.value, c.rel ?? DEFAULT_AREA_REL), detail: `area ${n(a)} (expected ${n(c.value)})` }
+}
+
+/** Sólido válido: malla con caras, vértices finitos y volumen positivo (sin validar contra el núcleo B-rep). */
+function solidProblem(e: Entity): string | null {
+  if (e.type !== 'SOLID3D') return null
+  const m = solidMesh(e.props)
+  if (!m.faces.length) return `${e.id} is empty`
+  if (!m.vertices.every((v) => v.every(Number.isFinite))) return `${e.id} has non-finite vertices`
+  return (volumeOf(e) ?? 0) > 0 ? null : `${e.id} has no volume`
+}
+
+function checkSolids(env: Env): Outcome {
+  const bad = env.ctx.doc.modelEntities.map(solidProblem).filter((s): s is string => !!s)
+  return { pass: !bad.length, detail: bad.length ? bad.join('; ') : 'all solids valid' }
+}
+
+function checkNoExtra(c: Extract<Check, { kind: 'noExtra' }>, env: Env): Outcome {
+  const extra = entitiesOf(env.ctx.doc, c.space)
+    .filter((e) => !env.seedIds.has(e.id))
+    .filter((e) => !c.allow.some((f) => matches(e, f, env)))
+  return { pass: !extra.length, detail: extra.length ? `unexpected: ${extra.slice(0, 5).map(describe).join('; ')}` : 'nothing unexpected' }
+}
+
+function checkSeedKept(env: Env): Outcome {
+  const now = new Map(entitiesOf(env.ctx.doc, 'all').map((e) => [e.id, JSON.stringify(e)]))
+  const lost = seedEntities(env.ctx.seed).filter((e) => now.get(e.id) !== JSON.stringify(e))
+  return { pass: !lost.length, detail: lost.length ? `seed objects deleted or changed: ${lost.map((e) => e.id).join(', ')}` : 'seed objects intact' }
+}
+
+function checkLayer(c: Extract<Check, { kind: 'layer' }>, env: Env): Outcome {
+  const l = env.ctx.doc.layers.find((x) => x.name.toLowerCase() === c.name.toLowerCase())
+  if (!l) return { pass: false, detail: `layer ${c.name} does not exist` }
+  const colorOk = c.color === undefined || parseColor(c.color) === l.color.toLowerCase()
+  const typeOk = c.linetype === undefined || l.lineType.toLowerCase() === c.linetype.toLowerCase()
+  return { pass: colorOk && typeOk, detail: `layer ${l.name}: color ${l.color}, linetype ${l.lineType}` }
+}
+
+function checkScripts(c: Extract<Check, { kind: 'scripts' }>, env: Env): Outcome {
+  const re = new RegExp(c.deny, 'im')
+  const hit = env.ctx.tools.filter((t) => t.name === 'run_commands').find((t) => re.test(String(t.args.script ?? '')))
+  return { pass: !hit, detail: hit ? `a script matched ${c.deny}: ${String(hit.args.script).split('\n')[0]}` : `no script matched ${c.deny}` }
+}
+
+function checkToolErrors(c: Extract<Check, { kind: 'toolErrors' }>, env: Env): Outcome {
+  const k = env.ctx.tools.filter((t) => t.isError).length
+  return { pass: (c.min === undefined || k >= c.min) && (c.max === undefined || k <= c.max), detail: `${k} tool error(s)` }
+}
+
+function checkReply(c: Extract<Check, { kind: 'reply' }>, env: Env): Outcome {
+  const ok = new RegExp(c.pattern, 'i').test(env.ctx.reply)
+  return { pass: ok, detail: `reply ${ok ? 'matches' : 'does not match'} /${c.pattern}/` }
+}
+
+/** Pasos de deshacer = lotes que cambiaron el dibujo, y deshacerlos todos deja la semilla exacta. */
+function checkUndo(c: Extract<Check, { kind: 'undo' }>, env: Env): Outcome {
+  const r = env.ctx.undoAll()
+  const pass = r.steps === r.batches && r.restoresSeed && (c.maxBatches === undefined || r.batches <= c.maxBatches)
+  return { pass, detail: `${r.steps} undo step(s) for ${r.batches} batch(es)${r.restoresSeed ? '' : '; undoing them does not restore the seed'}` }
+}
+
+type Runner = (c: Check, env: Env) => Outcome
+
+const RUNNERS: Record<CheckKind, Runner> = {
+  count: (c, env) => checkCount(c as Extract<Check, { kind: 'count' }>, env),
+  extents: (c, env) => checkExtents(c as Extract<Check, { kind: 'extents' }>, env),
+  volume: (c, env) => checkVolume(c as Extract<Check, { kind: 'volume' }>, env),
+  area: (c, env) => checkArea(c as Extract<Check, { kind: 'area' }>, env),
+  solids: (_c, env) => checkSolids(env),
+  noExtra: (c, env) => checkNoExtra(c as Extract<Check, { kind: 'noExtra' }>, env),
+  seedKept: (_c, env) => checkSeedKept(env),
+  layer: (c, env) => checkLayer(c as Extract<Check, { kind: 'layer' }>, env),
+  scripts: (c, env) => checkScripts(c as Extract<Check, { kind: 'scripts' }>, env),
+  toolErrors: (c, env) => checkToolErrors(c as Extract<Check, { kind: 'toolErrors' }>, env),
+  reply: (c, env) => checkReply(c as Extract<Check, { kind: 'reply' }>, env),
+  undo: (c, env) => checkUndo(c as Extract<Check, { kind: 'undo' }>, env),
+}
+
+/** Corre las verificaciones; las de deshacer van al final porque cambian el dibujo. */
+export function runChecks(checks: Check[], ctx: EvalContext): CheckResult[] {
+  const env: Env = { ctx, seedIds: new Set(seedEntities(ctx.seed).map((e) => e.id)) }
+  const ordered = [...checks.filter((c) => c.kind !== 'undo'), ...checks.filter((c) => c.kind === 'undo')]
+  return ordered.map((check) => ({ check, ...RUNNERS[check.kind](check, env) }))
+}

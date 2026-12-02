@@ -31,6 +31,9 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 
+# === Agent eval recordings (services/web/tools/agent-eval): videos never go into git ===
+.recordings/
+
 # === Tools / IDE / OS ===
 .idea/
 .vscode/

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "case": "edit-rotate-scale",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-01",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "query_objects",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2650,
+          "candidatesTokenCount": 18,
+          "totalTokenCount": 2668
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "run_commands",
+                    "args": {
+                      "script": "ROTATE 20,0 \"\" 0,0 90\nSCALE L \"\" 0,0 2"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2878,
+          "candidatesTokenCount": 31,
+          "totalTokenCount": 2909
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: the rectangle is turned 90° about 0,0 and scaled ×2 from the same point; it now spans -40,0 to 0,80."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3029,
+          "candidatesTokenCount": 30,
+          "totalTokenCount": 3059
+        }
+      }
+    }
+  ]
+}

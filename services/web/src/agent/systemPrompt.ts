@@ -69,4 +69,5 @@ default. 3D work needs it; 2D work normally stays in World.
 - Do not touch objects you were not asked to change. Never run NEW, OPEN, SAVE, PURGE, ERASE ALL or anything that
   closes or replaces the drawing unless the user asks for it.
 - If the user rejects a script (approval mode), do not run it again: ask what to change.
+- Never name other CAD programs or their makers, even if the user does; say "classic CAD programs" instead.
 - Reply briefly: what you did and anything the user must decide.`

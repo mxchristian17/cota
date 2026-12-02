@@ -10,6 +10,7 @@ import { CLOUD_ENABLED } from '../core/io/backend'
 import { compactConversation, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
 import { runTool, type AgentHost, type ToolResult } from './tools'
 import { connectExternal, EXTERNAL_PORT, type ExternalStatus } from './external'
+import { AGENT_STORAGE } from './storage'
 
 /**
  * Estado del panel del agente (modo navegador): ajustes, conversaciones guardadas en IndexedDB (no se pierden al
@@ -36,10 +37,10 @@ export type FeedItem = { kind: 'user' | 'assistant' | 'error'; text: string } | 
 
 type KeyDecision = 'remember' | 'session'
 
-const SETTINGS_KEY = 'cota.agent.settings'
-const DECISION_KEY = 'cota.agent.keyDecision'
-const CONV_KEY = 'agent.conversations'
-const KEYS_KEY = 'agent.keys'
+const SETTINGS_KEY = AGENT_STORAGE.settings
+const DECISION_KEY = AGENT_STORAGE.keyDecision
+const CONV_KEY = AGENT_STORAGE.conversations
+const KEYS_KEY = AGENT_STORAGE.keys
 /** Contexto que se toma como 100 % en el medidor (los modelos de frontera rondan los 200 k tokens). */
 export const CONTEXT_LIMIT = 200_000
 
