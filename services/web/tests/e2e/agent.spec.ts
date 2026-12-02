@@ -342,7 +342,7 @@ const said = (text: string) => ({ content: [{ type: 'text', text }], usage: { in
 
 /** Key de mentira sólo para esta sesión (el proveedor está simulado). */
 async function sessionKey(page: Page) {
-  await page.getByTestId('agent-key').fill('sk-test-e4-not-a-real-key')
+  await page.getByTestId('agent-key').fill('sk-test-not-a-real-key')
   await page.getByTestId('agent-save').click()
   await page.getByTestId('agent-key-session').click()
   await expect(page.getByTestId('agent-settings')).toHaveCount(0)
@@ -457,7 +457,7 @@ test.describe('Observability', () => {
     expect(text).toContain(' runAgentScript ["RECTANGLE 0,0 @100,60"]')
     expect(text).toContain(' agent ["result",{"turn":1,"tool":"run_commands","ok":true')
     expect(text).toMatch(/ agent \["turn-end",\{"turn":1,"calls":2,"tokens":1160,"ms":\d+,"created":2,"changed":0,"deleted":0\}\]/)
-    expect(text).not.toContain('sk-test-e4-not-a-real-key')
+    expect(text).not.toContain('sk-test-not-a-real-key')
     expect(text).not.toMatch(/ (previewScript|agentTurnBegin|agentTurnEnd|setAgentOverlay) /)
 
     // La repetición deja el dibujo igual y el turno es un solo paso de deshacer, como en la pestaña original.
@@ -640,7 +640,7 @@ test.describe('Agent conversations on a phone', () => {
     const file = await download
     expect(file.suggestedFilename()).toBe('placa-base.json')
     const json = await (await file.createReadStream()).toArray().then((c) => Buffer.concat(c).toString('utf8'))
-    expect(json).not.toContain('sk-test-e4-not-a-real-key')
+    expect(json).not.toContain('sk-test-not-a-real-key')
     expect(JSON.parse(json)).toMatchObject({ format: 'cota-agent-conversation', title: 'Placa base', evalCase: { prompt: 'plate' } })
     await page.getByTestId('agent-delete').tap()
     await page.getByTestId('agent-delete-confirm').tap()
