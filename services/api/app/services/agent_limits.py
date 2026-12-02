@@ -122,6 +122,28 @@ def add_tokens(session: Session, user_id: int, day: date, tokens: int) -> None:
     session.commit()
 
 
+#: Días del período largo de `usage_summary` (incluido hoy).
+USAGE_PERIOD_DAYS = 30
+
+
+def usage_summary(session: Session, user_id: int, now: datetime | None = None) -> dict[str, dict[str, int]]:
+    """Pasos y tokens del usuario hoy y en los últimos 30 días UTC (hoy incluido), de las filas de `agent_usage`."""
+    today = (now or datetime.now(UTC)).date()
+    since = today - timedelta(days=USAGE_PERIOD_DAYS - 1)
+    rows = session.exec(
+        select(AgentUsage.day, AgentUsage.requests, AgentUsage.tokens).where(
+            col(AgentUsage.user_id) == user_id, col(AgentUsage.day) >= since, col(AgentUsage.day) <= today
+        )
+    ).all()
+    out = {"today": {"requests": 0, "tokens": 0}, "last_30_days": {"requests": 0, "tokens": 0}}
+    for day, requests, tokens in rows:
+        periods = ("today", "last_30_days") if day == today else ("last_30_days",)
+        for period in periods:
+            out[period]["requests"] += int(requests)
+            out[period]["tokens"] += int(tokens)
+    return out
+
+
 def ensure_conversation_slot(session: Session, user_id: int, cap: int) -> None:
     """Antes de crear una conversación nueva: lanza `ConversationLimit` si el usuario ya tiene `cap` guardadas."""
     count = session.exec(

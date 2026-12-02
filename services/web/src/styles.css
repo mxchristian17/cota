@@ -2904,6 +2904,8 @@ div.lt-row {
 .agent-hint {
   color: var(--c-text-3);
 }
+/* Uso del agente en el servidor: mismo encabezado que el agente externo. */
+.agent-usage,
 .agent-external {
   display: flex;
   flex-direction: column;
@@ -2912,6 +2914,7 @@ div.lt-row {
   padding-top: var(--sp-3);
   margin-top: var(--sp-1);
 }
+.agent-usage > strong,
 .agent-external > strong {
   font-size: var(--fs-micro);
   font-weight: 600;

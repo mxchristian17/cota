@@ -153,6 +153,15 @@ API instances. The web container's nginx also limits `/api/agent/` per IP addres
 30; zone `agent` in `services/web/nginx.conf`) and answers the excess with the same 429 and `X-Agent-Error: limit`.
 Logs never include API keys or the content of the conversations.
 
+Each agent step in server mode logs one line on the `cota.agent` logger, whether it succeeds or not:
+`agent_step user_id=… provider=… model=… latency_ms=… input_tokens=… output_tokens=… outcome=…`. `outcome` is `ok`
+or the kind of failure (`auth`, `limit` with `limit=rate|budget`, `quota`, `context_overflow`, `network`,
+`provider`); `ok`, `limit` and `auth` are INFO, provider failures WARNING. The same fields are in the record's
+`agent_step` attribute for a JSON formatter. The line never carries the conversation, the tool calls, the answer, the
+API key or the base URL. `GET /agent/usage` returns the signed-in user's steps and tokens today and in the last 30
+days (UTC, today included) with `rate_per_minute` and `daily_token_budget` (`0` = no limit); the agent settings show
+it. It needs no new migration.
+
 ### Web app
 
 These are read when building or running the dev server.

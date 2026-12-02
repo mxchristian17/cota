@@ -5,7 +5,7 @@ import { MAX_BUDGET, type EvalCase } from './eval/cases/types'
 
 /**
  * Tarjeta de cada turno del agente: qué creó, cambió y borró (por tipo), las advertencias que quedan,
- * tokens y duración. Y la exportación de una conversación a JSON, sin keys, lista para volverla un caso de la eval.
+ * llamadas al modelo, tokens y duración. Y la exportación de una conversación a JSON, sin keys, lista para volverla un caso de la eval.
  */
 export interface TurnSummary {
   /** Objetos creados y cambiados, por tipo. */
@@ -16,8 +16,17 @@ export interface TurnSummary {
   touched: string[]
   /** Advertencias de la geometría al cerrar el turno. */
   warnings: string[]
+  /** Llamadas al modelo que respondieron en el turno. */
+  calls: number
   tokens: { input: number; output: number }
   ms: number
+}
+
+/** Lo que gastó un turno: llamadas al modelo que respondieron y sus tokens. */
+export interface TurnUsage {
+  calls: number
+  input: number
+  output: number
 }
 
 /** Ids y tipos del espacio actual al empezar el turno (sin copiar objetos). */
@@ -26,14 +35,15 @@ export const spaceTypes = (doc: DocumentModel): Map<string, string> => new Map(d
 const bump = (rec: Record<string, number>, k: string) => (rec[k] = (rec[k] ?? 0) + 1)
 
 /** El resumen de un turno: compara el espacio actual con el de antes y cuenta lo tocado que sigue en el dibujo. */
-export function summarizeTurn(doc: DocumentModel, before: Map<string, string>, touched: string[], warnings: GeometryWarning[], tokens: TurnSummary['tokens'], ms: number): TurnSummary {
+export function summarizeTurn(doc: DocumentModel, before: Map<string, string>, touched: string[], warnings: GeometryWarning[], usage: TurnUsage, ms: number): TurnSummary {
   const now = new Map(doc.entities.map((e) => [e.id, e.type]))
   const created: Record<string, number> = {}
   const changed: Record<string, number> = {}
   const alive = [...new Set(touched)].filter((id) => now.has(id))
   for (const id of alive) bump(before.has(id) ? changed : created, now.get(id)!)
   const deleted = [...before.keys()].filter((id) => !now.has(id)).length
-  return { created, changed, deleted, touched: alive, warnings: warningLines(warnings, 5), tokens, ms }
+  const tokens = { input: usage.input, output: usage.output }
+  return { created, changed, deleted, touched: alive, warnings: warningLines(warnings, 5), calls: usage.calls, tokens, ms }
 }
 
 const byType = (rec: Record<string, number>) =>
@@ -52,10 +62,17 @@ export function summaryLines(t: TurnSummary): string[] {
   return out.length ? out : ['No changes to the drawing.']
 }
 
-/** «1.2 s · 3,456 tokens» (entrada + salida del turno). */
+const count = (n: number) => n.toLocaleString('en-US')
+
+/** «2 calls · 1.2 s · 3,456 tokens» (llamadas al modelo, duración y entrada + salida del turno). */
 export function usageLine(t: TurnSummary): string {
   const s = t.ms < 10000 ? (t.ms / 1000).toFixed(1) : String(Math.round(t.ms / 1000))
-  return `${s} s · ${(t.tokens.input + t.tokens.output).toLocaleString('en-US')} tokens`
+  return `${count(t.calls)} ${t.calls === 1 ? 'call' : 'calls'} · ${s} s · ${count(t.tokens.input + t.tokens.output)} tokens`
+}
+
+/** El detalle de `usageLine` (título de la tarjeta): tokens de entrada y de salida por separado. */
+export function usageTitle(t: TurnSummary): string {
+  return `${count(t.calls)} model ${t.calls === 1 ? 'call' : 'calls'}: ${count(t.tokens.input)} input + ${count(t.tokens.output)} output tokens, ${(t.ms / 1000).toFixed(2)} s`
 }
 
 /** Formato de la exportación (lo lee quien arma un caso de la eval). */

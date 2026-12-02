@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { TraceLog, formatTrace, traceArg } from './traceLog'
+import { AGENT_TRACE_TEXT, TraceLog, formatTrace, traceAgent, traceArg, traceLog } from './traceLog'
 
 /** Registro con reloj y dibujo simulados: el dibujo es el número de acciones hechas hasta la instantánea. */
 function makeLog() {
@@ -67,5 +67,23 @@ describe('TraceLog', () => {
     expect(text).toContain('# cota: 9.9.9')
     expect(text).toMatch(/\n\d\d:\d\d:\d\d\.\d{3} submitCommand \["submitCommand"\]\n/)
     expect(text.trim().endsWith('{"actions":0}')).toBe(true)
+  })
+
+  it('agent events go in as `agent [kind, data]`, with long texts cut, and the header explains them', () => {
+    const from = traceLog.size
+    traceAgent('turn-start', { turn: 1, provider: 'anthropic', model: 'm', mode: 'ask', prompt: 'x'.repeat(AGENT_TRACE_TEXT + 50) })
+    traceAgent('result', { turn: 1, tool: 'run_commands', ok: true, text: 'OK' })
+    const w = traceLog.window('Lines', traceLog.size - from)!
+    const [start, result] = w.events.slice(-2)
+    expect(start.a).toBe('agent')
+    expect(start.args[0]).toBe('turn-start')
+    const prompt = (start.args[1] as { prompt: string }).prompt
+    expect(prompt).toHaveLength(AGENT_TRACE_TEXT + 1)
+    expect(prompt.endsWith('…')).toBe(true)
+    expect(result.args).toEqual(['result', { turn: 1, tool: 'run_commands', ok: true, text: 'OK' }])
+    const text = formatTrace(w, {})
+    expect(text).toContain('`agent` marks an agent turn')
+    expect(text).toContain('runAgentScript')
+    expect(text).toContain(' agent ["result",{"turn":1,"tool":"run_commands","ok":true,"text":"OK"}]')
   })
 })

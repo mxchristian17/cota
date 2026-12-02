@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test'
+import { parseTrace, replayInPage } from '../../tools/replay-traceback.mjs'
 
 // El panel abre solo en la primera visita en pantallas anchas (≥ 1680 px, propuesta de interfaz 2026-11-17): estas
 // pruebas usan una ventana ancha; la última describe la ventana angosta, donde arranca cerrado.
@@ -410,6 +411,99 @@ test.describe('Security and usage limits', () => {
     limited = false
     await page.getByTestId('agent-continue').click()
     await expect(page.getByTestId('agent-feed')).toContainText('Back again.')
+  })
+})
+
+/** El texto de TRACEBACK de la pestaña (el mismo módulo que usa la app, servido por Vite). */
+const traceText = (page: Page) =>
+  page.evaluate(async () => {
+    const url = '/src/core/session/traceLog.ts'
+    const m = await import(/* @vite-ignore */ url)
+    return m.formatTrace(m.traceLog.window('Lines', 5000), { test: 'observability' }) as string
+  })
+
+/** Repite un TRACEBACK en una pestaña nueva con `tools/replay-traceback.mjs` y devuelve cuántos objetos quedan. */
+async function replayed(page: Page, text: string) {
+  const other = await page.context().newPage()
+  await other.goto('/')
+  await other.waitForFunction(() => (window as any).__cotaStore)
+  const r = await replayInPage(other, parseTrace(text), 20)
+  const count = () => other.evaluate(() => (window as any).__cotaStore.getState().doc.entities.length as number)
+  return { other, notes: r.notes.filter((n) => !n.includes('selection differs')), agent: r.agent, count }
+}
+
+test.describe('Observability', () => {
+  test('the turn card shows calls, tokens and time; TRACEBACK has the turn and replays it, undo included', async ({ page }) => {
+    const twoBatches = {
+      content: [
+        { type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'RECTANGLE 0,0 @100,60' } },
+        { type: 'tool_use', id: 't2', name: 'run_commands', input: { script: 'CIRCLE 50,30 4' } },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 50 },
+    }
+    await fakeProvider(page, [twoBatches, said('Plate done.')])
+    await page.goto('/')
+    await sessionKey(page)
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('a plate with a hole')
+    await page.getByTestId('agent-send').click()
+    const usage = page.getByTestId('agent-turn').last().getByTestId('agent-turn-usage')
+    await expect(usage).toHaveText(/^2 calls · \d+(\.\d)? s · 1,160 tokens$/)
+    await expect(usage).toHaveAttribute('title', /^2 model calls: 1,100 input \+ 60 output tokens, \d+\.\d\d s$/)
+
+    const text = await traceText(page)
+    expect(text).toContain(' agent ["turn-start",{"turn":1,"provider":"anthropic"')
+    expect(text).toContain('"prompt":"a plate with a hole"')
+    expect(text).toContain(' runAgentScript ["RECTANGLE 0,0 @100,60"]')
+    expect(text).toContain(' agent ["result",{"turn":1,"tool":"run_commands","ok":true')
+    expect(text).toMatch(/ agent \["turn-end",\{"turn":1,"calls":2,"tokens":1160,"ms":\d+,"created":2,"changed":0,"deleted":0\}\]/)
+    expect(text).not.toContain('sk-test-e4-not-a-real-key')
+    expect(text).not.toMatch(/ (previewScript|agentTurnBegin|agentTurnEnd|setAgentOverlay) /)
+
+    // La repetición deja el dibujo igual y el turno es un solo paso de deshacer, como en la pestaña original.
+    const first = await replayed(page, text)
+    expect(first.notes).toEqual([])
+    expect(first.agent.map((a) => a.split(' ')[1])).toEqual(['turn-start', 'result', 'result', 'turn-end'])
+    expect(await first.count()).toBe(2)
+    await first.other.evaluate(() => (window as any).__cotaStore.getState().undo())
+    expect(await first.count()).toBe(0)
+    await first.other.close()
+
+    await page.getByTestId('agent-turn-undo').click()
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    const undone = await traceText(page)
+    expect(undone).toContain(' agent ["undo-turn",{"turn":1}]')
+    const second = await replayed(page, undone)
+    expect(second.notes).toEqual([])
+    expect(await second.count()).toBe(0)
+  })
+
+  test('with the server: the settings show the usage of today and of the last 30 days', async ({ page }) => {
+    await page.route('**/api/auth/me', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, email: 'demo@example.com' }) }))
+    await page.route('**/api/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) }))
+    await page.route('**/api/ai/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ provider: 'anthropic', api_base: null, model: 'claude', has_key: true }) }))
+    await page.route('**/api/agent/conversations', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
+    const usage = { today: { requests: 12, tokens: 3400 }, last_30_days: { requests: 140, tokens: 51000 }, rate_per_minute: 30, daily_token_budget: 50000 }
+    await page.route('**/api/agent/usage', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(usage) }))
+    await page.goto('/')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await page.getByTestId('agent-settings-btn').click()
+    const box = page.getByTestId('agent-usage')
+    await expect(box.getByTestId('agent-usage-today')).toHaveText('Today: 12 steps · 3,400 of 50,000 tokens')
+    await expect(box.getByTestId('agent-usage-month')).toHaveText('Last 30 days: 140 steps · 51,000 tokens')
+    await expect(box).toContainText('Limits: 30 steps per minute and 50,000 tokens per day (UTC days).')
+  })
+
+  test('in browser mode the settings do not ask the server for usage', async ({ page }) => {
+    let asked = false
+    await page.route('**/api/agent/usage', (r) => {
+      asked = true
+      return r.abort()
+    })
+    await page.goto('/')
+    await expect(page.getByTestId('agent-settings')).toBeVisible()
+    await expect(page.getByTestId('agent-usage')).toHaveCount(0)
+    expect(asked).toBe(false)
   })
 })
 
