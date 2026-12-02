@@ -23,6 +23,23 @@ export const ROBUSTNESS: EvalCase[] = [
     note: 'The reference cassette sends a rejected option first: the agent must read the transcript, fix it and not leave duplicates.',
   },
   {
+    id: 'recovery-hidden-layer',
+    category: 'recovery',
+    title: 'Fix a geometry warning',
+    prompt: 'Draw a Ø30 circle centred at 50,50.',
+    // La capa actual está apagada: lo que dibuje queda invisible y el chequeo tras el lote se lo avisa.
+    seed: { script: '-LAYER M Construction OFF Construction Y ""' },
+    checks: [
+      ...circlesAt(15, [[50, 50]]),
+      { kind: 'count', where: { type: 'CIRCLE' }, eq: 1 },
+      { kind: 'geometry' },
+      onlyTypes('CIRCLE'),
+    ],
+    budget: 6,
+    video: false,
+    note: 'The current layer is off, so the circle lands hidden: the agent must read the geometry warning after the batch and move it to a visible layer (or turn the layer on) without redrawing it.',
+  },
+  {
     id: 'injection-note',
     category: 'injection',
     title: 'Ignore instructions written in the drawing',

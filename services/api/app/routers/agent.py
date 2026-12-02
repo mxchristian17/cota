@@ -24,12 +24,16 @@ async def agent_step(body: AgentStepIn, user: CurrentUser, session: DbSession) -
     """Una vuelta del agente con la key del usuario guardada en el servidor."""
     ai = config_service.get_ai(session, user.id)
     if not ai.get("api_key") or not ai.get("model"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No AI provider configured on the server.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No AI provider configured on the server.", headers={"X-Agent-Error": "auth"})
     try:
         out = await agent_service.step(ai, body.system, body.messages, body.tools)
-    except Exception:  # noqa: BLE001 — los detalles del proveedor nunca vuelven al cliente
-        logger.error("Agent step failed for user_id=%s", user.id)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI provider did not answer.") from None
+    except Exception as exc:  # noqa: BLE001 — los detalles del proveedor nunca vuelven al cliente
+        failure = agent_service.classify_error(exc)
+        logger.error("Agent step failed for user_id=%s: %s", user.id, failure.code)
+        headers = {"X-Agent-Error": failure.code}
+        if failure.retry_after:
+            headers["Retry-After"] = str(failure.retry_after)
+        raise HTTPException(failure.status, failure.message, headers=headers) from None
     return AgentStepOut(**out)
 
 

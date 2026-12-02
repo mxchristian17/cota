@@ -1,5 +1,6 @@
 import type { ToolDef } from './tools'
-import { api } from '../core/io/apiClient'
+import { api, ApiError } from '../core/io/apiClient'
+import { modelInfo } from './models'
 
 /**
  * Proveedores de LLM llamados DESDE EL NAVEGADOR con la key del usuario (modo demo, sin backend). Formato neutro de
@@ -63,6 +64,8 @@ export class ProviderError extends Error {
     message: string,
     readonly status = 0,
     readonly retryAfterMs = 0,
+    /** Clase que ya decidió el servidor (modo servidor: cabecera `X-Agent-Error`). */
+    readonly code?: string,
   ) {
     super(message)
   }
@@ -162,8 +165,8 @@ async function anthropic(cfg: ProviderConfig, system: string, messages: ChatMess
 
 export const OPENAI_BASE: Partial<Record<ProviderId, string>> = { openai: 'https://api.openai.com/v1', deepseek: 'https://api.deepseek.com/v1', openrouter: 'https://openrouter.ai/api/v1' }
 
-/** Modelos que sólo leen texto (DeepSeek, directo o por OpenRouter): las capturas del dibujo no se les mandan. */
-const textOnly = (cfg: ProviderConfig): boolean => cfg.provider === 'deepseek' || /deepseek/i.test(cfg.model)
+/** Modelos que sólo leen texto (`models.ts`; DeepSeek, directo o por OpenRouter): las capturas no se les mandan. */
+const textOnly = (cfg: ProviderConfig): boolean => cfg.provider === 'deepseek' || !modelInfo(cfg.model).vision
 
 /** Modo servidor (Docker): el backend llama al modelo con pydantic-ai y la key guardada del usuario. */
 async function server(system: string, messages: ChatMessage[], tools: ToolDef[]): Promise<ModelReply> {
@@ -171,13 +174,15 @@ async function server(system: string, messages: ChatMessage[], tools: ToolDef[])
     const r = await api.agentStep({ system, messages, tools })
     return { text: r.text, toolCalls: r.tool_calls, usage: r.usage, raw: r.raw }
   } catch (err) {
-    throw new ProviderError(err instanceof Error ? err.message : String(err))
+    // El servidor ya clasificó la falla (estado, `Retry-After` y `X-Agent-Error`): se conserva para `errors.ts`.
+    if (err instanceof ApiError) throw new ProviderError(err.message, err.status, err.retryAfterMs, err.code)
+    throw new ProviderError(err instanceof Error ? err.message : String(err), 0, 0, 'network')
   }
 }
 
 async function openaiCompatible(cfg: ProviderConfig, system: string, messages: ChatMessage[], tools: ToolDef[], signal?: AbortSignal): Promise<ModelReply> {
   const base = (cfg.baseUrl?.trim() || OPENAI_BASE[cfg.provider] || '').replace(/\/+$/, '')
-  if (!base) throw new ProviderError('Set the base URL of the OpenAI-compatible API.')
+  if (!base) throw new ProviderError('Set the base URL of the OpenAI-compatible API.', 0, 0, 'provider')
   const msgs: unknown[] = [{ role: 'system', content: system }]
   for (const m of messages) {
     if (m.role === 'user') msgs.push({ role: 'user', content: m.text })

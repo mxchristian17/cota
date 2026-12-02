@@ -1,6 +1,9 @@
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+#: Clase de una falla del proveedor en `/agent/step` (cabecera `X-Agent-Error`; el navegador la usa en `errors.ts`).
+AgentErrorCode = Literal["auth", "quota", "context_overflow", "network", "provider"]
 
 
 class AgentStepIn(BaseModel):

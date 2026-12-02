@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import '../render/csg'
 import { makeEngine } from '../test/engineHarness'
 import { parseScript } from '../core/commands/script'
-import { AGENT_TOOLS, runTool, type AgentHost } from './tools'
+import { AGENT_TOOLS, modelPart, runTool, WARNINGS_HEAD, type AgentHost } from './tools'
 import { SYSTEM_PROMPT } from './systemPrompt'
 
 function setup() {
@@ -40,6 +40,42 @@ describe('Herramientas del agente', () => {
     const bad = await runTool(host, 'run_commands', { script: 'CIRCLE 0,0 nope' })
     expect(bad.isError).toBe(true)
     expect(bad.text).toMatch(/^STOPPED at input 3/)
+  })
+
+  it('run_commands y set_properties chequean lo que crean o cambian: advertencias en el texto y aparte', async () => {
+    const { h, host } = setup()
+    const clean = await runTool(host, 'run_commands', { script: 'CIRCLE 50,50 10' })
+    expect(clean.text).not.toContain(WARNINGS_HEAD)
+    expect(clean.warnings).toBeUndefined()
+    const [first] = clean.touched!
+    const dup = await runTool(host, 'run_commands', { script: 'CIRCLE 50,50 10' })
+    expect(dup.isError).toBe(false)
+    expect(dup.text).toContain(`${WARNINGS_HEAD}\n${dup.touched![0]} CIRCLE is an exact duplicate of ${first}`)
+    expect(dup.warnings).toMatchObject([{ rule: 'duplicate' }])
+    await runTool(host, 'run_commands', { script: '-LAYER M Hidden OFF Hidden Y ""\n-LAYER S 0 ""' })
+    const moved = await runTool(host, 'set_properties', { ids: [first], layer: 'Hidden' })
+    expect(moved.touched).toEqual([first])
+    expect(moved.text).toContain(`${first} CIRCLE is on layer Hidden, which is off`)
+    expect((await runTool(host, 'set_properties', { ids: ['nope'], layer: 'Hidden' })).touched).toEqual([])
+    expect(h.doc.entities).toHaveLength(2)
+  })
+
+  it('check_geometry: los ids pedidos o todo el espacio actual; measure: medidas y totales', async () => {
+    const { host } = setup()
+    const r = await runTool(host, 'run_commands', { script: 'LINE 0,0 @30,40 ""\nLINE 0,0 @30,40 ""' })
+    const [a, b] = r.touched!
+    expect((await runTool(host, 'check_geometry', { ids: [a] })).text).toBe(`Checked 1 object(s): 1 warning(s):\n${a} LINE is an exact duplicate of ${b} (same type and geometry): erase one of them`)
+    expect((await runTool(host, 'check_geometry', {})).text.split('\n')[0]).toBe('Checked 2 object(s): 1 warning(s):')
+    await runTool(host, 'run_commands', { script: `ERASE ${'L'} ""` })
+    expect((await runTool(host, 'check_geometry', { ids: [a, b] })).text).toBe(`Checked 1 object(s): no problems found.\nNot found: ${b}`)
+    expect((await runTool(host, 'measure', { ids: [a] })).text).toBe(`${a} LINE | box 0,0,0 .. 30,40,0 (size 30 × 40 × 0) | length 50`)
+    expect((await runTool(host, 'measure', {})).text).toBe('Invalid arguments for measure: ids is required. Call it again with arguments that match its schema.')
+    expect((await runTool(host, 'measure', { ids: [] })).text).toBe('No ids given.')
+  })
+
+  it('modelPart deja sólo lo que va al modelo', () => {
+    expect(modelPart({ text: 'OK', isError: false, touched: ['e1'], warnings: [] })).toEqual({ text: 'OK', isError: false })
+    expect(modelPart({ text: 'img', image: 'data:x' })).toEqual({ text: 'img', image: 'data:x' })
   })
 
   it('query_objects filtra por caja y tipo; describe_object da los parámetros; select fija la selección', async () => {

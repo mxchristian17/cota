@@ -1,4 +1,4 @@
-import { brepFormat, brepSourcesOf, registerImportedBreps, withoutBreps } from '../core/document/brepStore'
+import { brepFormat, brepSourcesOf, registerImportedBreps } from '../core/document/brepStore'
 import type { BrepProps } from '../core/document/types'
 import { docsUrl } from '../core/about'
 import { chooseFile, chooseFiles } from './filePicker'
@@ -19,7 +19,7 @@ import { CommandEngine } from '../core/commands/CommandEngine'
 import { registerDefaultCommands } from '../core/commands/registry'
 import { applySysvars, persistedSysvars, sysvars, type PersistedSysvars } from '../core/commands/sysvars'
 import type { AppHooks, Command, ImportedModel, Measure } from '../core/commands/types'
-import type { DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, EntityType, ImageEntity, ImageProps, LineType, NoteColor, PageSetup } from '../core/document/types'
+import type { DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, ImageEntity, ImageProps, LineType, NoteColor, PageSetup } from '../core/document/types'
 import { IMAGE_EXTS, imageFileName, isImageFile } from '../core/geom/image'
 import { drawingImages } from '../core/commands/impl/image'
 import { rebuildHatchLoops } from '../core/hatch/assoc'
@@ -231,19 +231,6 @@ export interface AppState {
   /** Tamaño de los íconos de las barras de herramientas (Options ▸ Display): chico (16 px), mediano o grande. */
   toolIconSize: IconSize
   setToolIconSize: (size: IconSize) => void
-  // IA / LLM
-  aiOpen: boolean
-  aiProcessing: boolean
-  aiMessage: string
-  aiHasKey: boolean
-  aiProvider: string
-  aiApiBase: string
-  aiModel: string
-  aiHasProposal: boolean
-  aiChanges: string[]
-  aiMinimized: boolean
-  aiLod: number
-  aiLog: string[]
   /** Objetos que el comando en curso tomó con un clic: se ven resaltados (no son la selección). */
   picked: string[]
   selection: string[]
@@ -471,14 +458,6 @@ export interface AppState {
   /** Ajustes de pantalla: pantalla limpia, línea de comandos compacta, cubo de vistas. */
   setScreen: (patch: { cleanScreen?: boolean; commandLineCompact?: boolean; viewCubeOn?: boolean; viewNetStd?: ProjStd; mobileView?: boolean; hideAccount?: boolean }) => void
   redraw: () => void
-  openAi: () => void
-  closeAi: () => void
-  setAiConfig: (cfg: { provider: string; apiBase: string; model: string; apiKey: string }) => Promise<void>
-  submitAiPrompt: (text: string) => Promise<void>
-  acceptAiProposal: () => void
-  discardAiProposal: () => void
-  setAiMinimized: (v: boolean) => void
-  setAiLod: (n: number) => void
   exportPdf: () => void
   plotOpen: boolean
   qselectOpen: boolean
@@ -1288,8 +1267,6 @@ export const useStore = create<AppState>((set, get) => {
   /** Resolución pendiente del diálogo de atributos (fuera del estado: no es serializable). */
   let attResolve: ((values: string[] | null) => void) | null = null
   let textResolve: ((r: TextEditState | null | 'lines') => void) | null = null
-  // Backup del documento antes de aplicar una propuesta de IA (para accept/discard).
-  let aiBackup: DocumentData | null = null
 
   /** Lotes de multicomandos en curso: sus comandos no dejan pasos de deshacer propios (el lote deja uno). */
   let scriptDepth = 0
@@ -1708,7 +1685,6 @@ export const useStore = create<AppState>((set, get) => {
         attResolve = resolve
         set({ attDialog: { title, items } })
       }),
-    openAi: () => get().openAi(),
     projectOrthographic: (ids, firstAngle, origin) => {
       // Reúne mallas teseladas de los sólidos/mallas indicados (o de todo el documento si no hay ids).
       const targets = ids.length ? (ids.map((id) => doc.getEntity(id)).filter(Boolean) as Entity[]) : doc.entities
@@ -2152,18 +2128,6 @@ export const useStore = create<AppState>((set, get) => {
       set({ toolIconSize: size })
       saveConfig()
     },
-    aiOpen: false,
-    aiProcessing: false,
-    aiMessage: '',
-    aiHasKey: false,
-    aiProvider: 'openai',
-    aiApiBase: '',
-    aiModel: '',
-    aiHasProposal: false,
-    aiChanges: [],
-    aiMinimized: false,
-    aiLod: 2,
-    aiLog: [],
     selection: [],
     picked: [],
     token: null,
@@ -3172,145 +3136,6 @@ export const useStore = create<AppState>((set, get) => {
         vp.updateUcsIcon(true)
       })
       bump()
-    },
-    openAi: () => {
-      if (!get().token) {
-        print('AI requires login (the API key is stored per user).')
-        get().openLoginDialog()
-        return
-      }
-      set({ aiOpen: true, aiMinimized: false, aiMessage: '' })
-      void api
-        .getAiConfig()
-        .then((c) =>
-          set({ aiHasKey: c.has_key, aiProvider: c.provider || 'openai', aiApiBase: c.api_base || '', aiModel: c.model || '' }),
-        )
-        .catch(() => {})
-    },
-    closeAi: () => set({ aiOpen: false }),
-    setAiMinimized: (v) => set({ aiMinimized: v }),
-    setAiLod: (n) => set({ aiLod: Math.max(0, Math.min(3, Math.round(n))) }),
-    setAiConfig: async (cfg) => {
-      try {
-        const c = await api.putAiConfig({
-          provider: cfg.provider,
-          api_base: cfg.apiBase || null,
-          model: cfg.model,
-          api_key: cfg.apiKey,
-        })
-        set({ aiHasKey: c.has_key, aiProvider: c.provider, aiApiBase: c.api_base || '', aiModel: c.model, aiMessage: 'Provider configured.' })
-      } catch (e) {
-        set({ aiMessage: `Config failed: ${e instanceof Error ? e.message : String(e)}` })
-      }
-    },
-    submitAiPrompt: async (text) => {
-      if (!text.trim() || get().aiProcessing) return
-      set({ aiProcessing: true, aiMessage: 'Processing…', aiChanges: [], aiLog: [] })
-      const pushLog = (line: string) => set((s) => ({ aiLog: [...s.aiLog, line].slice(-300) }))
-      // Traduce cada evento del pipeline (SSE) a una línea de log legible en vivo.
-      const onEvent = (ev: Record<string, unknown>) => {
-        const t = ev.type
-        if (t === 'start') pushLog(`🧠 Planning… (LOD${ev.lod ?? '?'})`)
-        else if (t === 'plan') {
-          const names = Array.isArray(ev.names) ? (ev.names as string[]) : []
-          const head = names.slice(0, 8).join(', ')
-          pushLog(`📐 Plan: ${ev.count ?? names.length} part(s) — ${head}${names.length > 8 ? '…' : ''}`)
-        } else if (t === 'part_start') pushLog(`▸ modeling ${ev.name}…`)
-        else if (t === 'part_done') {
-          pushLog(ev.ok ? `✓ ${ev.name} — ${ev.solids} solid(s)` : `✗ ${ev.name} — skipped`)
-        } else if (t === 'part_retry') pushLog(`↻ ${ev.name}: ${ev.reason} — regenerating`)
-        else if (t === 'retry') {
-          pushLog(`⏳ ${ev.label}: ${ev.reason} — retrying in ${ev.wait}s`)
-        } else if (t === 'summary') {
-          pushLog(`🏁 ${ev.solids} solid(s) across ${ev.parts}/${ev.total} part(s) in ${ev.seconds}s`)
-        }
-      }
-      try {
-        // La IA no lee los modelos exactos de los sólidos importados (pesan megas): van sin ellos.
-        const res = await api.aiGenerateStream(text, withoutBreps(doc.toJSON()), get().aiLod, onEvent)
-        const backup = doc.toJSON() // para accept/discard
-        const layerByName = new Map(doc.layers.map((l) => [l.name.toLowerCase(), l.id]))
-        // Crea (una vez) la capa de una pieza y devuelve su id; agrupa la geometría por pieza.
-        const ensureLayer = (name: string): string => {
-          const key = name.trim().toLowerCase() || '0'
-          const existing = layerByName.get(key)
-          if (existing) return existing
-          try {
-            const l = layerSvc.create(name.trim())
-            layerByName.set(key, l.id)
-            return l.id
-          } catch {
-            return doc.firstLayerId
-          }
-        }
-        const added: string[] = []
-        const addByPart = new Map<string, number>() // resumen por pieza (capa)
-        let dels = 0
-        let upds = 0
-        for (const op of res.operations) {
-          if (op.action === 'add' && op.type && op.props) {
-            const partName = op.layer || '0'
-            const layer = partName === '0' ? doc.firstLayerId : ensureLayer(partName)
-            try {
-              const e = doc.addEntity({ type: op.type as EntityType, layer, props: op.props as unknown as EntityProps })
-              added.push(e.id)
-              addByPart.set(partName, (addByPart.get(partName) ?? 0) + 1)
-            } catch {
-              /* op inválida: se ignora */
-            }
-          } else if (op.action === 'delete' && op.id && doc.getEntity(op.id)) {
-            doc.removeEntity(op.id)
-            dels++
-          } else if (op.action === 'update' && op.id && op.props) {
-            const e = doc.getEntity(op.id)
-            if (e) {
-              // Sólo claves propias: `__proto__` u otras de la IA no tocan el prototipo.
-              for (const [k, v] of Object.entries(op.props))
-                if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype') (e.props as unknown as Record<string, unknown>)[k] = v
-              upds++
-            }
-          }
-        }
-        const changes: string[] = []
-        for (const [part, n] of addByPart) changes.push(`+ ${part} — ${n} solid(s)`)
-        if (dels) changes.push(`− ${dels} deletion(s)`)
-        if (upds) changes.push(`~ ${upds} update(s)`)
-        if (changes.length === 0) {
-          // El modelo no devolvió operaciones dibujables: no hay nada para aceptar.
-          set({
-            aiProcessing: false,
-            aiHasProposal: false,
-            aiChanges: [],
-            aiMessage: (res.message ? res.message + '\n\n' : '') + 'No drawable changes were generated. Try rephrasing (e.g. “draw a box 100x100x50 at the origin”).',
-          })
-          return
-        }
-        aiBackup = backup
-        doc.touch()
-        set({ selection: added, aiHasProposal: true, aiChanges: changes, aiMessage: res.message || 'Done.', aiProcessing: false })
-        bump()
-        get().activeViewport?.zoomExtents()
-      } catch (e) {
-        set({ aiProcessing: false, aiHasProposal: false, aiMessage: `AI error: ${e instanceof Error ? e.message : String(e)}` })
-      }
-    },
-    acceptAiProposal: () => {
-      if (!aiBackup) return
-      undoLabels.set(aiBackup, 'AI')
-      undoStack.push(aiBackup) // el cambio de IA queda como un único paso de undo
-      if (undoStack.length > MAX_UNDO) undoStack.shift()
-      redoStack.length = 0
-      aiBackup = null
-      set({ aiHasProposal: false, aiChanges: [], selection: [], aiMessage: 'Changes applied.' })
-      print('AI changes applied.')
-    },
-    discardAiProposal: () => {
-      if (!aiBackup) return
-      doc.load(aiBackup)
-      aiBackup = null
-      set({ aiHasProposal: false, aiChanges: [], selection: [], aiMessage: 'Changes discarded.' })
-      bump()
-      print('AI changes discarded.')
     },
     publishLayouts: async (ids) => {
       const layouts = doc.layouts.filter((l) => ids.includes(l.id))
