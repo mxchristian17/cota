@@ -8,6 +8,9 @@ llegan en el formato neutro del frontend (`user` / `assistant` con tool calls / 
 from __future__ import annotations
 
 import base64
+import math
+import re
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai import direct
@@ -26,7 +29,8 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
 
-from app.services.ai_service import _build_model
+from app.schemas.agent import AgentErrorCode
+from app.services.ai_service import build_model
 
 
 def _image(data_url: str) -> BinaryContent | None:
@@ -95,7 +99,7 @@ def tool_definitions(tools: list[dict[str, Any]]) -> list[ToolDefinition]:
 
 async def step(cfg: dict[str, Any], system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
     """Una llamada al modelo; devuelve texto, pedidos de herramientas y tokens."""
-    model = _build_model(cfg)
+    model = build_model(cfg)
     params = ModelRequestParameters(function_tools=tool_definitions(tools), allow_text_output=True)
     resp = await direct.model_request(model, to_model_messages(system, messages), model_request_parameters=params)
     text = "\n".join(p.content for p in resp.parts if isinstance(p, TextPart))
@@ -103,3 +107,59 @@ async def step(cfg: dict[str, Any], system: str, messages: list[dict[str, Any]],
     usage = resp.usage
     raw = ModelMessagesTypeAdapter.dump_python([resp], mode="json")
     return {"text": text, "tool_calls": calls, "usage": {"input": int(usage.input_tokens or 0), "output": int(usage.output_tokens or 0)}, "raw": raw}
+
+
+@dataclass(frozen=True)
+class AgentFailure:
+    """Una falla del proveedor lista para el navegador: clase, estado HTTP, mensaje fijo y espera sugerida."""
+
+    code: AgentErrorCode
+    status: int
+    message: str
+    retry_after: int | None = None
+
+
+#: Espera que se sugiere ante un 429 sin `Retry-After` del proveedor (segundos).
+DEFAULT_RETRY_AFTER = 30
+_MAX_RETRY_AFTER = 24 * 3600
+_CONTEXT_RE = re.compile(
+    r"context[ _-]?(length|window)|maximum context|too many tokens|prompt is too long|"
+    r"exceeds the maximum number of tokens|input token count|request too large",
+    re.IGNORECASE,
+)
+
+
+def _kinds(exc: BaseException) -> set[str]:
+    """Nombres de las clases de la excepción (pydantic-ai ≥ 2 trae categorías; las 1.x sólo el estado HTTP)."""
+    return {k.__name__ for k in type(exc).__mro__}
+
+
+def _retry_after(exc: BaseException) -> int:
+    after = getattr(exc, "retry_after", None)
+    if after is None:
+        headers = getattr(exc, "headers", None) or {}
+        try:
+            after = float(headers.get("retry-after", ""))
+        except ValueError:
+            after = None
+    if after is None or not math.isfinite(after) or after <= 0:
+        return DEFAULT_RETRY_AFTER
+    return min(_MAX_RETRY_AFTER, math.ceil(after))
+
+
+def classify_error(exc: BaseException) -> AgentFailure:
+    """Excepción del proveedor → clase con estado propio (401→400, 429 con espera, contexto→413).
+
+    El mensaje es siempre uno fijo: el cuerpo de la respuesta del proveedor nunca vuelve al cliente.
+    """
+    kinds = _kinds(exc)
+    status = getattr(exc, "status_code", None)
+    if "ModelAuthenticationError" in kinds or status in (401, 403):
+        return AgentFailure("auth", 400, "The AI provider rejected the API key saved on the server.")
+    if "ModelContextWindowExceededError" in kinds or status == 413 or _CONTEXT_RE.search(str(getattr(exc, "body", "") or exc)):
+        return AgentFailure("context_overflow", 413, "The conversation no longer fits in the model's context.")
+    if kinds & {"ModelRateLimitError", "ModelQuotaExceededError"} or status in (402, 429):
+        return AgentFailure("quota", 429, "The AI provider's rate limit or quota was reached.", _retry_after(exc))
+    if kinds & {"ModelConnectionError", "ConnectError", "TimeoutException", "ConnectTimeout", "ReadTimeout"}:
+        return AgentFailure("network", 504, "The server could not reach the AI provider.")
+    return AgentFailure("provider", 502, "The AI provider did not answer.")

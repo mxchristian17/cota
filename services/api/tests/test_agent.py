@@ -1,4 +1,7 @@
+import httpx
+import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -23,7 +26,7 @@ def test_step_returns_tool_calls_and_then_text(client: TestClient, monkeypatch) 
             return ModelResponse(parts=[TextPart(content="Drawing."), ToolCallPart(tool_name="run_commands", args={"script": "CIRCLE 0,0 10"}, tool_call_id="t1")])
         return ModelResponse(parts=[TextPart(content="Done.")])
 
-    monkeypatch.setattr(agent_service, "_build_model", lambda cfg: FunctionModel(fake))
+    monkeypatch.setattr(agent_service, "build_model", lambda cfg: FunctionModel(fake))
     h = auth_headers(client, "agent@example.com")
     _configure(client, h)
     r1 = client.post("/agent/step", json={"system": "You are a test.", "messages": [{"role": "user", "text": "circle"}], "tools": TOOLS}, headers=h)
@@ -45,7 +48,51 @@ def test_step_returns_tool_calls_and_then_text(client: TestClient, monkeypatch) 
 def test_step_needs_a_server_key_and_login(client: TestClient) -> None:
     assert client.post("/agent/step", json={"system": "s", "messages": [], "tools": []}).status_code == 401
     h = auth_headers(client, "nokey@example.com")
-    assert client.post("/agent/step", json={"system": "s", "messages": [], "tools": []}, headers=h).status_code == 400
+    r = client.post("/agent/step", json={"system": "s", "messages": [], "tools": []}, headers=h)
+    assert r.status_code == 400
+    assert r.headers["x-agent-error"] == "auth"
+
+
+SECRET_BODY = {"error": {"message": "invalid key sk-live-SECRET for org-SECRET"}}
+
+
+@pytest.mark.parametrize(
+    ("exc", "status", "code"),
+    [
+        (ModelHTTPError(401, "m", SECRET_BODY), 400, "auth"),
+        (ModelHTTPError(403, "m", SECRET_BODY), 400, "auth"),
+        (ModelHTTPError(429, "m", SECRET_BODY, headers={"Retry-After": "12"}), 429, "quota"),
+        (ModelHTTPError(402, "m", SECRET_BODY), 429, "quota"),
+        (ModelHTTPError(400, "m", {"error": {"message": "This model's maximum context length is 128000 tokens"}}), 413, "context_overflow"),
+        (ModelHTTPError(413, "m", SECRET_BODY), 413, "context_overflow"),
+        (httpx.ConnectError("no route to sk-live-SECRET"), 504, "network"),
+        (ModelHTTPError(500, "m", SECRET_BODY), 502, "provider"),
+        (RuntimeError("sk-live-SECRET exploded"), 502, "provider"),
+    ],
+)
+def test_provider_errors_become_classes_without_details(client: TestClient, monkeypatch, caplog, exc: Exception, status: int, code: str) -> None:
+    def fail(messages, info: AgentInfo) -> ModelResponse:
+        raise exc
+
+    monkeypatch.setattr(agent_service, "build_model", lambda cfg: FunctionModel(fail))
+    h = auth_headers(client, f"err-{code}-{status}@example.com")
+    _configure(client, h)
+    r = client.post("/agent/step", json={"system": "s", "messages": [{"role": "user", "text": "hi"}], "tools": TOOLS}, headers=h)
+    assert r.status_code == status
+    assert r.headers["x-agent-error"] == code
+    # Ni el cuerpo del proveedor ni la key llegan al cliente o al log.
+    assert "SECRET" not in r.text
+    assert "SECRET" not in caplog.text
+    if code == "quota":
+        assert int(r.headers["retry-after"]) > 0
+    else:
+        assert "retry-after" not in r.headers
+
+
+def test_quota_uses_the_provider_wait_or_a_default() -> None:
+    assert agent_service.classify_error(ModelHTTPError(429, "m", None, headers={"Retry-After": "12.2"})).retry_after == 13
+    assert agent_service.classify_error(ModelHTTPError(429, "m", None)).retry_after == agent_service.DEFAULT_RETRY_AFTER
+    assert agent_service.classify_error(ModelHTTPError(429, "m", None, headers={"Retry-After": "soon"})).retry_after == agent_service.DEFAULT_RETRY_AFTER
 
 
 def test_conversations_are_saved_per_user(client: TestClient) -> None:
@@ -55,3 +102,19 @@ def test_conversations_are_saved_per_user(client: TestClient) -> None:
     assert r.status_code == 200
     assert [c["title"] for c in client.get("/agent/conversations", headers=a).json()] == ["Plate"]
     assert client.get("/agent/conversations", headers=b).json() == []
+
+
+def test_pydantic_ai_categories_are_recognized_by_name() -> None:
+    # pydantic-ai ≥ 2 clasifica las fallas aunque no traigan estado HTTP (p. ej. errores dentro de un stream).
+    class ModelContextWindowExceededError(RuntimeError):
+        pass
+
+    class ModelRateLimitError(RuntimeError):
+        retry_after = 7.0
+
+    class ModelConnectionError(RuntimeError):
+        pass
+
+    assert agent_service.classify_error(ModelContextWindowExceededError()).code == "context_overflow"
+    assert agent_service.classify_error(ModelRateLimitError()).retry_after == 7
+    assert agent_service.classify_error(ModelConnectionError()).status == 504

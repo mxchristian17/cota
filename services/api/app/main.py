@@ -40,6 +40,8 @@ def create_app(api_prefix: str = "") -> FastAPI:
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
+            # El panel del agente lee la clase de error y la espera de un 429.
+            expose_headers=["Retry-After", "X-Agent-Error"],
         )
 
     @app.middleware("http")
