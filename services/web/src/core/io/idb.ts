@@ -4,8 +4,9 @@
  * Los `FileSystemDirectoryHandle` sólo se pueden recordar entre sesiones guardándolos en IndexedDB
  * (localStorage no los admite: no son JSON). Se usa un único store clave→valor.
  */
-const DB_NAME = 'cota'
-const STORE = 'handles'
+/** Base y almacén (los usa también el runner de la eval del agente para preparar un perfil del navegador). */
+export const DB_NAME = 'cota'
+export const STORE = 'handles'
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

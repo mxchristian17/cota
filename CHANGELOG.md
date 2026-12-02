@@ -4,6 +4,26 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+### Added
+- **Evaluation set for the modeling agent**: 30 cases (2D drawing, solids, editing, annotation, large scenes,
+  recovery and prompt injection) with automatic checks of the result: objects, measures within a tolerance, extents,
+  volume and area, valid solids, leftovers and undo steps. `npm test` replays them from recorded answers, without
+  network or keys.
+- **Live agent evaluation with video** (`npm run agent:eval:live` in `services/web`, local only, Linux): runs the
+  cases in the real app with free-tier models and records one 1080p H.264 video per case in its own virtual display,
+  so the desktop is not touched. It keeps to each provider's free quota, stops cleanly when the day's quota runs out
+  and resumes the next day without repeating finished cases. Keys are read only from environment variables and never
+  reach recordings, manifests or logs; a key or an email on screen deletes the video. See
+  [the runner](services/web/tools/agent-eval/README.md).
+- **Options ▸ User Preferences ▸ Hide the account email on screen**: the top bar shows «Signed in» instead of your
+  email, for sharing the screen or recording. Saved with your preferences.
+
+### Changed
+- The agent no longer names other CAD programs or their makers, even when asked; it says «classic CAD programs». The
+  bridge for external agents passes on the same rule.
+- `capture_view` where there is no 3D view returns a note, not an error, so the agent goes on with `query_objects`
+  and `describe_object`.
+
 ## [2.53.0] — 2026-12-01
 
 ### Added

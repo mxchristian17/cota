@@ -37,7 +37,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "agent:eval:denylist": "node tools/agent-eval/launch.mjs denylist",
+    "agent:eval:live": "node tools/agent-eval/launch.mjs live",
+    "agent:eval:replay": "node tools/agent-eval/launch.mjs replay",
+    "agent:eval:index": "node tools/agent-eval/launch.mjs index"
   },
   "dependencies": {
     "@node-projects/acad-ts": "3.6.0",

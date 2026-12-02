@@ -17,6 +17,10 @@ npm run dev          # http://localhost:5173
 | `npm run test:e2e` | End-to-end tests (Playwright; run `npx playwright install chromium` once) |
 | `npm run typecheck` | TypeScript check |
 | `npm run lint` | ESLint |
+| `npm run agent:eval:live` | Run the AI agent evaluation live with free-tier keys and record one video per case (local only, Linux; see [tools/agent-eval](tools/agent-eval/README.md)) |
+| `npm run agent:eval:replay` | Replay the recorded agent answers in the browser, optionally recorded (`--record`) |
+| `npm run agent:eval:index` | Copy the light index of a run (manifest, report, thumbnails; no videos) to another folder |
+| `npm run agent:eval:denylist` | Regenerate the hashed list of names the agent must not mention (`src/agent/eval/denylist.hashes.ts`) |
 
 Build without the optional server (no login, files only): `VITE_CLOUD=off npm run build`. Serve from a
 subfolder: `COTA_BASE=/cota/ npm run build`.
@@ -26,6 +30,9 @@ subfolder: `COTA_BASE=/cota/ npm run build`.
 - `src/render/` — Three.js viewports, cameras and boolean evaluation.
 - `src/ui/` — React components.
 - `src/store/store.ts` — application state; connects the UI, the engine and the viewports.
+- `src/agent/eval/` — the AI agent evaluation set: 30 cases with automatic checks, replayed by `npm test` from
+  recorded answers (no network, no keys).
+- `tools/agent-eval/` — the live runner and recorder for that set.
 
 See [architecture](../../docs/architecture.md) and [self-hosting](../../docs/self-hosting.md) for the
 environment variables.

@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "case": "edit-copy",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-01",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "query_objects",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2650,
+          "candidatesTokenCount": 18,
+          "totalTokenCount": 2668
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "select",
+                    "args": {
+                      "ids": [
+                        "e1"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_2_2",
+                    "name": "run_commands",
+                    "args": {
+                      "script": "COPY 20,20 60,20 100,20 \"\""
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2878,
+          "candidatesTokenCount": 45,
+          "totalTokenCount": 2923
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: the circle is copied to 60,20 and 100,20; the original stays at 20,20."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3163,
+          "candidatesTokenCount": 23,
+          "totalTokenCount": 3186
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "case": "2d-plate-holes",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-01",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "I'll draw the outline and the four holes in one script."
+                },
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "run_commands",
+                    "args": {
+                      "script": "RECTANGLE 0,0 @120,80\nCIRCLE 10,10 5\nCIRCLE 110,10 5\nCIRCLE 110,70 5\nCIRCLE 10,70 5"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2650,
+          "candidatesTokenCount": 59,
+          "totalTokenCount": 2709
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: a 120 × 80 mm plate outline from 0,0 with four Ø10 holes, each 10 mm in from its corner (centres at 10,10, 110,10, 110,70 and 10,70)."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2829,
+          "candidatesTokenCount": 38,
+          "totalTokenCount": 2867
+        }
+      }
+    }
+  ]
+}

@@ -77,6 +77,7 @@ export default function App() {
   const toggleDynInput = useStore((s) => s.toggleDynInput)
   const togglePolar = useStore((s) => s.togglePolar)
   const email = useStore((s) => s.email)
+  const hideAccount = useStore((s) => s.hideAccount)
   const token = useStore((s) => s.token)
   const docName = useStore((s) => s.docName)
   const docFolder = useStore((s) => s.docFolder)
@@ -457,7 +458,7 @@ export default function App() {
         {token ? (
           <>
             <span className="user-email" data-testid="user-email">
-              {email}
+              {hideAccount ? 'Signed in' : email}
             </span>
             <button className="btn ghost" onClick={logout} data-testid="logout-button">
               Logout
