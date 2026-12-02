@@ -4,13 +4,16 @@ import { agentVisible } from '../core/ui/phone'
 import { isPhone } from '../ui/appWindow'
 import { idbGet, idbSet } from '../core/io/idb'
 import { agentBridge } from '../core/agentBridge'
-import { OPENAI_BASE, PROVIDERS, ProviderError, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
+import { OPENAI_BASE, PROVIDERS, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
 import { api } from '../core/io/apiClient'
 import { CLOUD_ENABLED } from '../core/io/backend'
 import { compactConversation, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
-import { runTool, type AgentHost, type ToolResult } from './tools'
+import { modelPart, runTool, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
+import { warningLines, type GeometryWarning } from './checks'
 import { connectExternal, EXTERNAL_PORT, type ExternalStatus } from './external'
 import { AGENT_STORAGE } from './storage'
+import { classifyError, type AgentError, type ErrorRemedy } from './errors'
+import { modelInfo, shouldCompact, type ModelInfo } from './models'
 
 /**
  * Estado del panel del agente (modo navegador): ajustes, conversaciones guardadas en IndexedDB (no se pierden al
@@ -30,10 +33,32 @@ export interface AgentSettings {
   model: string
   baseUrl: string
   mode: ApplyMode
+  /** Ventana de contexto fijada a mano (tokens); 0 = la de la tabla de modelos (`models.ts`). */
+  contextWindow: number
 }
 
-/** Lo que se muestra de cada paso (texto del agente y herramientas usadas). */
-export type FeedItem = { kind: 'user' | 'assistant' | 'error'; text: string } | { kind: 'tool'; name: string; summary: string; isError?: boolean }
+/**
+ * Lo que se muestra de cada paso: texto del agente, herramientas usadas y advertencias de la geometría (de un lote, o
+ * las que quedan al cerrar el turno).
+ */
+export type FeedItem =
+  | { kind: 'user' | 'assistant'; text: string }
+  /** Un error con su acción (`errors.ts`) y el botón que lo resuelve (Continue, Compact o los ajustes). */
+  | { kind: 'error'; text: string; action?: string; remedy?: ErrorRemedy }
+  /** Aviso del panel que no es un error (p. ej. la compactación automática). */
+  | { kind: 'note'; text: string }
+  | { kind: 'tool'; name: string; summary: string; isError?: boolean }
+  | { kind: 'check'; scope: 'batch' | 'turn'; lines: string[] }
+
+const toolItem = (name: string, text: string, isError?: boolean): FeedItem => ({ kind: 'tool', name, summary: text.split('\n')[0].slice(0, 120), isError })
+const checkItem = (scope: 'batch' | 'turn', ws: GeometryWarning[]): FeedItem => ({ kind: 'check', scope, lines: warningLines(ws, 5) })
+const errorItem = (e: AgentError, prefix = ''): FeedItem => ({ kind: 'error', text: `${prefix}${e.message}`, action: e.action, remedy: e.remedy })
+
+/** Las advertencias que trae el texto de un resultado guardado (para rearmar el panel al abrir una conversación). */
+function storedWarnings(text: string): FeedItem[] {
+  const at = text.indexOf(`\n${WARNINGS_HEAD}\n`)
+  return at < 0 ? [] : [{ kind: 'check', scope: 'batch', lines: text.slice(at + WARNINGS_HEAD.length + 2).split('\n').slice(0, 5) }]
+}
 
 type KeyDecision = 'remember' | 'session'
 
@@ -41,8 +66,6 @@ const SETTINGS_KEY = AGENT_STORAGE.settings
 const DECISION_KEY = AGENT_STORAGE.keyDecision
 const CONV_KEY = AGENT_STORAGE.conversations
 const KEYS_KEY = AGENT_STORAGE.keys
-/** Contexto que se toma como 100 % en el medidor (los modelos de frontera rondan los 200 k tokens). */
-export const CONTEXT_LIMIT = 200_000
 
 const read = <T,>(k: string, def: T): T => {
   try {
@@ -79,6 +102,15 @@ interface AgentState {
   keyDecision: KeyDecision | null
   /** Hay key para el proveedor actual. */
   hasKey: boolean
+  /** Modelo configurado en el servidor (modo servidor): de él salen la ventana y la visión. */
+  serverModel: string
+  /** Texto de la caja del mensaje (PROMPT lo deja escrito al abrir el panel). */
+  draft: string
+  /** Sube con cada PROMPT: el panel lleva el foco a la caja del mensaje. */
+  promptSeq: number
+  setDraft: (text: string) => void
+  /** Ventana, visión y herramientas del modelo en uso (con el override de los ajustes). */
+  model: () => ModelInfo
   conversations: Conversation[]
   currentId: string | null
   feed: FeedItem[]
@@ -101,6 +133,8 @@ interface AgentState {
    * vacía la caja del mensaje. Devuelve 'no-key' sin clave (el mensaje queda escrito) e 'ignored' si no se manda.
    */
   send: (text: string, onAccepted?: () => void) => Promise<'sent' | 'no-key' | 'ignored'>
+  /** Retoma el turno cortado (pausa por tope de pasos, cupo, red, respuesta vacía o detenido) sin un mensaje nuevo. */
+  resume: () => Promise<void>
   stop: () => void
   answer: (ok: boolean) => void
   newChat: () => void
@@ -112,7 +146,7 @@ let abort: AbortController | null = null
 let stopExternal: (() => void) | null = null
 const EXTERNAL_KEY = 'cota.agent.external'
 
-const DEFAULT: AgentSettings = { provider: 'anthropic', model: PROVIDERS.anthropic.model, baseUrl: '', mode: 'ask' }
+const DEFAULT: AgentSettings = { provider: 'anthropic', model: PROVIDERS.anthropic.model, baseUrl: '', mode: 'ask', contextWindow: 0 }
 
 async function storedKey(p: ProviderId): Promise<string | null> {
   if (sessionKeys.has(p)) return sessionKeys.get(p)!
@@ -145,7 +179,7 @@ function feedOf(messages: ChatMessage[]): FeedItem[] {
     if (m.role === 'user') out.push({ kind: 'user', text: m.text })
     else if (m.role === 'assistant') {
       if (m.text) out.push({ kind: 'assistant', text: m.text })
-    } else for (const r of m.results) out.push({ kind: 'tool', name: r.name, summary: r.text.split('\n')[0].slice(0, 120), isError: r.isError })
+    } else for (const r of m.results) out.push(toolItem(r.name, r.text, r.isError), ...storedWarnings(r.text))
   }
   return out
 }
@@ -161,7 +195,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
   const refreshKey = async () => {
     if (serverMode()) {
       const c = await api.getAiConfig().catch(() => null)
-      return set({ hasKey: !!c?.has_key && !!c.model })
+      return set({ hasKey: !!c?.has_key && !!c.model, serverModel: c?.model ?? '' })
     }
     set({ hasKey: !!(await storedKey(get().settings.provider)) })
   }
@@ -170,6 +204,54 @@ export const useAgentStore = create<AgentState>((set, get) => {
     const { provider, model, baseUrl } = get().settings
     const apiKey = await storedKey(provider)
     return apiKey ? { provider, model, baseUrl, apiKey } : null
+  }
+
+  const push = (...items: FeedItem[]) => set({ feed: [...get().feed, ...items] })
+  /** Compacta la conversación con el mismo modelo; devuelve la nueva (o null si falló, con el error en el panel). */
+  const compactConv = async (conv: Conversation, c: ProviderConfig): Promise<Conversation | null> => {
+    try {
+      const messages = await compactConversation(conv.messages, c)
+      const done = { ...conv, messages, context: 0, updatedAt: Date.now() }
+      saveConvs(get().conversations.map((x) => (x.id === conv.id ? done : x)), done)
+      return done
+    } catch (err) {
+      push(errorItem(classifyError(err), 'COMPACT failed: '))
+      return null
+    }
+  }
+  /** Un turno (mensaje nuevo, o null para retomar) sobre la conversación; guarda el resultado y muestra su error. */
+  const runTurn = async (conv: Conversation, text: string | null, c: ProviderConfig) => {
+    abort = new AbortController()
+    set({ running: true })
+    const onEvent = (e: AgentEvent) => {
+      if (e.kind === 'assistant') push({ kind: 'assistant', text: e.text })
+      else if (e.kind === 'tool') push(toolItem(e.name, e.result, e.isError))
+      else if (e.kind === 'check') push(checkItem(e.scope, e.warnings))
+    }
+    try {
+      let base = conv
+      // Auto-compact: con el contexto al 85 % de la ventana, se resume antes de seguir (el dibujo conserva todo).
+      if (base.messages.length && shouldCompact(base.context, get().model().context)) {
+        push({ kind: 'note', text: 'The context is almost full: compacting the conversation first…' })
+        base = (await compactConv(base, c)) ?? base
+      }
+      const r = await runAgentTurn(base.messages, text, {
+        cfg: c,
+        host: browserHost(),
+        mode: get().settings.mode,
+        approve: (script) => new Promise<boolean>((resolve) => set({ pending: { script, resolve } })),
+        onEvent,
+        signal: abort.signal,
+      })
+      const done = { ...base, messages: r.messages, context: r.context || base.context, updatedAt: Date.now() }
+      saveConvs(get().conversations.map((x) => (x.id === base.id ? done : x)), done)
+      if (r.error) push(errorItem(r.error))
+    } catch (err) {
+      push(errorItem(classifyError(err)))
+    } finally {
+      abort = null
+      set({ running: false, pending: null })
+    }
   }
 
   return {
@@ -198,12 +280,17 @@ export const useAgentStore = create<AgentState>((set, get) => {
             }
           }
           const r = await runTool(browserHost(), name, args)
-          set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: r.text.split('\n')[0].slice(0, 120), isError: r.isError }] })
-          return r
+          set({ feed: [...get().feed, toolItem(`external ${name}`, r.text, r.isError), ...(r.warnings?.length ? [checkItem('batch', r.warnings)] : [])] })
+          return modelPart(r)
         },
       })
     },
     hasKey: false,
+    serverModel: '',
+    draft: '',
+    promptSeq: 0,
+    setDraft: (draft) => set({ draft }),
+    model: () => (serverMode() ? modelInfo(get().serverModel, get().settings.contextWindow) : modelInfo(get().settings.model, get().settings.contextWindow)),
     conversations: [],
     currentId: null,
     feed: [],
@@ -265,8 +352,12 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const c = await cfg()
       if (!c) {
         // El campo de la clave queda a la vista (el panel abre los ajustes): el aviso dice dónde está, sin remitir a un ícono.
-        set({ feed: [...get().feed, { kind: 'error', text: 'Add your API key in the field above and press Save, then send again: your message is kept.' }] })
+        push({ kind: 'error', text: 'Add your API key in the field above and press Save, then send again: your message is kept.' })
         return 'no-key'
+      }
+      if (!get().model().tools) {
+        push({ kind: 'error', text: 'This model cannot call tools, so the agent cannot work with it.', action: 'Pick another model in the settings: your message is kept.', remedy: 'settings' })
+        return 'ignored'
       }
       onAccepted?.()
       let conv = current()
@@ -275,32 +366,22 @@ export const useAgentStore = create<AgentState>((set, get) => {
         saveConvs([conv, ...get().conversations], conv)
         set({ currentId: conv.id })
       }
-      abort = new AbortController()
-      set({ running: true, feed: [...get().feed, { kind: 'user', text: t }] })
-      const onEvent = (e: AgentEvent) => {
-        if (e.kind === 'assistant') set({ feed: [...get().feed, { kind: 'assistant', text: e.text }] })
-        else if (e.kind === 'tool') set({ feed: [...get().feed, { kind: 'tool', name: e.name, summary: e.result.split('\n')[0].slice(0, 120), isError: e.isError }] })
-      }
-      const id = conv.id
-      try {
-        const r = await runAgentTurn(conv.messages, t, {
-          cfg: c,
-          host: browserHost(),
-          mode: get().settings.mode,
-          approve: (script) => new Promise<boolean>((resolve) => set({ pending: { script, resolve } })),
-          onEvent,
-          signal: abort.signal,
-        })
-        const done = { ...conv, messages: r.messages, context: r.context || conv.context, updatedAt: Date.now() }
-        saveConvs(get().conversations.map((x) => (x.id === id ? done : x)), done)
-        if (r.error) set({ feed: [...get().feed, { kind: 'error', text: r.error instanceof ProviderError ? r.error.message : String(r.error.message ?? r.error) }] })
-      } catch (err) {
-        if ((err as Error).name !== 'AbortError') set({ feed: [...get().feed, { kind: 'error', text: err instanceof ProviderError ? err.message : String((err as Error).message ?? err) }] })
-      } finally {
-        abort = null
-        set({ running: false, pending: null })
-      }
+      push({ kind: 'user', text: t })
+      await runTurn(conv, t, c)
       return 'sent'
+    },
+    resume: async () => {
+      const conv = current()
+      const c = await cfg()
+      if (!conv || !c || get().running) return
+      // Si el modelo ya había terminado de responder, retomar es pedirle que siga.
+      const last = conv.messages.at(-1)
+      if (!last || (last.role === 'assistant' && !last.toolCalls.length)) {
+        push({ kind: 'user', text: 'Continue.' })
+        return runTurn(conv, 'Continue.', c)
+      }
+      push({ kind: 'note', text: 'Continuing…' })
+      return runTurn(conv, null, c)
     },
     stop: () => {
       abort?.abort()
@@ -322,12 +403,8 @@ export const useAgentStore = create<AgentState>((set, get) => {
       if (!conv || !conv.messages.length || !c || get().running) return false
       set({ running: true })
       try {
-        const messages = await compactConversation(conv.messages, c)
-        const done = { ...conv, messages, context: 0, updatedAt: Date.now() }
-        saveConvs(get().conversations.map((x) => (x.id === conv.id ? done : x)), done)
-        set({ feed: [...feedOf(messages)] })
-      } catch (err) {
-        set({ feed: [...get().feed, { kind: 'error', text: `COMPACT failed: ${(err as Error).message}` }] })
+        const done = await compactConv(conv, c)
+        if (done) set({ feed: [...feedOf(done.messages)] })
       } finally {
         set({ running: false })
       }
@@ -349,11 +426,18 @@ async function storeKey(p: ProviderId, key: string, d: KeyDecision): Promise<voi
 // Si quedó encendido, el agente externo se reconecta al abrir Cota.
 if (useAgentStore.getState().external.on) useAgentStore.getState().setExternal({})
 
-// AGENT y COMPACT (comandos) llegan por el puente.
-agentBridge.set((a) => {
+// AGENT, COMPACT y PROMPT (comandos) llegan por el puente.
+agentBridge.set((a, text) => {
   const s = useAgentStore.getState()
   if (a === 'toggle') {
     s.toggle()
+    return true
+  }
+  if (a === 'prompt') {
+    // PROMPT abre el panel con el pedido escrito en la caja del mensaje: el usuario lo revisa y lo manda.
+    if (text) s.setDraft(text)
+    useAgentStore.setState({ promptSeq: s.promptSeq + 1 })
+    s.toggle(true)
     return true
   }
   if (!s.currentId) return false

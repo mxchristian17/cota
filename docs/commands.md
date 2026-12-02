@@ -141,7 +141,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`AGENT`](reference/tools.md#agent) | `AGENTPANEL` | Open or close the modeling agent panel: a conversation with an LLM (your own API key) that runs Cota for you |
 | [`COMPACT`](reference/tools.md#compact) | — | Summarize the agent conversation to free its context (the drawing keeps everything built) |
 | [`SCRIPT`](reference/tools.md#script) | `SCR` | Run several commands as one operation (one undo step): type or paste them, load a .scr file or share them as a link |
-| [`PROMPT`](reference/tools.md#prompt) | `AI` | Generate or edit the model with natural language (LLM). Opens a prompt box. |
+| [`PROMPT`](reference/tools.md#prompt) | `AI` | Ask the modeling agent: opens the agent panel with your request written in its message box |
 | [`ATTSYNC`](reference/tools.md#attsync) | — | Synchronize block references with their redefined attributes [?/Name/Select] |
 
 ## Draw menu

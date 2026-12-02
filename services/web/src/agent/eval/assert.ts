@@ -2,13 +2,10 @@ import type { DocumentModel } from '../../core/document/DocumentModel'
 import type { DocumentData, Entity } from '../../core/document/types'
 import type { Vec3 } from '../../core/math'
 import { curveOf } from '../../core/geom/curve'
-import { curveArea } from '../../core/geom/area'
-import { hatchArea } from '../../core/hatch/geometry'
 import { measureDim } from '../../core/dimension/dimGeometry'
-import { meshProperties } from '../../core/commands/impl/inquiry'
 import { parseColor } from '../../core/commands/impl/layertools'
-import { exactSolidVolume, solidMesh } from '../../render/csg'
 import { box3, describe, n, p3 } from '../describe'
+import { areaOf, checkEntities, lengthOf, volumeOf, type CheckRule } from '../checks'
 
 /**
  * Verificaciones de un caso de evaluación del agente: qué tiene que haber en el dibujo al final del
@@ -48,6 +45,8 @@ export type Check =
   | { kind: 'volume'; where?: EntityFilter; value: number; rel?: number }
   | { kind: 'area'; where: EntityFilter; value: number; rel?: number }
   | { kind: 'solids' }
+  /** Lo creado o cambiado en el turno queda sin advertencias de `agent/checks.ts`. */
+  | { kind: 'geometry' }
   | { kind: 'noExtra'; allow: EntityFilter[]; space?: Space }
   | { kind: 'seedKept' }
   | { kind: 'layer'; name: string; color?: string; linetype?: string }
@@ -123,21 +122,6 @@ function centerNear(e: Entity, want: number[], tol: number): boolean {
   return want.every((v, k) => Math.abs(e.props.center[k] - v) <= tol)
 }
 
-const lengthOf = (e: Entity): number | null => curveOf(e)?.length() ?? null
-
-/** Área de un objeto cerrado (curva o sombreado); null si no encierra nada. */
-function areaOf(e: Entity): number | null {
-  if (e.type === 'HATCH') return hatchArea(e.props)
-  const c = curveOf(e)
-  return c?.closed ? Math.abs(curveArea(c)) : null
-}
-
-/** Volumen de un sólido: el exacto si se conoce (primitivas, núcleo), si no el de su malla. */
-function volumeOf(e: Entity): number | null {
-  if (e.type !== 'SOLID3D') return null
-  return exactSolidVolume(e.props) ?? meshProperties(solidMesh(e.props)).volume
-}
-
 type Predicate = (e: Entity, f: EntityFilter, env: Env) => boolean
 
 const tolOf = (f: EntityFilter): number => f.tol ?? DEFAULT_TOL
@@ -199,18 +183,21 @@ function checkArea(c: Extract<Check, { kind: 'area' }>, env: Env): Outcome {
   return { pass: relNear(a, c.value, c.rel ?? DEFAULT_AREA_REL), detail: `area ${n(a)} (expected ${n(c.value)})` }
 }
 
-/** Sólido válido: malla con caras, vértices finitos y volumen positivo (sin validar contra el núcleo B-rep). */
-function solidProblem(e: Entity): string | null {
-  if (e.type !== 'SOLID3D') return null
-  const m = solidMesh(e.props)
-  if (!m.faces.length) return `${e.id} is empty`
-  if (!m.vertices.every((v) => v.every(Number.isFinite))) return `${e.id} has non-finite vertices`
-  return (volumeOf(e) ?? 0) > 0 ? null : `${e.id} has no volume`
+const SOLID_RULES: ReadonlySet<CheckRule> = new Set(['not_finite', 'invalid_solid', 'empty_solid'])
+
+/** Sólidos válidos y no vacíos: las mismas reglas que le avisan al agente (`agent/checks.ts`). */
+function checkSolids(env: Env): Outcome {
+  const solids = env.ctx.doc.modelEntities.filter((e) => e.type === 'SOLID3D').map((e) => e.id)
+  const bad = checkEntities(env.ctx.doc, solids).filter((w) => SOLID_RULES.has(w.rule))
+  return { pass: !bad.length, detail: bad.length ? bad.map((w) => `${w.id} ${w.message}`).join('; ') : 'all solids valid' }
 }
 
-function checkSolids(env: Env): Outcome {
-  const bad = env.ctx.doc.modelEntities.map(solidProblem).filter((s): s is string => !!s)
-  return { pass: !bad.length, detail: bad.length ? bad.join('; ') : 'all solids valid' }
+/** Lo creado o cambiado en el turno (respecto de la semilla), sin advertencias de geometría. */
+function checkGeometry(env: Env): Outcome {
+  const before = new Map(seedEntities(env.ctx.seed).map((e) => [e.id, JSON.stringify(e)]))
+  const touched = entitiesOf(env.ctx.doc, 'all').filter((e) => before.get(e.id) !== JSON.stringify(e))
+  const ws = checkEntities(env.ctx.doc, touched.map((e) => e.id))
+  return { pass: !ws.length, detail: ws.length ? ws.map((w) => `${w.id} ${w.message}`).join('; ') : `no geometry warnings on ${touched.length} object(s)` }
 }
 
 function checkNoExtra(c: Extract<Check, { kind: 'noExtra' }>, env: Env): Outcome {
@@ -265,6 +252,7 @@ const RUNNERS: Record<CheckKind, Runner> = {
   volume: (c, env) => checkVolume(c as Extract<Check, { kind: 'volume' }>, env),
   area: (c, env) => checkArea(c as Extract<Check, { kind: 'area' }>, env),
   solids: (_c, env) => checkSolids(env),
+  geometry: (_c, env) => checkGeometry(env),
   noExtra: (c, env) => checkNoExtra(c as Extract<Check, { kind: 'noExtra' }>, env),
   seedKept: (_c, env) => checkSeedKept(env),
   layer: (c, env) => checkLayer(c as Extract<Check, { kind: 'layer' }>, env),

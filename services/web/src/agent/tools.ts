@@ -7,6 +7,8 @@ import { paperSizeMm } from '../core/layout/paper'
 import { GUIDES } from './docs'
 import { parseScript } from '../core/commands/script'
 import { box3, describe, n, objectLine, p3 } from './describe'
+import { checkEntities, currentSpaceIds, measureText, warningLines, type GeometryWarning } from './checks'
+import { validateArgs } from './validate'
 
 /**
  * Herramientas del agente: un único catálogo (JSON Schema) que usan el modo navegador y el modo Docker (AG-UI: el
@@ -25,7 +27,7 @@ export const AGENT_TOOLS: ToolDef[] = [
   {
     name: 'run_commands',
     description:
-      'Run a script of Cota commands and inputs (see the system prompt for the syntax). One undo step. Returns the transcript, the first rejected input if any, and the objects created, changed or deleted.',
+      'Run a script of Cota commands and inputs (see the system prompt for the syntax). One undo step. Returns the transcript, the first rejected input if any, the objects created, changed or deleted, and geometry warnings about the created or changed ones.',
     parameters: { type: 'object', properties: { script: { type: 'string' } }, required: ['script'] },
   },
   {
@@ -67,6 +69,17 @@ export const AGENT_TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'check_geometry',
+    description:
+      'Check objects for problems: coordinates that are not finite, zero length, radius or area, invalid or empty solids, exact duplicates, size or position out of scale, objects on layers that are off or frozen, text of height 0. Without ids it checks every object in the current space. run_commands and set_properties already check what they create or change.',
+    parameters: { type: 'object', properties: { ids } },
+  },
+  {
+    name: 'measure',
+    description: 'Measure objects: bounding box and size, length of curves, area of closed curves and hatches, surface and volume of solids, and the totals of all of them.',
+    parameters: { type: 'object', properties: { ids }, required: ['ids'] },
+  },
+  {
     name: 'capture_view',
     description: 'An image of the active view, to check visually what was built.',
     parameters: { type: 'object', properties: {} },
@@ -101,14 +114,36 @@ export interface ToolResult {
   /** Imagen (data URL PNG) para los modelos que la aceptan. */
   image?: string
   isError?: boolean
+  /** Objetos creados o cambiados por la herramienta (el ciclo los vuelve a chequear al cerrar el turno). */
+  touched?: string[]
+  /** Advertencias de la geometría de lo que creó o cambió (también van en `text`); se muestran en el panel. */
+  warnings?: GeometryWarning[]
 }
 
+/** Lo que se le manda al modelo (o al puente MCP) de un resultado, sin lo que usan sólo el ciclo y el panel. */
+export const modelPart = (r: ToolResult): Pick<ToolResult, 'text' | 'image' | 'isError'> => ({ text: r.text, ...(r.image ? { image: r.image } : {}), ...(r.isError === undefined ? {} : { isError: r.isError }) })
+
 const layerName = (doc: DocumentModel, id: string) => doc.layers.find((l) => l.id === id)?.name ?? id
+/** Encabezado de las advertencias en el texto de un resultado (el panel lo busca al rearmar una conversación). */
+export const WARNINGS_HEAD = 'Geometry warnings (fix them, or tell the user why they are intended):'
+
+/** Lo que tocó una herramienta, con sus advertencias en el texto. */
+function withChecks(doc: DocumentModel, out: string[], touched: string[]): Pick<ToolResult, 'touched' | 'warnings'> {
+  const warnings = checkEntities(doc, touched)
+  if (warnings.length) out.push(WARNINGS_HEAD, ...warningLines(warnings))
+  return { touched, ...(warnings.length ? { warnings } : {}) }
+}
 const MAX_TRANSCRIPT = 60
 const NO_IMAGES = 'Images are not available here (no 3D view). Check the result with query_objects or describe_object instead.'
 
-/** Ejecuta una herramienta y devuelve su resultado en texto. */
+/** Comienzo del resultado de una llamada con argumentos que no cumplen el esquema (clase `bad_args`). */
+export const BAD_ARGS_HEAD = 'Invalid arguments for'
+
+/** Ejecuta una herramienta y devuelve su resultado en texto. Antes valida los argumentos contra su JSON Schema. */
 export async function runTool(host: AgentHost, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  const def = AGENT_TOOLS.find((t) => t.name === name)
+  const problems = def ? validateArgs(def.parameters, args) : []
+  if (problems.length) return { text: `${BAD_ARGS_HEAD} ${name}: ${problems.join('; ')}. Call it again with arguments that match its schema.`, isError: true }
   const doc = host.doc
   switch (name) {
     case 'run_commands': {
@@ -128,7 +163,8 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
       if (created.length) out.push('Created:', ...created.slice(0, 50).map((e) => objectLine(e, layerName(doc, e.layer))), ...(created.length > 50 ? [`…and ${created.length - 50} more`] : []))
       if (changed.length) out.push('Changed:', ...changed.slice(0, 30).map((e) => objectLine(e, layerName(doc, e.layer))))
       if (deleted.length) out.push(`Deleted: ${deleted.join(', ')}`)
-      return { text: out.join('\n'), isError: !r.ok }
+      const checked = withChecks(doc, out, [...created, ...changed].map((e) => e.id))
+      return { text: out.join('\n'), isError: !r.ok, ...checked }
     }
     case 'get_drawing': {
       const counts = new Map<string, number>()
@@ -179,8 +215,20 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
       const { ids: list, ...patch } = args as { ids: string[]; layer?: string; color?: string; linetype?: string; lineweight?: number }
       if (patch.layer && !doc.layers.some((l) => l.name.toLowerCase() === patch.layer!.toLowerCase())) return { text: `Layer "${patch.layer}" does not exist (create it with -LAYER M).`, isError: true }
       const k = host.setProperties(list ?? [], patch)
-      return { text: `${k} object(s) changed.` }
+      const out = [`${k} object(s) changed.`]
+      const checked = k ? withChecks(doc, out, (list ?? []).filter((id) => doc.getEntity(id))) : {}
+      return { text: out.join('\n'), ...checked }
     }
+    case 'check_geometry': {
+      const want = args.ids as string[] | undefined
+      const list = want?.length ? want : currentSpaceIds(doc)
+      const missing = list.filter((id) => !doc.getEntity(id))
+      const ws = checkEntities(doc, list)
+      const head = `Checked ${list.length - missing.length} object(s): ${ws.length ? `${ws.length} warning(s):` : 'no problems found.'}`
+      return { text: [head, ...warningLines(ws, 50), ...(missing.length ? [`Not found: ${missing.join(', ')}`] : [])].join('\n') }
+    }
+    case 'measure':
+      return { text: measureText(doc, (args.ids as string[] | undefined) ?? []) }
     case 'capture_view': {
       // Sin vistas (harness de la evaluación, sin WebGL): una nota, no un error, para que el agente siga con los datos.
       if (!host.captureView) return { text: NO_IMAGES }

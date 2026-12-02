@@ -108,6 +108,81 @@ test.describe('Cota agent panel (browser mode, own API key)', () => {
     await expect(page.getByTestId('agent-feed')).toContainText('Summary: plate and hole built.')
   })
 
+  test('an invalid key says so and leads to the key field; the message is kept for the next try', async ({ page }) => {
+    await page.route('https://api.anthropic.com/v1/messages', (route) =>
+      route.fulfill({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ error: { message: 'invalid x-api-key' } }) }),
+    )
+    await page.goto('/')
+    await page.getByTestId('agent-key').fill('sk-wrong')
+    await page.getByTestId('agent-save').click()
+    await page.getByTestId('agent-key-session').click()
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').click()
+    const err = page.getByTestId('agent-error')
+    await expect(err).toContainText('The provider rejected the API key.')
+    await expect(err).toContainText('Check the key in the agent settings')
+    await page.getByTestId('agent-error-settings').click()
+    await expect(page.getByTestId('agent-key')).toBeFocused()
+  })
+
+  test('at the step limit the turn pauses and Continue resumes it without a new message', async ({ page }) => {
+    const look = { content: [{ type: 'tool_use', id: 'g', name: 'get_drawing', input: {} }], usage: { input_tokens: 50, output_tokens: 5 } }
+    const bodies = await fakeProvider(page, [...Array.from({ length: 30 }, () => look), { content: [{ type: 'text', text: 'All checked.' }], usage: { input_tokens: 60, output_tokens: 5 } }])
+    await page.goto('/')
+    await page.getByTestId('agent-key').fill('sk-test')
+    await page.getByTestId('agent-save').click()
+    await page.getByTestId('agent-key-session').click()
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('look around')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-error')).toContainText('Paused after 30 steps.')
+    await page.getByTestId('agent-continue').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('All checked.')
+    expect(bodies).toHaveLength(31)
+    // Continue no agrega un mensaje del usuario: la última llamada sigue desde los resultados de las herramientas.
+    const last = JSON.parse(bodies[30]) as { messages: Array<{ role: string; content: unknown }> }
+    expect(last.messages.filter((m) => m.role === 'user' && typeof m.content === 'string')).toHaveLength(1)
+  })
+
+  test('PROMPT opens the agent panel with the request written in the message box', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTestId('agent-close').click()
+    await expect(page.getByTestId('agent-panel')).toBeHidden()
+    const input = page.getByTestId('command-input')
+    await input.fill('PROMPT')
+    await input.press('Enter')
+    await input.fill('a plate with four holes')
+    await input.press('Enter')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await expect(page.getByTestId('agent-input')).toHaveValue('a plate with four holes')
+    await expect(page.getByTestId('agent-input')).toBeFocused()
+  })
+
+  test('after a batch the agent and the panel get its geometry warnings, and what is left at the end of the turn', async ({ page }) => {
+    await fakeProvider(page, [
+      {
+        content: [{ type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'CIRCLE 50,30 4\nCIRCLE 50,30 4' } }],
+        usage: { input_tokens: 4000, output_tokens: 30 },
+      },
+      { content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 10, output_tokens: 2 } },
+    ])
+    await page.goto('/')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await page.getByTestId('agent-key').fill('sk-test')
+    await page.getByTestId('agent-save').click()
+    await page.getByTestId('agent-key-remember').click()
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('one hole')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Done.')
+    const checks = page.getByTestId('agent-check')
+    await expect(checks).toHaveCount(2)
+    await expect(checks.first()).toContainText('Geometry warnings')
+    await expect(checks.first()).toContainText('exact duplicate')
+    await expect(checks.last()).toContainText('Still to review at the end of the turn')
+    await expect(checks.last()).toContainText('exact duplicate')
+  })
+
   test('with the server (Docker): the model is called by the backend with the saved key; conversations are stored there', async ({ page }) => {
     const steps: Array<{ messages: unknown[]; tools: Array<{ name: string }> }> = []
     const saved: Record<string, { title: string }> = {}

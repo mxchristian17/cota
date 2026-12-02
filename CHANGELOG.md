@@ -5,9 +5,26 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 ## [Unreleased]
 
 ### Added
-- **Evaluation set for the modeling agent**: 30 cases (2D drawing, solids, editing, annotation, large scenes,
+- **Geometry checks for the modeling agent**: after each batch of commands Cota checks what the agent created or
+  changed (coordinates that are not finite, zero length, radius or area, invalid or empty solids, exact duplicates,
+  sizes out of scale, objects on layers that are off or frozen, text of height 0). The warnings go back to the model,
+  which fixes them, and the panel lists them under «Geometry warnings»; at the end of the turn everything touched is
+  checked again. External agents connected through the bridge get the same checks.
+- **Agent tools `check_geometry` and `measure`** (bounding box, length, area, surface and volume, with totals): the
+  agent is asked to verify its work before it answers.
+- **Clear errors in the agent panel**: each failure (rejected key, rate limit or quota, context too long, network,
+  provider error, empty answer, step limit, repeated failing call) shows what happened and the button that fixes it
+  (Continue, Compact or Settings); a rate limit shows the wait the provider asks for. In server mode, `/agent/step`
+  answers with the kind of failure in `X-Agent-Error` (and `Retry-After`), never with the provider's message.
+- **Tool arguments are validated** against each tool's schema before running; the model gets the problem and fixes
+  the call. The bridge for external agents validates them too.
+- **Context window per model** (128k tokens for unknown models), with an override in the agent settings («Context
+  window (tokens)»). At 85 % the next message compacts the conversation first.
+- The agent pauses after 30 steps in one turn (**Continue** goes on without a new message) and stops when it repeats
+  the same failing call 3 times.
+- **Evaluation set for the modeling agent**: 31 cases (2D drawing, solids, editing, annotation, large scenes,
   recovery and prompt injection) with automatic checks of the result: objects, measures within a tolerance, extents,
-  volume and area, valid solids, leftovers and undo steps. `npm test` replays them from recorded answers, without
+  volume and area, valid solids, geometry warnings, leftovers and undo steps. `npm test` replays them from recorded answers, without
   network or keys.
 - **Live agent evaluation with video** (`npm run agent:eval:live` in `services/web`, local only, Linux): runs the
   cases in the real app with free-tier models and records one 1080p H.264 video per case in its own virtual display,
@@ -23,6 +40,14 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   bridge for external agents passes on the same rule.
 - `capture_view` where there is no 3D view returns a note, not an error, so the agent goes on with `query_objects`
   and `describe_object`.
+- **`PROMPT` (alias `AI`) now opens the agent panel** with your request written in its message box, with or without
+  the optional server. It no longer builds the model in one shot through the server.
+- In the agent evaluation, reaching the step limit or repeating a failing call counts as a failed case; only provider
+  errors count as errors.
+
+### Removed
+- The server endpoints `POST /ai/generate` and `POST /ai/generate/stream` and the one-shot generator behind the old
+  `PROMPT` box. `GET/PUT /ai/config` stays: the agent's server mode uses it.
 
 ## [2.53.0] — 2026-12-01
 
