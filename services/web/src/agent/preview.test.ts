@@ -132,6 +132,15 @@ describe('previewBlocker', () => {
     expect(previewBlocker('LINE\n', h.doc, { ...PREVIEW_LIMITS, objects: 1 })).toBe('The drawing is too large to preview (2 objects).')
   })
 
+  it('resolves aliases with the registry (EXP, -PU and IM used to slip through)', async () => {
+    const h = await seeded()
+    const commands = h.engine.getCommands()
+    expect(previewBlocker('EXP\nx.dxf\n', h.doc, PREVIEW_LIMITS, commands)).toMatch(/^EXPORT /)
+    expect(previewBlocker('-PU\nA\n*\nN\n', h.doc, PREVIEW_LIMITS, commands)).toMatch(/^PURGE /)
+    expect(previewBlocker('IM\n', h.doc, PREVIEW_LIMITS, commands)).toMatch(/^IMAGE /)
+    expect(previewBlocker('LINE\n0,0\n1,1\n""\n', h.doc, PREVIEW_LIMITS, commands)).toBeNull()
+  })
+
   it('says what a text-only preview is about', () => {
     expect(previewLine({ kind: 'text', reason: 'x' })).toBe('x')
     expect(previewLine({ kind: 'ghost', created: [], changed: [], deleted: [], result: { ok: true, ran: 1, transcript: [] } })).toBe('Preview: no change to the drawing.')

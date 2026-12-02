@@ -11,6 +11,16 @@ import { UiIcon } from './uiIcons'
 import { AgentTurnCard } from './AgentTurnCard'
 import { AgentMarkdown } from './agentMarkdown'
 import { slug } from '../agent/turns'
+import { sensitiveLine } from '../agent/policy'
+import type { ExternalStatus } from '../agent/external'
+
+/** Texto de la barra del agente externo por estado (el resto: buscando el puente). */
+const EXTERNAL_TEXT: Partial<Record<ExternalStatus, string>> = {
+  connected: 'External agent connected: its steps appear below.',
+  blocked: 'The browser blocks Cota from reaching this computer: allow local network access in the site settings (the icon left of the address) and reload.',
+  pairing: 'The external agent asks to connect: allow it below.',
+  taken: 'The bridge is already paired with another Cota tab: close that tab or restart the external agent.',
+}
 
 /**
  * Panel del agente (colapsable, a la derecha): conversación con un LLM que maneja Cota con las herramientas del
@@ -140,15 +150,28 @@ function AgentBody() {
       {s.external.on && (
         <div className={`agent-ext-bar agent-ext-${s.external.status}`} data-testid="agent-external-bar">
           <span>
-            {s.external.status === 'connected'
-              ? 'External agent connected: its steps appear below.'
-              : s.external.status === 'blocked'
-                ? 'The browser blocks Cota from reaching this computer: allow local network access in the site settings (the icon left of the address) and reload.'
-                : `Waiting for the external agent (bridge on port ${s.external.port})…`}
+            {EXTERNAL_TEXT[s.external.status] ?? `Waiting for the external agent (bridge on port ${s.external.port})…`}
           </span>
           <button className="btn btn-sm" onClick={() => s.setExternal({ on: false })} data-testid="agent-external-off">
             Disconnect
           </button>
+        </div>
+      )}
+      {s.external.pair && (
+        <div className="agent-approve agent-pair" data-testid="agent-pair" role="group" aria-label="Allow the external agent?">
+          <div>
+            {s.external.pair.session
+              ? `An external agent (bridge ${s.external.pair.version}, session ${s.external.pair.session.slice(0, 8)}) wants to work on this drawing. Allow it only if the bridge you started shows the same session code.`
+              : `An external agent (bridge ${s.external.pair.version || 'of an older version'}, without pairing) wants to work on this drawing. Allow it only if you started it.`}
+          </div>
+          <div className="agent-row">
+            <button className="btn ghost" onClick={() => s.answerPair(false)} data-testid="agent-pair-deny">
+              Deny
+            </button>
+            <button className="btn primary" onClick={() => s.answerPair(true)} data-testid="agent-pair-allow">
+              Allow
+            </button>
+          </div>
         </div>
       )}
       <div
@@ -164,6 +187,18 @@ function AgentBody() {
           Compact
         </button>
       </div>
+      {!s.privacyOk && (
+        <div className="agent-privacy" data-testid="agent-privacy" role="note">
+          <span>
+            What is sent: your messages, the parts of the drawing the agent reads (descriptions and texts) and images of the view go to the AI
+            provider you chose{serverMode() ? ', through this server' : ''}. The free tiers of some providers may use requests for training. API keys are
+            never included in exported conversations.
+          </span>
+          <button className="btn btn-sm" onClick={s.ackPrivacy} data-testid="agent-privacy-ok">
+            Got it
+          </button>
+        </div>
+      )}
       <div className="agent-feed" data-testid="agent-feed" role="log" aria-live="polite" aria-relevant="additions">
         {!s.feed.length && (
           <div className="empty-state">
@@ -223,6 +258,11 @@ function AgentBody() {
           >
             <div className="muted">Run these commands? (Enter runs, Esc rejects)</div>
             <pre>{s.pending.script}</pre>
+            {s.pending.sensitive.length > 0 && (
+              <div className="agent-sensitive" data-testid="agent-sensitive">
+                {sensitiveLine(s.pending.sensitive)}
+              </div>
+            )}
             <div className={`agent-preview${s.pending.preview?.kind === 'ghost' ? ' agent-preview-ghost' : ''}`} data-testid="agent-preview">
               {s.pending.line ?? 'Preparing the preview…'}
             </div>

@@ -10,6 +10,15 @@ import { solidThreads } from '../core/thread/geometry'
 export const n = (v: number): string => String(Number(v.toFixed(4)))
 export const p3 = (v: Vec3): string => `${n(v[0])},${n(v[1])},${n(v[2])}`
 
+/**
+ * Texto que viene del dibujo (textos, cotas, nombres de bloque, archivos) para el modelo: entre ⟦ ⟧, sin esas marcas
+ * adentro y con los saltos como `\P`, para que se lea como dato y nunca como instrucción.
+ */
+export function data(s: string, max = 200): string {
+  const clean = s.replace(/[⟦⟧]/g, '').replace(/\r?\n/g, '\\P')
+  return `⟦${clean.length > max ? `${clean.slice(0, max)}…` : clean}⟧`
+}
+
 /** Caja envolvente 3D de un objeto: [min, max]. */
 export function box3(e: Entity): [Vec3, Vec3] {
   if (e.type === 'SOLID3D' || e.type === 'MESH3D') {
@@ -62,19 +71,19 @@ export function describe(e: Entity): string {
     case 'POINT':
       return `POINT ${p3(e.props.position)}`
     case 'TEXT':
-      return `TEXT "${e.props.text.replace(/\n/g, '\\P').slice(0, 60)}" at ${p3(e.props.position)} h ${n(e.props.height)}`
+      return `TEXT ${data(e.props.text, 60)} at ${p3(e.props.position)} h ${n(e.props.height)}`
     case 'DIMENSION':
-      return `DIMENSION ${e.props.dimType}${e.props.textOverride ? ` "${e.props.textOverride}"` : ''}`
+      return `DIMENSION ${e.props.dimType}${e.props.textOverride ? ` ${data(e.props.textOverride, 60)}` : ''}`
     case 'INSERT':
-      return `INSERT ${e.props.name} at ${p3(e.props.position)}${e.props.view ? ' (drawing view)' : ''}`
+      return `INSERT ${data(e.props.name, 60)} at ${p3(e.props.position)}${e.props.view ? ' (drawing view)' : ''}`
     case 'SOLID3D': {
       const th = solidThreads(e.props).map((t) => t.info.designation)
       return `SOLID3D ${solidSummary(e.props)}${th.length ? ` threads ${th.join(', ')}` : ''}`
     }
     case 'IMAGE':
-      return `IMAGE ${e.props.file.split(/[\\/]/).pop()} ${e.props.size[0]}×${e.props.size[1]} px at ${p3(e.props.origin)}${e.props.data ? '' : ' (file not loaded)'}`
+      return `IMAGE ${data(e.props.file.split(/[\\/]/).pop() ?? '', 60)} ${e.props.size[0]}×${e.props.size[1]} px at ${p3(e.props.origin)}${e.props.data ? '' : ' (file not loaded)'}`
     default:
-      return `${e.type}${p.name ? ` ${String(p.name)}` : ''}`
+      return `${e.type}${p.name ? ` ${data(String(p.name), 60)}` : ''}`
   }
 }
 

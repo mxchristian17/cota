@@ -174,7 +174,9 @@ FastAPI, SQLModel, Alembic. Endpoints (all under `/api` when proxied):
 Sessions are JWTs in an HTTP-only cookie. User LLM keys are encrypted with Fernet. `/agent/step` makes one model
 call with the user's key (the tool loop runs in the browser) and, when the provider fails, answers with a class in
 the `X-Agent-Error` header (`auth`, `quota` with `Retry-After`, `context_overflow`, `network`, `provider`), never
-with the provider's own message. In production the server
+with the provider's own message. Each step first takes a place within the user's limits (`services/agent_limits.py`,
+table `agent_usage`: calls per minute and tokens per day, one conditional UPDATE, valid with several instances); over
+a limit it answers 429 with `X-Agent-Error: limit` and `Retry-After`. In production the server
 fails to start with default secrets, SQLite or no host allowlist. See [self-hosting](self-hosting.md).
 
 ## Testing
@@ -184,6 +186,6 @@ fails to start with default secrets, SQLite or no host allowlist. See [self-host
 | Unit (web) | `npm test` in `services/web` | Engine, geometry, commands (headless), file formats, PDF |
 | End-to-end | `npx playwright install chromium` once, then `npm run test:e2e` | The app in a real browser, driven like a user |
 | Types | `npm run typecheck` | |
-| Agent eval (replay) | Part of `npm test`; alone, `npx vitest run src/agent/eval` | The modeling agent on 31 cases, from recorded answers, without network or keys |
+| Agent eval (replay) | Part of `npm test`; alone, `npx vitest run src/agent/eval` | The modeling agent on 32 cases, from recorded answers, without network or keys |
 | Agent eval (live) | `npm run agent:eval:live` in `services/web` (local, Linux) | The same cases in the browser with free-tier models, recorded on video; see [the runner](../services/web/tools/agent-eval/README.md) |
 | Server | `.venv/bin/pytest` in `services/api` | Endpoints and services |

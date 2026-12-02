@@ -70,11 +70,11 @@ function evalHost(h: Engine): { host: AgentHost; undoAll: (seed: DocumentData) =
   }
   const host: AgentHost = {
     doc: h.doc,
-    async runScript(text) {
+    async runScript(text, opts) {
       if (h.engine.isBusy()) h.engine.cancel()
       const [before, rev] = [h.doc.toJSON(), h.doc.revision]
       try {
-        return await h.engine.runScript(parseScript(text), { finish: 'cancel' })
+        return await h.engine.runScript(parseScript(text), { finish: 'cancel', guard: opts?.guard })
       } finally {
         record(before, rev)
       }

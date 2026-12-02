@@ -106,8 +106,9 @@ import { shadeViewTriangles } from '../core/projection/shade'
 import { solidThreads, threadViewItems } from '../core/thread/geometry'
 import { parseScript } from '../core/commands/script'
 import { previewBatch, PREVIEW_TIMEOUT_MS, type BatchPreview } from '../agent/preview'
+import { commandGuard } from '../agent/policy'
 import { holdViewports, type AgentOverlay } from '../render/agentOverlay'
-import type { ScriptResult } from '../core/commands/CommandEngine'
+import type { CommandGuard, ScriptResult } from '../core/commands/CommandEngine'
 import { solidTopology } from '../core/editing/topology'
 import { exactSolidMass, exactSolidVolume, onSolidsChanged, solidMesh, solidViewMesh, viewKernelKey } from '../render/csg'
 import { kernelAvailable, kernelResult, onKernelMessage, onKernelResults, requestKernel } from '../render/occtKernel'
@@ -471,7 +472,7 @@ export interface AppState {
    * Multicomandos en una sola operación (un paso de deshacer). `finish: 'cancel'` cancela el comando que quede
    * esperando al final; `'leave'` (por defecto) lo deja para seguir a mano.
    */
-  runScript: (text: string, opts?: { finish?: 'cancel' | 'leave'; fresh?: boolean }) => Promise<ScriptResult>
+  runScript: (text: string, opts?: { finish?: 'cancel' | 'leave'; fresh?: boolean; guard?: CommandGuard }) => Promise<ScriptResult>
   /** Capa, color, tipo de línea o grosor de objetos existentes (agente), en un paso de deshacer. Devuelve cuántos. */
   setObjectProps: (ids: string[], p: { layer?: string; color?: string; linetype?: string; lineweight?: number }) => number
   /**
@@ -2090,7 +2091,7 @@ export const useStore = create<AppState>((set, get) => {
       const inputs = parseScript(text)
       scriptDepth++
       try {
-        const r = await engine.runScript(inputs, { finish: opts.finish ?? 'leave' })
+        const r = await engine.runScript(inputs, { finish: opts.finish ?? 'leave', guard: opts.guard })
         if (!r.ok && r.failedAt !== undefined) print(`Script stopped at input ${r.failedAt + 1} (${inputs[r.failedAt] === '' ? '""' : inputs[r.failedAt]}).`)
         return r
       } finally {
@@ -2109,10 +2110,11 @@ export const useStore = create<AppState>((set, get) => {
         {
           doc,
           busy: () => engine.isBusy(),
+          commands: () => engine.getCommands(),
           run: async (t) => {
             scriptDepth++
             try {
-              return await engine.runScript(parseScript(t), { finish: 'cancel', quiet: true, timeoutMs: PREVIEW_TIMEOUT_MS })
+              return await engine.runScript(parseScript(t), { finish: 'cancel', quiet: true, timeoutMs: PREVIEW_TIMEOUT_MS, guard: commandGuard() })
             } finally {
               scriptDepth--
             }

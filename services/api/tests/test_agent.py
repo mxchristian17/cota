@@ -1,3 +1,5 @@
+import logging
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -87,6 +89,29 @@ def test_provider_errors_become_classes_without_details(client: TestClient, monk
         assert int(r.headers["retry-after"]) > 0
     else:
         assert "retry-after" not in r.headers
+
+
+def test_the_key_never_reaches_the_logs(client: TestClient, monkeypatch, caplog) -> None:
+    """Ni al guardar la config, ni en un paso que sale bien, ni en uno que falla, ni con el límite."""
+    key = "sk-test-NEVER-LOGGED-7f3a"
+    answers = iter([ModelResponse(parts=[TextPart(content="Done.")])])
+
+    def model(messages, info: AgentInfo) -> ModelResponse:
+        answer = next(answers, None)
+        if answer is None:
+            raise ModelHTTPError(401, "m", {"error": {"message": f"invalid key {key}"}})
+        return answer
+
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(agent_service, "build_model", lambda cfg: FunctionModel(model))
+    h = auth_headers(client, "logs@example.com")
+    assert client.put("/ai/config", json={"provider": "openai", "api_base": None, "model": "test", "api_key": key}, headers=h).status_code == 200
+    body = {"system": "s", "messages": [{"role": "user", "text": "hi"}], "tools": TOOLS}
+    assert client.post("/agent/step", json=body, headers=h).status_code == 200
+    assert client.post("/agent/step", json=body, headers=h).status_code == 400
+    assert caplog.records, "the failure must be logged (without the key)"
+    assert key not in caplog.text
+    assert key[3:] not in caplog.text
 
 
 def test_quota_uses_the_provider_wait_or_a_default() -> None:

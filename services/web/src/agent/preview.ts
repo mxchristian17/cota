@@ -2,6 +2,8 @@ import type { DocumentModel } from '../core/document/DocumentModel'
 import type { Entity } from '../core/document/types'
 import type { ScriptResult } from '../core/commands/CommandEngine'
 import { parseScript } from '../core/commands/script'
+import type { Command } from '../core/commands/types'
+import { SENSITIVE, commandIndex, tokenName } from './policy'
 
 /**
  * Vista previa de un lote en *Ask*: una transacción que corre el lote sobre una copia del dibujo, anota lo
@@ -26,7 +28,7 @@ export const PREVIEW_TIMEOUT_MS = 5000
 /**
  * Comandos que no se prueban: actúan fuera del dibujo (archivos, impresión, portapapeles, cuenta), cambian la vista,
  * la UCS o los ajustes, abren diálogos o editores, o son del propio agente. Con uno de ellos el lote se muestra sólo
- * como texto. (E5 suma la política de comandos sensibles, que además los bloquea o pide aprobación siempre.)
+ * como texto, igual que con uno de la política de sensibles (`policy.ts`), que además los bloquea o pide OK siempre.
  */
 export const NO_PREVIEW = new Set([
   'NEW', 'OPEN', 'OPENFOLDER', 'SAVE', 'SAVEAS', 'QSAVE', 'CLOSE', 'CLOUD', 'IMPORT', 'EXPORT', 'PLOT', 'PUBLISH', 'PAGESETUP',
@@ -59,9 +61,9 @@ export interface PreviewTx {
   hold(): () => void
   /** Hay un comando del usuario en curso (la vista previa no lo cancela). */
   busy?(): boolean
+  /** Registro de comandos, para resolver alias (`EXP`, `PU`…) antes de decidir si se puede probar. */
+  commands?(): readonly Command[]
 }
-
-const stripName = (s: string): string => s.trim().replace(/^[-_.]+/, '').toUpperCase()
 
 /** Objetos del dibujo en todos los espacios (modelo, hojas y definiciones de bloque). */
 export function drawingSize(doc: DocumentModel): number {
@@ -69,10 +71,14 @@ export function drawingSize(doc: DocumentModel): number {
 }
 
 /** Por qué un lote se muestra sólo como texto, o null si se puede probar. */
-export function previewBlocker(script: string, doc: DocumentModel, limits: PreviewLimits = PREVIEW_LIMITS): string | null {
+export function previewBlocker(script: string, doc: DocumentModel, limits: PreviewLimits = PREVIEW_LIMITS, commands: readonly Command[] = []): string | null {
   const inputs = parseScript(script)
   if (inputs.length > limits.inputs) return `The batch is too long to preview (${inputs.length} inputs).`
-  const sensitive = inputs.map(stripName).find((t) => NO_PREVIEW.has(t))
+  const index = commandIndex(commands)
+  const sensitive = inputs
+    .map(tokenName)
+    .flatMap((t) => [t, index.get(t) ?? t])
+    .find((t) => NO_PREVIEW.has(t) || Object.hasOwn(SENSITIVE, t))
   if (sensitive) return `${sensitive} acts outside the drawing or on the view: no preview.`
   const size = drawingSize(doc)
   if (size > limits.objects) return `The drawing is too large to preview (${size} objects).`
@@ -95,7 +101,7 @@ const sig = (e: Entity): string => JSON.stringify(e, light)
 /** Corre el lote en una transacción y devuelve lo que haría (o por qué sólo se muestra el texto). */
 export async function previewBatch(tx: PreviewTx, script: string, limits: PreviewLimits = PREVIEW_LIMITS): Promise<BatchPreview> {
   if (tx.busy?.()) return { kind: 'text', reason: 'A command is in progress: no preview.' }
-  const blocked = previewBlocker(script, tx.doc, limits)
+  const blocked = previewBlocker(script, tx.doc, limits, tx.commands?.())
   if (blocked) return { kind: 'text', reason: blocked }
   const doc = tx.doc
   const before = new Map(doc.entities.map((e) => [e.id, e]))

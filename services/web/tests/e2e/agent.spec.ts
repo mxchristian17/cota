@@ -54,6 +54,8 @@ test.describe('Cota agent panel (browser mode, own API key)', () => {
     await page.getByTestId('agent-send').click()
     // Modo preguntar (por defecto): el lote se muestra y corre al aprobarlo.
     await expect(page.getByTestId('agent-approve')).toContainText('CIRCLE 50,30 4')
+    // La vista previa corre sobre una copia del dibujo: se mira el dibujo cuando terminó.
+    await expect(page.getByTestId('agent-preview')).toContainText('Preview:')
     expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
     await page.getByTestId('agent-accept').click()
     await expect(page.getByTestId('agent-feed')).toContainText('Plate 100×60 with a Ø8 hole in the middle.')
@@ -261,6 +263,8 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
     const port = 19068 + Math.floor(Math.random() * 500)
     // Lo que hace OpenCode: arranca el puente y le habla MCP por stdio.
     const bridge = spawn(process.execPath, ['public/cota-mcp.mjs', '--port', String(port)])
+    // El puente anuncia su sesión al arrancar; el panel muestra el mismo código al pedir el OK.
+    const session = new Promise<string>((resolve) => bridge.stderr.on('data', (d) => /session ([0-9a-f]{8})/.exec(String(d)) && resolve(/session ([0-9a-f]{8})/.exec(String(d))![1])))
     const replies = new Map<number, (m: any) => void>()
     createInterface({ input: bridge.stdout }).on('line', (l) => {
       const m = JSON.parse(l)
@@ -280,7 +284,11 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
       await expect(page.getByTestId('agent-external-file')).toHaveAttribute('href', 'cota-mcp.mjs')
       await page.getByTestId('agent-external-port').fill(String(port))
       await page.getByTestId('agent-external-on').click()
+      await expect(page.getByTestId('agent-pair')).toContainText(`session ${await session}`, { timeout: 10_000 })
+      await expect(page.getByTestId('agent-external-bar')).toContainText('asks to connect')
+      await page.getByTestId('agent-pair-allow').click()
       await expect(page.getByTestId('agent-external-bar')).toContainText('External agent connected', { timeout: 10_000 })
+      await expect(page.getByTestId('agent-pair')).toHaveCount(0)
       // Con "Ask before running" (por defecto), el script del agente externo espera el OK en el panel.
       const drawn = rpc('tools/call', { name: 'run_commands', arguments: { script: 'RECTANGLE 0,0 100,60\nCIRCLE 50,30 4' } })
       await expect(page.getByTestId('agent-approve')).toContainText('CIRCLE 50,30 4')
@@ -300,9 +308,16 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
       expect(view.result.content.some((c: any) => c.type === 'image' && c.mimeType === 'image/png')).toBe(true)
       const q = await rpc('tools/call', { name: 'query_objects', arguments: { types: ['CIRCLE'] } })
       expect(q.result.content[0].text).toContain('CIRCLE center 50,30,0 r 4')
-      // Queda encendido al recargar; desconectar lo apaga.
+      // Queda encendido al recargar y reusa el token de la pestaña (no vuelve a preguntar); desconectar lo apaga.
       await page.reload()
       await expect(page.getByTestId('agent-external-bar')).toContainText('External agent connected', { timeout: 10_000 })
+      await expect(page.getByTestId('agent-pair')).toHaveCount(0)
+      // Otra pestaña no puede emparejarse con el mismo puente.
+      const other = await page.context().newPage()
+      await other.goto('/')
+      await other.getByTestId('agent-pair-allow').click({ timeout: 10_000 })
+      await expect(other.getByTestId('agent-external-bar')).toContainText('already paired with another Cota tab', { timeout: 10_000 })
+      await other.close()
       await page.getByTestId('agent-external-off').click()
       await expect(page.getByTestId('agent-external-bar')).toHaveCount(0)
     } finally {
@@ -331,6 +346,72 @@ async function sessionKey(page: Page) {
   await page.getByTestId('agent-key-session').click()
   await expect(page.getByTestId('agent-settings')).toHaveCount(0)
 }
+
+test.describe('Security and usage limits', () => {
+  test('the privacy notice says what is sent and, once read, stays hidden', async ({ page }) => {
+    await page.goto('/')
+    const notice = page.getByTestId('agent-privacy')
+    await expect(notice).toContainText('What is sent')
+    await expect(notice).toContainText('free tiers of some providers may use requests for training')
+    await page.getByTestId('agent-privacy-ok').click()
+    await expect(notice).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await expect(page.getByTestId('agent-privacy')).toHaveCount(0)
+  })
+
+  test('in Auto a batch with SAVE still asks first; a batch with AGENT is refused by the engine', async ({ page }) => {
+    const bodies = await fakeProvider(page, [
+      { content: [{ type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'CIRCLE 0,0 5\nQSAVE' } }], usage: { input_tokens: 100, output_tokens: 10 } },
+      { content: [{ type: 'tool_use', id: 't2', name: 'run_commands', input: { script: 'CIRCLE 0,0 7\nAGENT' } }], usage: { input_tokens: 100, output_tokens: 10 } },
+      { content: [{ type: 'text', text: 'Stopped there.' }], usage: { input_tokens: 100, output_tokens: 2 } },
+    ])
+    await page.goto('/')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await page.getByTestId('agent-key').fill('sk-test')
+    await page.getByTestId('agent-save').click()
+    await page.getByTestId('agent-key-remember').click()
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('a circle, then save')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-sensitive')).toContainText('SAVE writes a file. It always needs your OK, also in Auto.')
+    await page.getByTestId('agent-reject').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Stopped there.')
+    expect(bodies[1]).toContain('The user rejected this script')
+    expect(bodies[2]).toContain('AGENT is not allowed for the agent')
+    // Del lote rechazado no corrió nada; del bloqueado, sólo lo de antes de AGENT.
+    expect(await st<number[]>(page, "return s.doc.entities.map((e) => e.props.radius)")).toEqual([7])
+  })
+
+  test('with the server: the usage limit (429 limit) shows its wait and Continue', async ({ page }) => {
+    await page.route('**/api/auth/me', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, email: 'demo@example.com' }) }))
+    await page.route('**/api/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) }))
+    await page.route('**/api/ai/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ provider: 'anthropic', api_base: null, model: 'claude', has_key: true }) }))
+    await page.route('**/api/agent/conversations', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
+    await page.route('**/api/agent/conversations/*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"x"}' }))
+    let limited = true
+    await page.route('**/api/agent/step', (r) =>
+      limited
+        ? r.fulfill({
+            status: 429,
+            contentType: 'application/json',
+            headers: { 'x-agent-error': 'limit', 'retry-after': '40', 'access-control-expose-headers': 'Retry-After, X-Agent-Error' },
+            body: JSON.stringify({ detail: 'Too many agent steps: the limit is 30 per minute. Try again in 40 s.' }),
+          })
+        : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: 'Back again.', tool_calls: [], usage: { input: 10, output: 2 } }) }),
+    )
+    await page.goto('/')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await page.getByTestId('agent-input').fill('a circle')
+    await page.getByTestId('agent-send').click()
+    const err = page.getByTestId('agent-error')
+    await expect(err).toContainText('the limit is 30 per minute')
+    await expect(err).toContainText('Wait 40 s and press Continue.')
+    limited = false
+    await page.getByTestId('agent-continue').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Back again.')
+  })
+})
 
 test.describe('Review, accept and undo', () => {
   test('Ask previews the batch as a ghost; Reject leaves no trace in the drawing, undo, selection or saved state', async ({ page }) => {
