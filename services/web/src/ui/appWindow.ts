@@ -77,7 +77,7 @@ export async function exitFullscreen(): Promise<void> {
   if (isFullscreen()) await document.exitFullscreen().catch(() => {})
 }
 
-/** Vista elegida: `auto` = la mobile en teléfonos y el editor completo en el resto (PRD076). */
+/** Vista elegida: `auto` = la mobile en teléfonos y el editor completo en el resto. */
 export type ViewMode = 'auto' | 'mobile' | 'full'
 
 /**

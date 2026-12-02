@@ -218,7 +218,7 @@ export interface AppHooks {
   importFile(): Promise<ImportedModel | null>
   /** OPEN ▸ Device: selector de archivos del sistema (.cota/.dxf/.dwg). */
   openFromDevice(): void
-  /** Abre la bienvenida (PRD105): ejemplos, abrir un archivo, primeros comandos. */
+  /** Abre la bienvenida: ejemplos, abrir un archivo, primeros comandos. */
   openWelcome?(): void
   /** IMAGE ▸ Reload: selector de los archivos de las imágenes del dibujo. */
   attachImages(): void

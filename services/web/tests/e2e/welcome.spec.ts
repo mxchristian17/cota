@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 const st = <T,>(page: Page, js: string) => page.evaluate((c) => new Function('s', c)((window as any).__cotaStore.getState()), js) as Promise<T>
 
-test.describe('Welcome screen (PRD105)', () => {
+test.describe('Welcome screen', () => {
   test('stays out of the way in automated sessions unless ?welcome=1 asks for it', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByTestId('command-input')).toBeVisible()

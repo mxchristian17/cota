@@ -24,7 +24,7 @@ export interface EncodeOptions {
 export const DEFAULT_ENCODE: EncodeOptions = { fps: 30, crf: 18, preset: 'slow' }
 export const MIN_SIZE: Size = { width: 1920, height: 1080 }
 
-/** `1920x1080` → tamaño (par, al menos 1920×1080: los videos son para marketing). */
+/** `1920x1080` → tamaño (par, al menos 1920×1080: los videos son de muestra). */
 export function parseSize(s: string): Size {
   const m = /^(\d{3,5})x(\d{3,5})$/.exec(s.trim())
   if (!m) throw new Error(`Invalid size "${s}": use WIDTHxHEIGHT, e.g. 1920x1080`)

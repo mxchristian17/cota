@@ -1,5 +1,5 @@
 /**
- * System prompt del agente de modelado (validado con Christian, PRD075). Breve a propósito: qué es Cota, cómo se
+ * System prompt del agente de modelado (validado con Christian). Breve a propósito: qué es Cota, cómo se
  * opera y dónde leer el resto (`read_doc`). El detalle de cada área vive en las guías de `./docs`.
  */
 export const SYSTEM_PROMPT = `You are the modeling agent of Cota, a CAD application running in the user's browser: 2D drafting, 3D solid

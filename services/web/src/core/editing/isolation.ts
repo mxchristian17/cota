@@ -21,7 +21,7 @@ export function endIsolation(): boolean {
 }
 
 /**
- * Capas apagadas sólo en pantalla (vista mobile, PRD076): se dibujan como apagadas pero el dibujo no cambia ni queda
+ * Capas apagadas sólo en pantalla (vista mobile): se dibujan como apagadas pero el dibujo no cambia ni queda
  * modificado. Comparten la revisión del aislamiento (los viewports la suman a la del documento para redibujar).
  */
 export const viewLayersOff = new Set<string>()

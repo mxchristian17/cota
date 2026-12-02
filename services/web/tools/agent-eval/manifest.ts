@@ -4,8 +4,8 @@ import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/pro
 import { join } from 'node:path'
 
 /**
- * Manifiesto de una corrida en vivo: un registro por caso y repetición con lo necesario para elegir videos para
- * marketing (resultado, duración, candidato automático y valoración manual). Va en la carpeta de la corrida
+ * Manifiesto de una corrida en vivo: un registro por caso y repetición con lo necesario para elegir videos de
+ * muestra (resultado, duración, candidato automático y valoración manual). Va en la carpeta de la corrida
  * (`manifest.json` y `manifest.md`) junto con `report.md`; el índice liviano (sin videos) se copia a la carpeta de
  * índice que se configure (`writeIndex`).
  */
@@ -54,7 +54,7 @@ export interface ManifestRecord {
   guards: string[]
   /** El caso está marcado como apto para video. */
   videoCase: boolean
-  /** Candidato automático para marketing. */
+  /** Candidato automático para video de muestra. */
   showcase: boolean
   rating: Rating
   detail?: string
@@ -148,7 +148,7 @@ export function runReport(m: Manifest, info: { provider: string; model: string; 
     `- Pasan en todas las repeticiones: ${allPass.length} (${pct(allPass.length, finished.length)})`,
     `- Resultados: ${count('passed')} passed, ${count('failed')} failed, ${count('diverged')} diverged, ${count('error')} error, ${count('interrupted')} interrupted`,
     `- Promedio por caso: ${avg((r) => r.calls)} llamadas, ${avg((r) => r.tokens.input + r.tokens.output)} tokens, ${avg((r) => r.durationSec)} s`,
-    `- Candidatos para marketing: ${m.records.filter((r) => r.showcase).length}`,
+    `- Candidatos para muestra: ${m.records.filter((r) => r.showcase).length}`,
     '',
   ].join('\n')
 }
