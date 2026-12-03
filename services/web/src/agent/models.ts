@@ -27,7 +27,19 @@ const TABLE: Array<[RegExp, Partial<ModelInfo>]> = [
   [/gpt-4\.1/i, { context: 1_047_576 }],
   [/gpt-4o/i, { context: 128_000 }],
   [/gpt-5/i, { context: 400_000 }],
+  // DeepSeek V4 y V4.1 (`deepseek-flash`, `deepseek-v4-pro`, `deepseek-v4-flash`): 1M; los viejos por OpenRouter, 128k.
+  [/deepseek-(?:v4|flash|pro)/i, { context: 1_000_000, vision: false }],
   [/deepseek/i, { context: 128_000, vision: false }],
+  // Kimi (Moonshot): K3 1M y con visión; K2.5 256k con visión; K2 y `moonshot-v1-*` sólo texto.
+  [/kimi-k3/i, { context: 1_000_000 }],
+  [/kimi-k2\.5/i, { context: 262_144 }],
+  [/kimi|moonshot/i, { context: 128_000, vision: false }],
+  // GLM (Z.ai): los «V» ven imágenes (4.6V 128k; los otros, 64k); los Flash gratis y los de texto no.
+  [/glm-4\.6v/i, { context: 128_000 }],
+  [/glm-[\d.]+v/i, { context: 64_000 }],
+  [/glm-[\d.]+-flash/i, { context: 128_000, vision: false }],
+  [/glm-4\.[67]/i, { context: 200_000, vision: false }],
+  [/glm/i, { context: 128_000, vision: false }],
 ]
 
 /** Datos del modelo; `contextOverride` > 0 reemplaza la ventana de la tabla. */

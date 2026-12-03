@@ -4,7 +4,7 @@ import { agentVisible } from '../core/ui/phone'
 import { isPhone } from '../ui/appWindow'
 import { idbGet, idbSet } from '../core/io/idb'
 import { agentBridge } from '../core/agentBridge'
-import { OPENAI_BASE, PROVIDERS, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
+import { OPENAI_BASE, PROVIDERS, usesBaseUrl, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
 import { api, ApiError } from '../core/io/apiClient'
 import { CLOUD_ENABLED } from '../core/io/backend'
 import { compactConversation, needsApproval, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
@@ -96,9 +96,16 @@ const write = (k: string, v: unknown) => {
  */
 export const serverMode = (): boolean => CLOUD_ENABLED && !!useStore.getState().email
 
-/** Proveedor del panel → configuración del backend (OpenRouter y los compatibles van por la API de OpenAI). */
-const serverProvider = (p: ProviderId, baseUrl: string): { provider: string; api_base: string | null } =>
-  p === 'anthropic' ? { provider: 'anthropic', api_base: null } : p === 'gemini' ? { provider: 'google', api_base: null } : { provider: 'openai', api_base: p === 'openrouter' || p === 'deepseek' ? OPENAI_BASE[p]! : p === 'compatible' ? baseUrl.trim() || null : null }
+/**
+ * Proveedor del panel → configuración del backend: OpenRouter, DeepSeek, Kimi, GLM y los compatibles van por la API de
+ * OpenAI con su base (que el servidor exige en `AI_ALLOWED_BASE_URLS`); OpenAI, con la suya por defecto.
+ */
+export const serverProvider = (p: ProviderId, baseUrl: string): { provider: string; api_base: string | null } => {
+  if (p === 'anthropic') return { provider: 'anthropic', api_base: null }
+  if (p === 'gemini') return { provider: 'google', api_base: null }
+  if (p === 'compatible') return { provider: 'openai', api_base: baseUrl.trim() || null }
+  return { provider: 'openai', api_base: p === 'openai' ? null : (OPENAI_BASE[p] ?? null) }
+}
 
 /** Keys sólo en memoria (si el usuario eligió no guardarlas). */
 const sessionKeys = new Map<ProviderId, string>()
@@ -287,7 +294,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     if (serverMode()) return get().hasKey ? { provider: 'server', model: '', apiKey: '' } : null
     const { provider, model, baseUrl } = get().settings
     const apiKey = await storedKey(provider)
-    return apiKey ? { provider, model, baseUrl, apiKey } : null
+    return apiKey ? { provider, model, baseUrl: usesBaseUrl(provider) ? baseUrl : undefined, apiKey } : null
   }
 
   const push = (...items: FeedItem[]) => set({ feed: [...get().feed, ...items] })

@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { ProviderId } from '../../src/agent/providers'
+import { OPENAI_BASE, type ProviderId } from '../../src/agent/providers'
 import { DEFAULT_ENCODE, parseSize, type EncodeOptions, type Size } from './recorder'
 import { EVAL_PROVIDERS, type EvalProvider, type Limits } from './quotas'
 
@@ -60,12 +60,14 @@ export interface ProviderSetup {
   server: { provider: 'google' | 'openai'; api_base: string | null }
 }
 
-export const ZAI_BASE = 'https://api.z.ai/api/paas/v4'
+export const ZAI_BASE = OPENAI_BASE.glm!
 
+/** Z.ai usa el preset `glm` de la app; con otra base (`--base-url`, p. ej. la del Coding Plan), el `compatible`. */
 export function providerSetup(p: EvalProvider, baseUrl?: string): ProviderSetup {
   if (p === 'gemini') return { app: 'gemini', keyEnv: 'COTA_EVAL_KEY_GEMINI', server: { provider: 'google', api_base: null } }
-  if (p === 'openrouter') return { app: 'openrouter', keyEnv: 'COTA_EVAL_KEY_OPENROUTER', server: { provider: 'openai', api_base: 'https://openrouter.ai/api/v1' } }
-  const base = baseUrl ?? ZAI_BASE
+  if (p === 'openrouter') return { app: 'openrouter', keyEnv: 'COTA_EVAL_KEY_OPENROUTER', server: { provider: 'openai', api_base: OPENAI_BASE.openrouter! } }
+  const base = (baseUrl?.trim() || ZAI_BASE).replace(/\/+$/, '')
+  if (base === ZAI_BASE) return { app: 'glm', keyEnv: 'COTA_EVAL_KEY_ZAI', server: { provider: 'openai', api_base: ZAI_BASE } }
   return { app: 'compatible', baseUrl: base, keyEnv: 'COTA_EVAL_KEY_ZAI', server: { provider: 'openai', api_base: base } }
 }
 
