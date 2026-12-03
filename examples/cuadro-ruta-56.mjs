@@ -1,4 +1,4 @@
-// Cuadro de bicicleta de ruta talle 56, acero (TIG), freno de llanta, eje 130 QR, caja BSA 68, dirección 1-1/8" recta.
+// Cuadro de bicicleta de ruta 56, acero (TIG), freno de llanta, eje 130 QR, caja BSA 68, dirección 1-1/8" recta.
 // Unidades mm. Ejes: X hacia adelante, Z hacia arriba, Y a la izquierda (el lado de la transmisión es −Y). Origen: centro
 // de la caja pedalera. Escribe cuadro-ruta-56.step (ensamble con nombres y colores) y cuadro-ruta-56-geometria.json (los
 // puntos de la geometría, para acotar los planos), junto a este archivo.
@@ -64,7 +64,7 @@ function cone(a, b, d1, d2, ext = 0) {
 }
 const conicTube = (a, b, d1, d2, wall, ext = 0) => k.cut(cone(a, b, d1, d2, ext), cone(a, b, d1 - 2 * wall, d2 - 2 * wall, ext + 1))
 
-// ── Geometría (talle 56) ─────────────────────────────────────────────────────────────────────────────────────────────
+// ── Geometría (56) ─────────────────────────────────────────────────────────────────────────────────────────────
 const G = {
   seatAngle: 73.5,
   headAngle: 73,
