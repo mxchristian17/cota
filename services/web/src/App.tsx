@@ -171,7 +171,8 @@ export default function App() {
     if (!autosave) return
     const id = setInterval(() => {
       const s = useStore.getState()
-      if (!canAutosave(s)) return
+      // Sin cambios sin guardar no hay nada que guardar (la vista previa del agente cambia la revisión, no el dibujo).
+      if (!canAutosave(s) || !s.isDirty()) return
       const rev = s.doc.revision
       if (rev === lastSavedRev.current) return
       lastSavedRev.current = rev
@@ -187,7 +188,7 @@ export default function App() {
     let rev = useStore.getState().doc.revision
     const id = setInterval(() => {
       const s = useStore.getState()
-      if (!sysvars.SAVETIME || s.doc.revision === rev || performance.now() - since < sysvars.SAVETIME * 60_000) return
+      if (!sysvars.SAVETIME || s.doc.revision === rev || !s.isDirty() || performance.now() - since < sysvars.SAVETIME * 60_000) return
       since = performance.now()
       rev = s.doc.revision
       void s.writeRecovery()

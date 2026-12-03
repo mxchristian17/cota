@@ -14,6 +14,17 @@ export function remember(key: string, value: number): void {
   if (Number.isFinite(value)) memory.set(key, value)
 }
 
+/** Copia de los valores recordados (la vista previa del agente los devuelve como estaban). */
+export function memorySnapshot(): Map<string, number> {
+  return new Map(memory)
+}
+
+/** Vuelve a los valores de una copia de `memorySnapshot`. */
+export function restoreMemory(saved: Map<string, number>): void {
+  memory.clear()
+  for (const [k, v] of saved) memory.set(k, v)
+}
+
 /** Olvida todo (tests). */
 export function resetMemory(): void {
   memory.clear()

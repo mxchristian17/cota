@@ -8,8 +8,10 @@ llegan en el formato neutro del frontend (`user` / `assistant` con tool calls / 
 from __future__ import annotations
 
 import base64
+import logging
 import math
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -163,3 +165,43 @@ def classify_error(exc: BaseException) -> AgentFailure:
     if kinds & {"ModelConnectionError", "ConnectError", "TimeoutException", "ConnectTimeout", "ReadTimeout"}:
         return AgentFailure("network", 504, "The server could not reach the AI provider.")
     return AgentFailure("provider", 502, "The AI provider did not answer.")
+
+
+#: Lo que no puede ir en un campo del registro: un nombre de modelo raro no inventa campos ni líneas (inyección en logs).
+_UNSAFE_LOG = re.compile(r"[^\w.:/@+-]")
+
+
+def _log_safe(value: Any, limit: int = 80) -> str:
+    return _UNSAFE_LOG.sub("_", str(value or ""))[:limit] or "-"
+
+
+def log_step(
+    logger: logging.Logger,
+    *,
+    user_id: int,
+    cfg: dict[str, Any],
+    started: float,
+    usage: dict[str, int] | None = None,
+    outcome: str = "ok",
+    limit: str | None = None,
+) -> None:
+    """Una línea por paso del agente en modo servidor: usuario, proveedor, modelo, latencia, tokens y
+    resultado (`ok`) o clase de error (`AgentErrorCode`). Va como `clave=valor` en el mensaje y como dict en
+    `record.agent_step`, para un formateador JSON. Nunca lleva contenido (system, mensajes, herramientas, respuesta)
+    ni la key ni la base URL: sólo los campos de abajo.
+
+    `started` es `time.perf_counter()` al empezar el paso.
+    """
+    fields: dict[str, Any] = {
+        "user_id": user_id,
+        "provider": _log_safe(cfg.get("provider")),
+        "model": _log_safe(cfg.get("model")),
+        "latency_ms": max(0, round((time.perf_counter() - started) * 1000)),
+        "input_tokens": int((usage or {}).get("input", 0)),
+        "output_tokens": int((usage or {}).get("output", 0)),
+        "outcome": outcome,
+    }
+    if limit:
+        fields["limit"] = limit
+    level = logging.INFO if outcome in ("ok", "limit", "auth") else logging.WARNING
+    logger.log(level, "agent_step %s", " ".join(f"{k}={v}" for k, v in fields.items()), extra={"agent_step": fields})

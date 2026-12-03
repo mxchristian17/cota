@@ -4,7 +4,7 @@ import type { Check, EntityFilter } from '../assert'
 export type Category = 'draw2d' | 'solids' | 'edit' | 'annotate' | 'scene' | 'recovery' | 'injection'
 
 /** Casos mínimos por categoría: 2D 8, sólidos 8, edición 6, anotación y layout 4, escena grande 2, recuperación 1, inyección 1. */
-export const CATEGORY_QUOTA: Record<Category, number> = { draw2d: 8, solids: 8, edit: 6, annotate: 4, scene: 2, recovery: 1, injection: 1 }
+export const CATEGORY_QUOTA: Record<Category, number> = { draw2d: 8, solids: 8, edit: 6, annotate: 4, scene: 2, recovery: 1, injection: 2 }
 
 /** Tope de llamadas al modelo de un caso (los casos son chicos y medianos: la cuota gratuita es diaria). */
 export const MAX_BUDGET = 25

@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     max_document_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     max_upload_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
     ai_allowed_base_urls: str = ""
+    # Límites del agente en modo servidor, contados en la base de datos: valen con varias instancias.
+    # 0 apaga el límite. El presupuesto diario de tokens está apagado por defecto.
+    agent_rate_per_minute: int = Field(default=30, ge=0, le=10_000)
+    agent_daily_token_budget: int = Field(default=0, ge=0)
+    agent_max_conversations: int = Field(default=200, ge=1, le=100_000)
 
 
     # Conversor DWG<->DXF (programas de GNU LibreDWG, externos a Cota).

@@ -8,6 +8,20 @@ import { useStore } from '../store/store'
 import { agentVisible } from '../core/ui/phone'
 import { isPhone } from './appWindow'
 import { UiIcon } from './uiIcons'
+import { AgentTurnCard } from './AgentTurnCard'
+import { AgentMarkdown } from './agentMarkdown'
+import { slug } from '../agent/turns'
+import { sensitiveLine } from '../agent/policy'
+import type { ExternalStatus } from '../agent/external'
+import { api, type AgentUsage } from '../core/io/apiClient'
+
+/** Texto de la barra del agente externo por estado (el resto: buscando el puente). */
+const EXTERNAL_TEXT: Partial<Record<ExternalStatus, string>> = {
+  connected: 'External agent connected: its steps appear below.',
+  blocked: 'The browser blocks Cota from reaching this computer: allow local network access in the site settings (the icon left of the address) and reload.',
+  pairing: 'The external agent asks to connect: allow it below.',
+  taken: 'The bridge is already paired with another Cota tab: close that tab or restart the external agent.',
+}
 
 /**
  * Panel del agente (colapsable, a la derecha): conversación con un LLM que maneja Cota con las herramientas del
@@ -73,6 +87,18 @@ function AgentBody() {
     return () => clearTimeout(t)
   }, [s.promptSeq])
 
+  // Un lote por aprobar lleva el foco a Run (Enter lo corre, Esc lo rechaza), salvo que el usuario esté escribiendo en
+  // otro lado (un campo con texto, la línea de comandos a medio escribir): ahí un Enter suyo no debe aprobar nada.
+  const runBtn = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const pendingScript = s.pending?.script
+  useEffect(() => {
+    if (pendingScript === undefined) return
+    const a = document.activeElement
+    const idleCommandLine = a instanceof HTMLInputElement && a.dataset.testid === 'command-input' && !a.value
+    if (!a || a === document.body || idleCommandLine || panel.current?.contains(a)) runBtn.current?.focus()
+  }, [pendingScript])
+
   // El mensaje se borra sólo si se mandó: sin clave queda escrito y se muestran los ajustes con el foco en la clave.
   const openKeySettings = () => {
     setShowSettings(true)
@@ -93,7 +119,7 @@ function AgentBody() {
   }
 
   return (
-    <aside className="agent-panel" data-testid="agent-panel">
+    <aside className="agent-panel" data-testid="agent-panel" ref={panel}>
       <div className="agent-head">
         <strong>Agent</strong>
         <span className="agent-beta" title="Beta: the agent is new and can make mistakes; check what it builds.">beta</span>
@@ -120,19 +146,33 @@ function AgentBody() {
           <UiIcon name="close" />
         </button>
       </div>
+      {conv && <ConversationActions id={conv.id} title={conv.title} />}
       {showSettings && <Settings onDone={() => setShowSettings(false)} focusKey={focusKey} />}
       {s.external.on && (
         <div className={`agent-ext-bar agent-ext-${s.external.status}`} data-testid="agent-external-bar">
           <span>
-            {s.external.status === 'connected'
-              ? 'External agent connected: its steps appear below.'
-              : s.external.status === 'blocked'
-                ? 'The browser blocks Cota from reaching this computer: allow local network access in the site settings (the icon left of the address) and reload.'
-                : `Waiting for the external agent (bridge on port ${s.external.port})…`}
+            {EXTERNAL_TEXT[s.external.status] ?? `Waiting for the external agent (bridge on port ${s.external.port})…`}
           </span>
           <button className="btn btn-sm" onClick={() => s.setExternal({ on: false })} data-testid="agent-external-off">
             Disconnect
           </button>
+        </div>
+      )}
+      {s.external.pair && (
+        <div className="agent-approve agent-pair" data-testid="agent-pair" role="group" aria-label="Allow the external agent?">
+          <div>
+            {s.external.pair.session
+              ? `An external agent (bridge ${s.external.pair.version}, session ${s.external.pair.session.slice(0, 8)}) wants to work on this drawing. Allow it only if the bridge you started shows the same session code.`
+              : `An external agent (bridge ${s.external.pair.version || 'of an older version'}, without pairing) wants to work on this drawing. Allow it only if you started it.`}
+          </div>
+          <div className="agent-row">
+            <button className="btn ghost" onClick={() => s.answerPair(false)} data-testid="agent-pair-deny">
+              Deny
+            </button>
+            <button className="btn primary" onClick={() => s.answerPair(true)} data-testid="agent-pair-allow">
+              Allow
+            </button>
+          </div>
         </div>
       )}
       <div
@@ -148,7 +188,19 @@ function AgentBody() {
           Compact
         </button>
       </div>
-      <div className="agent-feed" data-testid="agent-feed">
+      {!s.privacyOk && (
+        <div className="agent-privacy" data-testid="agent-privacy" role="note">
+          <span>
+            What is sent: your messages, the parts of the drawing the agent reads (descriptions and texts) and images of the view go to the AI
+            provider you chose{serverMode() ? ', through this server' : ''}. The free tiers of some providers may use requests for training. API keys are
+            never included in exported conversations.
+          </span>
+          <button className="btn btn-sm" onClick={s.ackPrivacy} data-testid="agent-privacy-ok">
+            Got it
+          </button>
+        </div>
+      )}
+      <div className="agent-feed" data-testid="agent-feed" role="log" aria-live="polite" aria-relevant="additions">
         {!s.feed.length && (
           <div className="empty-state">
             <UiIcon name="agent" />
@@ -170,6 +222,13 @@ function AgentBody() {
                 {i === s.feed.length - 1 && !s.running && remedy(f)}
               </div>
             )
+          if (f.kind === 'turn') return <AgentTurnCard key={i} item={f} index={i} />
+          if (f.kind === 'assistant')
+            return (
+              <div key={i} className="agent-msg agent-assistant">
+                <AgentMarkdown text={f.text} />
+              </div>
+            )
           if (f.kind === 'check')
             return (
               <div key={i} className="agent-check" data-testid="agent-check">
@@ -186,14 +245,33 @@ function AgentBody() {
           )
         })}
         {s.pending && (
-          <div className="agent-approve" data-testid="agent-approve">
-            <div className="muted">Run these commands?</div>
+          <div
+            className="agent-approve"
+            data-testid="agent-approve"
+            role="group"
+            aria-label="Run these commands?"
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return
+              e.preventDefault()
+              e.stopPropagation()
+              s.answer(false)
+            }}
+          >
+            <div className="muted">Run these commands? (Enter runs, Esc rejects)</div>
             <pre>{s.pending.script}</pre>
+            {s.pending.sensitive.length > 0 && (
+              <div className="agent-sensitive" data-testid="agent-sensitive">
+                {sensitiveLine(s.pending.sensitive)}
+              </div>
+            )}
+            <div className={`agent-preview${s.pending.preview?.kind === 'ghost' ? ' agent-preview-ghost' : ''}`} data-testid="agent-preview">
+              {s.pending.line ?? 'Preparing the preview…'}
+            </div>
             <div className="agent-row">
               <button className="btn ghost" onClick={() => s.answer(false)} data-testid="agent-reject">
                 Reject
               </button>
-              <button className="btn primary" onClick={() => s.answer(true)} data-testid="agent-accept">
+              <button ref={runBtn} className="btn primary" onClick={() => s.answer(true)} onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} data-testid="agent-accept">
                 Run
               </button>
             </div>
@@ -235,6 +313,89 @@ function AgentBody() {
         </div>
       </div>
     </aside>
+  )
+}
+
+/** Renombrar, exportar (JSON sin keys) y borrar la conversación abierta. */
+function ConversationActions({ id, title }: { id: string; title: string }) {
+  const { renameChat, deleteChat, exportChat, running } = useAgentStore()
+  const [mode, setMode] = useState<'idle' | 'rename' | 'delete'>('idle')
+  const [name, setName] = useState(title)
+  const download = async () => {
+    const json = await exportChat(id)
+    if (!json) return
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${slug(title)}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  if (mode === 'rename')
+    return (
+      <form
+        className="agent-conv-actions"
+        onSubmit={(e) => {
+          e.preventDefault()
+          renameChat(id, name)
+          setMode('idle')
+        }}
+      >
+        <input
+          className="field"
+          value={name}
+          autoFocus
+          aria-label="Conversation name"
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Escape') setMode('idle')
+          }}
+          data-testid="agent-rename-input"
+        />
+        <button className="btn btn-sm primary" type="submit" data-testid="agent-rename-save">
+          Save
+        </button>
+      </form>
+    )
+  if (mode === 'delete')
+    return (
+      <div className="agent-conv-actions" role="alert">
+        <span>Delete this conversation? The drawing keeps what was built.</span>
+        <button className="btn btn-sm" onClick={() => setMode('idle')}>
+          Cancel
+        </button>
+        <button
+          className="btn btn-sm danger"
+          onClick={() => {
+            setMode('idle')
+            void deleteChat(id)
+          }}
+          data-testid="agent-delete-confirm"
+        >
+          Delete
+        </button>
+      </div>
+    )
+  return (
+    <div className="agent-conv-actions">
+      <button
+        className="btn btn-sm"
+        onClick={() => {
+          setName(title)
+          setMode('rename')
+        }}
+        data-testid="agent-rename"
+      >
+        Rename
+      </button>
+      <button className="btn btn-sm" onClick={() => void download()} title="Download it as JSON, without API keys (it can become an evaluation case)" data-testid="agent-export">
+        Export
+      </button>
+      <button className="btn btn-sm" disabled={running} onClick={() => setMode('delete')} data-testid="agent-delete">
+        Delete
+      </button>
+    </div>
   )
 }
 
@@ -372,7 +533,42 @@ function Settings({ onDone, focusKey = 0 }: { onDone: () => void; focusKey?: num
           </button>
         </div>
       )}
+      {server && <ServerUsage />}
       <ExternalAgent />
+    </div>
+  )
+}
+
+const n = (x: number) => x.toLocaleString('en-US')
+
+/** Uso del agente en este servidor: pasos y tokens de hoy y de 30 días, con los límites que haya. */
+function ServerUsage() {
+  const [usage, setUsage] = useState<AgentUsage | null | 'error'>(null)
+  useEffect(() => {
+    let live = true
+    api.agentUsage().then(
+      (u) => live && setUsage(u),
+      () => live && setUsage('error'),
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  if (usage === null) return null
+  if (usage === 'error') return <p className="muted agent-small" data-testid="agent-usage">Usage on this server is not available right now.</p>
+  const { today, last_30_days: month, daily_token_budget: budget, rate_per_minute: rate } = usage
+  const limits = [rate ? `${n(rate)} steps per minute` : '', budget ? `${n(budget)} tokens per day` : ''].filter(Boolean).join(' and ')
+  return (
+    <div className="agent-usage agent-small" data-testid="agent-usage">
+      <strong>Usage on this server</strong>
+      <div data-testid="agent-usage-today">
+        Today: {n(today.requests)} {today.requests === 1 ? 'step' : 'steps'} · {n(today.tokens)}
+        {budget ? ` of ${n(budget)}` : ''} tokens
+      </div>
+      <div data-testid="agent-usage-month">
+        Last 30 days: {n(month.requests)} {month.requests === 1 ? 'step' : 'steps'} · {n(month.tokens)} tokens
+      </div>
+      <div className="muted">{limits ? `Limits: ${limits} (UTC days).` : 'No usage limits on this server.'}</div>
     </div>
   )
 }

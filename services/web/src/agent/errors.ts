@@ -5,9 +5,9 @@ import { ProviderError } from './providers'
  * para el usuario. Las de la API vienen de `ProviderError` (estado HTTP, espera pedida, código del servidor); las del
  * ciclo (`bad_args`, `empty`, `max_steps`, `loop`, `aborted`) las arma `loop.ts`.
  */
-export type AgentErrorClass = 'auth' | 'quota' | 'context_overflow' | 'network' | 'provider' | 'bad_args' | 'empty' | 'max_steps' | 'loop' | 'aborted'
+export type AgentErrorClass = 'auth' | 'limit' | 'quota' | 'context_overflow' | 'network' | 'provider' | 'bad_args' | 'empty' | 'max_steps' | 'loop' | 'aborted'
 
-export const ERROR_CLASSES: readonly AgentErrorClass[] = ['auth', 'quota', 'context_overflow', 'network', 'provider', 'bad_args', 'empty', 'max_steps', 'loop', 'aborted']
+export const ERROR_CLASSES: readonly AgentErrorClass[] = ['auth', 'limit', 'quota', 'context_overflow', 'network', 'provider', 'bad_args', 'empty', 'max_steps', 'loop', 'aborted']
 
 /** Qué ofrece el panel junto al error: seguir el turno, compactar la conversación o nada (el usuario escribe). */
 export type ErrorRemedy = 'continue' | 'compact' | 'settings' | null
@@ -33,6 +33,7 @@ export class AgentError extends Error {
 
 const REMEDY: Record<AgentErrorClass, ErrorRemedy> = {
   auth: 'settings',
+  limit: 'continue',
   quota: 'continue',
   context_overflow: 'compact',
   network: 'continue',
@@ -87,6 +88,11 @@ export function classifyError(err: unknown): AgentError {
     return new AgentError('auth', 'The provider rejected the API key.', 'Check the key in the agent settings (or get a new one) and send again.')
   if (code === 'context_overflow' || status === 413 || CONTEXT_RE.test(msg))
     return new AgentError('context_overflow', 'The conversation no longer fits in the model’s context.', 'Press Compact to summarize it and continue, or start a new conversation.')
+  if (code === 'limit') {
+    // Límite de uso propio del servidor: pasos por minuto o presupuesto diario de tokens.
+    const after = pe?.retryAfterMs ?? 0
+    return new AgentError('limit', detailOf(msg) || 'The agent usage limit of this server was reached.', after ? `Wait ${waitText(after)} and press Continue.` : 'Wait a moment and press Continue.', after)
+  }
   if (code === 'quota' || status === 429 || status === 402) {
     const after = pe?.retryAfterMs ?? 0
     return new AgentError('quota', `The provider’s rate limit or quota was reached${after ? ` (it asks to wait ${waitText(after)})` : ''}.`, after ? `Wait ${waitText(after)} and press Continue, or switch to another model.` : 'Wait a moment and press Continue, or switch to another model.', after)

@@ -63,6 +63,14 @@ Open Cota, open the agent panel (**AGENT**), press ⚙ and, under **External age
 local network: allow it (the bridge is on your own computer). Cota stays connected after reloading until you press
 **Disconnect**.
 
+The first time a tab connects to a bridge, the panel asks whether to allow it and shows the bridge's version and
+session code. The bridge prints the same code on standard error when it starts (most agents show it in their MCP
+log): allow it only if they match.
+Once allowed, the bridge gives that tab a token and refuses everything else until it restarts (each start is a new
+session); reloading the tab does not ask again. If another Cota tab already paired with the bridge, the panel says so:
+close that tab or restart your agent. An older bridge, or one started with `--no-pair`, is asked about once per
+connection, without a token.
+
 ## 4. Ask your agent
 
 For example: *"In Cota, draw a 100 × 60 plate with four Ø8 holes 10 mm from the corners, then extrude it 5 mm"*. The
@@ -70,6 +78,9 @@ agent reads Cota's guide first (`read_doc` "intro") and works with scripts of co
 
 - With **Ask before running** (the panel's default) each script waits for you to press **Run**; the agent is told
   when you reject one. **Run automatically** lets it work alone. Each script is one undo step.
+- Commands that act outside the drawing or cannot be undone (NEW, OPEN, SAVE, EXPORT, PLOT, the clipboard…) always
+  wait for your OK, and some commands are never available to agents; see
+  [Safety and limits](guides/agent.md#safety-and-limits).
 - The agent's steps are listed in the panel.
 
 ## Options
@@ -79,11 +90,14 @@ agent reads Cota's guide first (`read_doc` "intro") and works with scripts of co
 | `--port 7468` | Port where Cota connects; set the same one in the panel. Use another if 7468 is taken or you run two agents |
 | `--text-only` | No pictures in the results (models that read text only) |
 | `--origin https://cota.example.com` | Lets a self-hosted Cota connect (repeat for more). The public Cota and pages on `localhost` are always allowed |
+| `--no-pair` | Deprecated, removed in the next version: Cota connects without a token (it still asks you once per connection) |
 
 ## Safety
 
 - The bridge listens only on `127.0.0.1` and answers only Cota pages: the browser sends the page's address with every
   request and no other web page can use the bridge. It sends nothing to the Internet.
+- Only the tab you allowed, with the session code the bridge printed, can use it: every request carries that tab's
+  token. Text found in the drawing reaches your agent marked as data, with the instruction not to follow it.
 - What the tools return (descriptions of the objects, pictures of the view) goes to your agent and from there to the
   model it uses.
 - Cota keeps its own undo: anything the agent does can be undone.

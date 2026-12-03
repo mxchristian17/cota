@@ -105,7 +105,10 @@ import { alignDrawingViews, anchorOrigin, isDrawingView, isShaded, showsHidden, 
 import { shadeViewTriangles } from '../core/projection/shade'
 import { solidThreads, threadViewItems } from '../core/thread/geometry'
 import { parseScript } from '../core/commands/script'
-import type { ScriptResult } from '../core/commands/CommandEngine'
+import { previewBatch, PREVIEW_TIMEOUT_MS, type BatchPreview } from '../agent/preview'
+import { commandGuard } from '../agent/policy'
+import { holdViewports, type AgentOverlay } from '../render/agentOverlay'
+import type { CommandGuard, ScriptResult } from '../core/commands/CommandEngine'
 import { solidTopology } from '../core/editing/topology'
 import { exactSolidMass, exactSolidVolume, onSolidsChanged, solidMesh, solidViewMesh, viewKernelKey } from '../render/csg'
 import { kernelAvailable, kernelResult, onKernelMessage, onKernelResults, requestKernel } from '../render/occtKernel'
@@ -469,9 +472,31 @@ export interface AppState {
    * Multicomandos en una sola operación (un paso de deshacer). `finish: 'cancel'` cancela el comando que quede
    * esperando al final; `'leave'` (por defecto) lo deja para seguir a mano.
    */
-  runScript: (text: string, opts?: { finish?: 'cancel' | 'leave'; fresh?: boolean }) => Promise<ScriptResult>
+  runScript: (text: string, opts?: { finish?: 'cancel' | 'leave'; fresh?: boolean; guard?: CommandGuard }) => Promise<ScriptResult>
+  /**
+   * Un lote del agente: `runScript` desde la línea vacía, cancelando lo que quede esperando y con la guarda
+   * de comandos sensibles (`commandGuard`). Es una acción propia para que TRACEBACK la registre con sus argumentos
+   * (el texto) y `tools/replay-traceback.mjs` la repita igual, guarda incluida.
+   */
+  runAgentScript: (text: string) => Promise<ScriptResult>
   /** Capa, color, tipo de línea o grosor de objetos existentes (agente), en un paso de deshacer. Devuelve cuántos. */
   setObjectProps: (ids: string[], p: { layer?: string; color?: string; linetype?: string; lineweight?: number }) => number
+  /**
+   * Vista previa de un lote del agente: lo corre sobre una copia y deja el dibujo, el deshacer, la
+   * selección, el guardado y la sesión del motor como estaban.
+   */
+  previewScript: (text: string) => Promise<BatchPreview>
+  /** Fantasma del lote por aprobar o resaltado de lo que tocó un turno del agente. */
+  agentOverlay: AgentOverlay | null
+  setAgentOverlay: (o: AgentOverlay | null) => void
+  /** Comienzo de un turno del agente: la marca para juntar sus pasos de deshacer. */
+  agentTurnBegin: () => AgentTurnStart
+  /** Junta los pasos de deshacer del turno en uno; null si el turno no cambió el dibujo. */
+  agentTurnEnd: (start: AgentTurnStart) => AgentUndoMark | null
+  /** Por qué no se puede deshacer el turno (null = se puede). */
+  agentTurnUndoBlocker: (m: AgentUndoMark) => string | null
+  /** Deshace el turno entero (un paso); false si no se puede. */
+  undoAgentTurn: (m: AgentUndoMark) => boolean
   openQselect: () => void
   closeQselect: () => void
   /** QSELECT ▸ OK: deja seleccionados esos objetos (o los suma a la selección actual). */
@@ -626,6 +651,17 @@ async function readStepExactFile(file: File, mmPerUnit: number): Promise<StepRea
 
 /** Registra un cambio de selección como paso de deshacer (lo arma el store; ver `SelUndo`). */
 let selectionStep: ((prev: string[], next: string[]) => void) | null = null
+
+/** Marca del comienzo de un turno del agente (el último paso de deshacer de antes). Opaca fuera del store. */
+export interface AgentTurnStart {
+  readonly top: object | undefined
+}
+/** El paso de deshacer de un turno del agente: la copia del dibujo de antes del turno. Opaca fuera del store. */
+export interface AgentUndoMark {
+  readonly snap: object
+  /** Revisión del dibujo al cerrar el turno, sin contar las vistas previas (ver `previewBumps`). */
+  readonly rev: number
+}
 /** Convierte las piezas importadas de una selección (modo mallas); lo arma el store. */
 let selectionConvert: ((ids: string[]) => void) | null = null
 
@@ -1270,6 +1306,10 @@ export const useStore = create<AppState>((set, get) => {
 
   /** Lotes de multicomandos en curso: sus comandos no dejan pasos de deshacer propios (el lote deja uno). */
   let scriptDepth = 0
+  /** Corre una vista previa del agente: sus comandos no guardan variables en la config del usuario. */
+  let previewing = false
+  /** Revisiones que sumaron las vistas previas (el dibujo vuelve igual): no cuentan como cambios encima de un turno. */
+  let previewBumps = 0
   const pushSnapshot = (label?: string) => {
     const snap = doc.toJSON()
     if (label) undoLabels.set(snap, label)
@@ -1767,7 +1807,10 @@ export const useStore = create<AppState>((set, get) => {
     },
     onPicked: (ids) => set({ picked: ids }),
     app,
-    onPrompt: (prompt) => set({ prompt }),
+    // En la vista previa del agente los prompts no se muestran (la línea de comandos tomaría el foco).
+    onPrompt: (prompt) => {
+      if (!previewing) set({ prompt })
+    },
     onPrint: print,
     onChange: () => bump(),
     onOpenHelp: () => set({ helpOpen: true }),
@@ -1786,7 +1829,7 @@ export const useStore = create<AppState>((set, get) => {
     },
     onAfterCommand: (name, discard) => {
       // FILLETRAD, CHAMFERA… cambiados desde un comando se guardan en la config del usuario.
-      if (capturedVars !== null && capturedVars !== JSON.stringify(persistedSysvars())) saveConfig()
+      if (!previewing && capturedVars !== null && capturedVars !== JSON.stringify(persistedSysvars())) saveConfig()
       capturedVars = null
       if (discard && capturedBefore) {
         // Ctrl+Z a mitad del comando: vuelve el dibujo a como estaba al empezarlo (el comando se rehace sin el último paso).
@@ -2054,7 +2097,7 @@ export const useStore = create<AppState>((set, get) => {
       const inputs = parseScript(text)
       scriptDepth++
       try {
-        const r = await engine.runScript(inputs, { finish: opts.finish ?? 'leave' })
+        const r = await engine.runScript(inputs, { finish: opts.finish ?? 'leave', guard: opts.guard })
         if (!r.ok && r.failedAt !== undefined) print(`Script stopped at input ${r.failedAt + 1} (${inputs[r.failedAt] === '' ? '""' : inputs[r.failedAt]}).`)
         return r
       } finally {
@@ -2067,6 +2110,79 @@ export const useStore = create<AppState>((set, get) => {
           redoStack.length = 0
         }
       }
+    },
+    runAgentScript: (text) => get().runScript(text, { finish: 'cancel', fresh: true, guard: commandGuard() }),
+    previewScript: (text) =>
+      previewBatch(
+        {
+          doc,
+          busy: () => engine.isBusy(),
+          commands: () => engine.getCommands(),
+          run: async (t) => {
+            scriptDepth++
+            try {
+              return await engine.runScript(parseScript(t), { finish: 'cancel', quiet: true, timeoutMs: PREVIEW_TIMEOUT_MS, guard: commandGuard() })
+            } finally {
+              scriptDepth--
+            }
+          },
+          hold: () => {
+            const session = engine.saveSession()
+            const undo = [...undoStack]
+            const redo = [...redoStack]
+            const { selection, picked, currentLayerId } = get()
+            const clean = !get().isDirty()
+            const rev0 = doc.revision
+            previewing = true
+            holdViewports(true)
+            return () => {
+              engine.restoreSession(session)
+              undoStack.splice(0, undoStack.length, ...undo)
+              redoStack.splice(0, redoStack.length, ...redo)
+              selQuiet = true
+              set({ selection, picked, currentLayerId })
+              selQuiet = false
+              // El dibujo volvió tal cual: si estaba guardado, sigue guardado.
+              if (clean) savedRev = doc.revision
+              previewBumps += doc.revision - rev0
+              previewing = false
+              holdViewports(false)
+              set((s) => ({ version: s.version + 1 }))
+            }
+          },
+        },
+        text,
+      ),
+    agentOverlay: null,
+    setAgentOverlay: (agentOverlay) => set({ agentOverlay }),
+    agentTurnBegin: () => ({ top: undoStack.at(-1) }),
+    agentTurnEnd: (start) => {
+      // Lo que el turno apiló (si la marca salió de la pila por el tope, todo lo que hay).
+      const at = start.top ? undoStack.lastIndexOf(start.top as UndoEntry) + 1 : 0
+      const added = undoStack.splice(at)
+      const first = added.find((e) => !isView(e) && !isSel(e))
+      if (!first) {
+        undoStack.push(...added)
+        return null
+      }
+      // El turno es un paso: la copia de antes de su primer lote (sus selecciones y vistas intermedias se descartan).
+      undoLabels.set(first, 'AGENT turn')
+      undoStack.push(first)
+      return { snap: first, rev: doc.revision - previewBumps }
+    },
+    agentTurnUndoBlocker: (m) => {
+      const at = undoStack.lastIndexOf(m.snap as UndoEntry)
+      if (at < 0) return 'This turn was already undone.'
+      if (doc.revision - previewBumps !== m.rev || undoStack.slice(at + 1).some((e) => !isView(e) && !isSel(e))) return 'The drawing changed after this turn: undo those changes first.'
+      if (get().engine.busy) return 'Finish or cancel the command in progress first.'
+      return null
+    },
+    undoAgentTurn: (m) => {
+      if (get().agentTurnUndoBlocker(m)) return false
+      // Las selecciones y vistas de después no son cambios del dibujo: se descartan y se deshace el turno.
+      undoStack.splice(undoStack.lastIndexOf(m.snap as UndoEntry) + 1)
+      get().undo()
+      return true
     },
     setObjectProps: (ids, p) => {
       const list = ids.map((id) => doc.getEntity(id)).filter((e): e is Entity => !!e)
@@ -3997,6 +4113,9 @@ const TRACE_SKIP = new Set([
   'setCursor', 'registerViewport', 'unregisterViewport', 'viewportViewChanged', 'setCameraState', 'isSelectMode',
   'selectionArea', 'listTemplates', 'isDirty', 'plotPreview', 'computePreview', 'listCommands', 'writeRecovery',
   'restoreSession', 'notify', 'login', 'logout', 'setAiConfig', 'markSaved', 'setActiveViewport',
+  // Agente: la vista previa y el resaltado no cambian el dibujo, y las marcas del turno no se pueden
+  // serializar; el turno queda en los eventos `agent` (`traceAgent`), que el replay convierte en estas llamadas.
+  'previewScript', 'setAgentOverlay', 'agentTurnBegin', 'agentTurnEnd', 'agentTurnUndoBlocker',
 ])
 const TRACE_CHECKPOINT = /^(open|load|new|import|reset|restore|delete)/i
 {

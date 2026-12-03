@@ -140,10 +140,27 @@ All settings are read from environment variables (names are case-insensitive).
 | `MAX_DOCUMENT_BYTES` | `5242880` | Largest drawing that can be stored (bytes) |
 | `MAX_UPLOAD_BYTES` | `10485760` | Largest file accepted for conversion (bytes) |
 | `AI_ALLOWED_BASE_URLS` | empty | Comma-separated HTTPS base URLs that users may set for OpenAI-compatible LLM providers. Empty: only the official OpenAI and Google endpoints. Add `https://api.deepseek.com/v1` for DeepSeek or `https://openrouter.ai/api/v1` for OpenRouter |
+| `AGENT_RATE_PER_MINUTE` | `30` | Agent model calls per user and clock minute in server mode; above it `/agent/step` answers 429 with `X-Agent-Error: limit` and `Retry-After`. `0` turns it off |
+| `AGENT_DAILY_TOKEN_BUDGET` | `0` (off) | Agent tokens (input + output) per user and UTC day in server mode; the call that crosses it finishes, the next ones wait until 00:00 UTC |
+| `AGENT_MAX_CONVERSATIONS` | `200` | Agent conversations saved per user; saving one more answers 409 (updating an existing one always works) |
 | `DWG2DXF_CMD` / `DXF2DWG_CMD` | `dwg2dxf` / `dxf2dwg` | LibreDWG programs used for DWG |
 
 Run the migrations with `alembic upgrade head` before starting a `prod` server (the Docker stack does it for
 you). In `dev`, the API creates the tables itself.
+
+The agent limits are counted in the database (table `agent_usage`, migration `cota_004`), so they hold with several
+API instances. The web container's nginx also limits `/api/agent/` per IP address (60 requests per minute, bursts of
+30; zone `agent` in `services/web/nginx.conf`) and answers the excess with the same 429 and `X-Agent-Error: limit`.
+Logs never include API keys or the content of the conversations.
+
+Each agent step in server mode logs one line on the `cota.agent` logger, whether it succeeds or not:
+`agent_step user_id=… provider=… model=… latency_ms=… input_tokens=… output_tokens=… outcome=…`. `outcome` is `ok`
+or the kind of failure (`auth`, `limit` with `limit=rate|budget`, `quota`, `context_overflow`, `network`,
+`provider`); `ok`, `limit` and `auth` are INFO, provider failures WARNING. The same fields are in the record's
+`agent_step` attribute for a JSON formatter. The line never carries the conversation, the tool calls, the answer, the
+API key or the base URL. `GET /agent/usage` returns the signed-in user's steps and tokens today and in the last 30
+days (UTC, today included) with `rate_per_minute` and `daily_token_budget` (`0` = no limit); the agent settings show
+it. It needs no new migration.
 
 ### Web app
 
