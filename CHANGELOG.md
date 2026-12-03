@@ -83,6 +83,14 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 - The server endpoints `POST /ai/generate` and `POST /ai/generate/stream` and the one-shot generator behind the old
   `PROMPT` box. `GET/PUT /ai/config` stays: the agent's server mode uses it.
 
+### Fixed
+- **Drawing views wait for the exact solid kernel**: VIEWBASE, VIEWGEN, FLATSHOT, SOLPROF and VIEWUPDATE now wait for
+  the exact result of every solid made in Cota (booleans, fillets, chamfers, extrusions with arcs), not only of
+  imported parts. A view made while the kernel was still working used the triangle mesh instead, so some edges were
+  missing or came out cut (a fillet arc in several pieces, a missing hidden line of a hole).
+- **Bearing support example**: its views were made again with the current projection, so the ends of the base and
+  the top of the hub are complete; new sheet image and PDF.
+
 ## [2.53.0] — 2026-12-01
 
 ### Added

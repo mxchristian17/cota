@@ -110,7 +110,7 @@ import { commandGuard } from '../agent/policy'
 import { holdViewports, type AgentOverlay } from '../render/agentOverlay'
 import type { CommandGuard, ScriptResult } from '../core/commands/CommandEngine'
 import { solidTopology } from '../core/editing/topology'
-import { exactSolidMass, exactSolidVolume, onSolidsChanged, solidMesh, solidViewMesh, viewKernelKey } from '../render/csg'
+import { exactSolidMass, exactSolidVolume, onSolidsChanged, solidMesh, solidViewMesh, exactWait } from '../render/csg'
 import { kernelAvailable, kernelResult, onKernelMessage, onKernelResults, requestKernel } from '../render/occtKernel'
 import { convertAll, convertNow, type Conversion, type ConvertProgress } from '../render/brepConvert'
 import { noteActivity, startIdleConversion, userIdle } from '../render/brepIdle'
@@ -1021,12 +1021,8 @@ export const useStore = create<AppState>((set, get) => {
     const pending = new Map<string, { props: SolidProps; fine: boolean }>()
     for (const e of expandEntities(src, doc.blocks, { skipLayers: frozenLayerIds(doc.layers) })) {
       if (e.type !== 'SOLID3D') continue
-      const bare = e.props.op === 'BREP'
-      // Una vista sólo necesita el fino de las piezas importadas solas (los árboles ya van con el teselado fino).
-      if (purpose === 'view' && !bare) continue
-      const fine = purpose === 'view' && bare
-      const key = fine ? viewKernelKey(e.props) : JSON.stringify(e.props)
-      if (!kernelResult(key)) pending.set(key, { props: e.props, fine })
+      const wait = exactWait(e.props, purpose)
+      if (wait && !kernelResult(wait.key)) pending.set(wait.key, { props: e.props, fine: wait.fine })
     }
     if (!pending.size) return 0
     if (purpose === 'mass') convertNow([...pending.values()].flatMap((p) => (p.props.op === 'BREP' ? [p.props] : [])))

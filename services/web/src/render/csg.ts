@@ -1027,6 +1027,19 @@ export function solidMesh(props: SolidProps): MeshProps {
 /** Clave del resultado con teselado fino de una pieza importada sola (para proyectarla en una vista). */
 export const viewKernelKey = (props: SolidProps): string => `${JSON.stringify(props)}#fine`
 
+/**
+ * Qué resultado del núcleo hay que esperar antes de usar un sólido en una vista (`'view'`: VIEWBASE, FLATSHOT, SOLPROF…)
+ * o en MASSPROP (`'mass'`): su clave y si va con el teselado fino. Una pieza importada sola, en una vista, pide el fino;
+ * un árbol, el mismo resultado que el dibujo (ya va con el teselado fino). En una vista no esperan las hojas que la
+ * malla resuelve igual que el núcleo (BOX, CYLINDER…). Sin esperar a los árboles, una vista hecha antes de que llegara su
+ * resultado salía de la malla de la CSG: con sus astillas faltaban aristas y otras salían cortadas.
+ */
+export function exactWait(props: SolidProps, purpose: 'view' | 'mass'): { key: string; fine: boolean } | null {
+  const fine = purpose === 'view' && props.op === 'BREP'
+  if (purpose === 'view' && !fine && !wantsKernel(props)) return null
+  return { key: fine ? viewKernelKey(props) : JSON.stringify(props), fine }
+}
+
 const viewGeomCache = new LruCache<string, THREE.BufferGeometry>(500)
 /**
  * Malla con que se proyecta un sólido en una vista: la de `solidMeshWithSurfaces`, salvo una pieza importada sola, que
