@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { serverMode, useAgentStore, type FeedItem } from '../agent/agentStore'
-import { PROVIDERS, type ProviderId } from '../agent/providers'
+import { PROVIDERS, usesBaseUrl, type ProviderId } from '../agent/providers'
 import { AUTO_COMPACT_AT, contextPct, modelInfo } from '../agent/models'
 import { BRIDGE_FILE, EXTERNAL_PORT } from '../agent/external'
 import { focusCommandLine } from './focus'
@@ -475,7 +475,7 @@ function Settings({ onDone, focusKey = 0 }: { onDone: () => void; focusKey?: num
           data-testid="agent-context"
         />
       </label>
-      {(s.settings.provider === 'compatible' || s.settings.provider === 'openai') && (
+      {usesBaseUrl(s.settings.provider) && (
         <label>
           Base URL
           <input className="field" value={s.settings.baseUrl} placeholder="https://api.example.com/v1" onChange={(e) => s.setSettings({ baseUrl: e.target.value })} data-testid="agent-base" />
@@ -495,6 +495,11 @@ function Settings({ onDone, focusKey = 0 }: { onDone: () => void; focusKey?: num
           </a>
         )}
       </p>
+      {!server && p.note && (
+        <p className="muted agent-small" data-testid="agent-provider-note">
+          {p.note}
+        </p>
+      )}
       {s.keyAwaitingDecision ? (
         <div className="agent-approve" data-testid="agent-key-decision">
           <strong>Remember this key in this browser?</strong>

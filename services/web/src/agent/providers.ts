@@ -4,10 +4,10 @@ import { modelInfo } from './models'
 
 /**
  * Proveedores de LLM llamados DESDE EL NAVEGADOR con la key del usuario (modo demo, sin backend). Formato neutro de
- * mensajes y un adaptador por API: Anthropic, Gemini y OpenAI-compatible (OpenAI, DeepSeek, OpenRouter —que da acceso a
- * DeepSeek, Kimi, GLM y otros sin problemas de CORS— o cualquier `baseUrl`).
+ * mensajes y un adaptador por API: Anthropic, Gemini y OpenAI-compatible (OpenAI, DeepSeek, Kimi de Moonshot, GLM de
+ * Z.ai, OpenRouter —que da acceso a muchos más sin problemas de CORS— o cualquier `baseUrl`).
  */
-export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'openrouter' | 'compatible' | 'server'
+export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'kimi' | 'glm' | 'openrouter' | 'compatible' | 'server'
 
 export interface ProviderConfig {
   provider: ProviderId
@@ -17,11 +17,33 @@ export interface ProviderConfig {
   baseUrl?: string
 }
 
-export const PROVIDERS: Record<ProviderId, { label: string; model: string; keyUrl?: string }> = {
+export interface ProviderPreset {
+  label: string
+  /** Modelo por defecto al elegir el proveedor. */
+  model: string
+  keyUrl?: string
+  /** Aviso del panel junto a la key (p. ej. un CORS que falla a veces). */
+  note?: string
+  /**
+   * Reintentos ante una falla de red antes de responder (el navegador no llegó al proveedor): Z.ai contesta el preflight
+   * CORS con sus cabeceras sólo a veces (2 de 10 preflights) y el éxito queda en la caché del navegador una hora.
+   */
+  networkRetries?: number
+}
+
+export const PROVIDERS: Record<ProviderId, ProviderPreset> = {
   anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5', keyUrl: 'https://console.anthropic.com/settings/keys' },
   openai: { label: 'OpenAI', model: 'gpt-5', keyUrl: 'https://platform.openai.com/api-keys' },
   gemini: { label: 'Google Gemini (free tier: Flash models)', model: 'gemini-3.5-flash', keyUrl: 'https://aistudio.google.com/apikey' },
-  deepseek: { label: 'DeepSeek', model: 'deepseek-chat', keyUrl: 'https://platform.deepseek.com/api_keys' },
+  deepseek: { label: 'DeepSeek', model: 'deepseek-flash', keyUrl: 'https://platform.deepseek.com/api_keys' },
+  kimi: { label: 'Kimi (Moonshot)', model: 'kimi-k3', keyUrl: 'https://platform.kimi.ai/console/api-keys' },
+  glm: {
+    label: 'GLM by Z.ai (free tier: Flash models)',
+    model: 'glm-4.7-flash',
+    keyUrl: 'https://z.ai/manage-apikey/apikey-list',
+    note: 'Z.ai lets the browser in only some of the time, so a failed call is retried. If it keeps failing, use server mode or OpenRouter. To send pictures, use glm-4.6v-flash (also free).',
+    networkRetries: 5,
+  },
   openrouter: { label: 'OpenRouter (DeepSeek, Kimi, GLM…)', model: 'deepseek/deepseek-chat', keyUrl: 'https://openrouter.ai/keys' },
   compatible: { label: 'OpenAI-compatible (base URL)', model: '' },
   server: { label: 'Server (your account)', model: '' },
@@ -80,6 +102,7 @@ const MAX_WAIT_MS = 90_000
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'))
     const t = setTimeout(resolve, ms)
     signal?.addEventListener('abort', () => {
       clearTimeout(t)
@@ -87,16 +110,29 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     })
   })
 
-async function post(url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal): Promise<Record<string, unknown>> {
-  for (let attempt = 0; ; attempt++) {
+/** Esperas ante una falla de red en los proveedores con `networkRetries` (un preflight CORS que falló no llegó a mandar el pedido). */
+export const NETWORK_RETRY_MS = [300, 600, 1200, 2000, 3000]
+
+/** Falla de red de `postOnce` (no un abort ni una respuesta HTTP). */
+const isNetworkFailure = (err: unknown): boolean => err instanceof ProviderError && err.status === 0 && !err.code
+
+async function post(url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal, networkRetries = 0): Promise<Record<string, unknown>> {
+  let attempt = 0
+  let netAttempt = 0
+  for (;;) {
     try {
       return await postOnce(url, headers, body, signal)
     } catch (err) {
+      if (isNetworkFailure(err) && netAttempt < Math.min(networkRetries, NETWORK_RETRY_MS.length)) {
+        await sleep(NETWORK_RETRY_MS[netAttempt++], signal)
+        continue
+      }
       const status = err instanceof ProviderError ? err.status : 0
       if (!(status === 429 || status >= 500) || attempt >= RETRY_MS.length) throw err
       const wait = err instanceof ProviderError && err.retryAfterMs ? err.retryAfterMs + 500 : RETRY_MS[attempt]
       if (wait > MAX_WAIT_MS) throw err
       await sleep(wait, signal)
+      attempt++
     }
   }
 }
@@ -163,7 +199,16 @@ async function anthropic(cfg: ProviderConfig, system: string, messages: ChatMess
   }
 }
 
-export const OPENAI_BASE: Partial<Record<ProviderId, string>> = { openai: 'https://api.openai.com/v1', deepseek: 'https://api.deepseek.com/v1', openrouter: 'https://openrouter.ai/api/v1' }
+export const OPENAI_BASE: Partial<Record<ProviderId, string>> = {
+  openai: 'https://api.openai.com/v1',
+  deepseek: 'https://api.deepseek.com/v1',
+  kimi: 'https://api.moonshot.ai/v1',
+  glm: 'https://api.z.ai/api/paas/v4',
+  openrouter: 'https://openrouter.ai/api/v1',
+}
+
+/** Proveedores con campo de base URL en el panel; en los demás la base es la del preset (una vieja no se cuela). */
+export const usesBaseUrl = (p: ProviderId): boolean => p === 'compatible' || p === 'openai'
 
 /** Modelos que sólo leen texto (`models.ts`; DeepSeek, directo o por OpenRouter): las capturas no se les mandan. */
 const textOnly = (cfg: ProviderConfig): boolean => cfg.provider === 'deepseek' || !modelInfo(cfg.model).vision
@@ -208,6 +253,7 @@ async function openaiCompatible(cfg: ProviderConfig, system: string, messages: C
     { authorization: `Bearer ${cfg.apiKey}`, ...(cfg.provider === 'openrouter' ? { 'x-title': 'Cota' } : {}) },
     { model: cfg.model, messages: msgs, ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}) },
     signal,
+    PROVIDERS[cfg.provider].networkRetries,
   )
   const msg = ((json.choices as Array<{ message: { content?: string | null; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> } }>) ?? [])[0]?.message
   const usage = json.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { callModel, type ChatMessage } from './providers'
+import { callModel, NETWORK_RETRY_MS, OPENAI_BASE, PROVIDERS, type ChatMessage } from './providers'
 import { classifyError } from './errors'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -24,10 +24,10 @@ const history: ChatMessage[] = [
 describe('proveedores del agente', () => {
   it('DeepSeek: su API, su key, y sin imágenes (sólo lee texto): la captura se cambia por una nota', async () => {
     const seen = fakeOpenAi()
-    const r = await callModel({ provider: 'deepseek', model: 'deepseek-chat', apiKey: 'k' }, 'system', history, [])
+    const r = await callModel({ provider: 'deepseek', model: PROVIDERS.deepseek.model, apiKey: 'k' }, 'system', history, [])
     expect(seen[0].url).toBe('https://api.deepseek.com/v1/chat/completions')
     expect(seen[0].headers.authorization).toBe('Bearer k')
-    expect(seen[0].body.model).toBe('deepseek-chat')
+    expect(seen[0].body.model).toBe('deepseek-flash')
     const sent = JSON.stringify(seen[0].body.messages)
     expect(sent).not.toContain('image_url')
     expect(seen[0].body.messages.find((m) => m.role === 'tool')?.content).toContain('reads text only')
@@ -52,6 +52,78 @@ describe('proveedores del agente', () => {
       throw new TypeError('Failed to fetch')
     })
     expect(classifyError(await callModel({ provider: 'server', model: '', apiKey: '' }, 'system', history, []).catch((e: unknown) => e)).cls).toBe('network')
+  })
+
+  it('Kimi y GLM: presets OpenAI-compatibles con su base, su modelo por defecto y su enlace a la key', async () => {
+    const seen = fakeOpenAi()
+    await callModel({ provider: 'kimi', model: PROVIDERS.kimi.model, apiKey: 'k' }, 'system', history, [])
+    await callModel({ provider: 'glm', model: PROVIDERS.glm.model, apiKey: 'z' }, 'system', history, [])
+    expect(seen.map((x) => x.url)).toEqual(['https://api.moonshot.ai/v1/chat/completions', 'https://api.z.ai/api/paas/v4/chat/completions'])
+    expect(seen.map((x) => x.body.model)).toEqual(['kimi-k3', 'glm-4.7-flash'])
+    expect(seen[1].headers.authorization).toBe('Bearer z')
+    expect(PROVIDERS.kimi.keyUrl).toBe('https://platform.kimi.ai/console/api-keys')
+    expect(PROVIDERS.glm.keyUrl).toBe('https://z.ai/manage-apikey/apikey-list')
+    expect(OPENAI_BASE.glm).toBe('https://api.z.ai/api/paas/v4')
+  })
+
+  it('visión según el modelo: Kimi K3 y GLM-4.6V-Flash reciben la captura; GLM-4.7-Flash (sólo texto), una nota', async () => {
+    const seen = fakeOpenAi()
+    await callModel({ provider: 'kimi', model: 'kimi-k3', apiKey: 'k' }, 'system', history, [])
+    await callModel({ provider: 'glm', model: 'glm-4.6v-flash', apiKey: 'k' }, 'system', history, [])
+    await callModel({ provider: 'glm', model: 'glm-4.7-flash', apiKey: 'k' }, 'system', history, [])
+    expect(seen.map((x) => JSON.stringify(x.body.messages).includes('image_url'))).toEqual([true, true, false])
+    expect(seen[2].body.messages.find((m) => m.role === 'tool')?.content).toContain('reads text only')
+  })
+
+  it('GLM: una falla de red (preflight CORS de Z.ai) se reintenta con esperas cortas y después sigue', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      vi.stubGlobal('fetch', async () => {
+        if (++calls < 3) throw new TypeError('Failed to fetch')
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 })
+      })
+      const pending = callModel({ provider: 'glm', model: 'glm-4.7-flash', apiKey: 'k' }, 'system', history, [])
+      await vi.runAllTimersAsync()
+      expect((await pending).text).toBe('ok')
+      expect(calls).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('GLM: sin respuesta tras todos los reintentos queda como red; los demás proveedores no reintentan la red', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      vi.stubGlobal('fetch', async () => {
+        calls++
+        throw new TypeError('Failed to fetch')
+      })
+      const pending = callModel({ provider: 'glm', model: 'glm-4.7-flash', apiKey: 'k' }, 'system', history, []).catch((e: unknown) => e)
+      await vi.runAllTimersAsync()
+      expect(classifyError(await pending).cls).toBe('network')
+      expect(calls).toBe(1 + NETWORK_RETRY_MS.length)
+      calls = 0
+      const other = await callModel({ provider: 'deepseek', model: 'deepseek-flash', apiKey: 'k' }, 'system', history, []).catch((e: unknown) => e)
+      expect(classifyError(other).cls).toBe('network')
+      expect(calls).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('GLM: cancelar durante la espera corta el reintento', async () => {
+    let calls = 0
+    vi.stubGlobal('fetch', async () => {
+      calls++
+      throw new TypeError('Failed to fetch')
+    })
+    const ctrl = new AbortController()
+    const pending = callModel({ provider: 'glm', model: 'glm-4.7-flash', apiKey: 'k' }, 'system', history, [], ctrl.signal).catch((e: unknown) => e)
+    ctrl.abort()
+    expect((await pending as Error).name).toBe('AbortError')
+    expect(calls).toBe(1)
   })
 
   it('un 401 del proveedor no se reintenta y queda como auth', async () => {

@@ -64,6 +64,13 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   replays a turn as one undo step without calling the model. In server mode, each agent step logs one `agent_step`
   line on the `cota.agent` logger (user, provider, model, latency, tokens and outcome; never content or keys), and
   `GET /agent/usage` feeds the agent settings with your usage today and in the last 30 days and the server's limits.
+- **Kimi (Moonshot) and GLM (Z.ai) presets in the agent panel**, with their own key: Kimi uses `kimi-k3` at
+  `https://api.moonshot.ai/v1`; GLM uses the free `glm-4.7-flash` at `https://api.z.ai/api/paas/v4` (`glm-4.6v-flash`,
+  also free, sees images). Z.ai answers the browser's CORS preflight only some of the time, so GLM retries a call that
+  did not reach the provider (up to 5 short waits, cancellable) and the settings show a note suggesting server mode or
+  OpenRouter if it keeps failing.
+- **Context windows for DeepSeek V4, Kimi and GLM models** (DeepSeek V4 and Kimi K3: 1M tokens; Kimi K2.5: 256k; GLM
+  4.6/4.7: 200k; Flash and older ones: 128k), and which of them see images.
 
 ### Changed
 - The external agent bridge refuses requests without the token of the paired tab. `--no-pair` keeps the old
@@ -78,6 +85,12 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   the optional server. It no longer builds the model in one shot through the server.
 - In the agent evaluation, reaching the step limit or repeating a failing call counts as a failed case; only provider
   errors count as errors.
+- DeepSeek's default model is now `deepseek-flash` (V4) instead of `deepseek-chat`.
+- The agent's base URL only applies to *OpenAI-compatible* and OpenAI; the other presets always use their own base, so
+  an old value left in the settings no longer leaks into them. With the optional server, the presets' bases must be in
+  `AI_ALLOWED_BASE_URLS` (see self-hosting).
+- In the agent evaluation, `--provider zai` uses the GLM preset (another `--base-url` uses OpenAI-compatible), and the
+  replay accepts `kimi` and `glm`.
 
 ### Removed
 - The server endpoints `POST /ai/generate` and `POST /ai/generate/stream` and the one-shot generator behind the old

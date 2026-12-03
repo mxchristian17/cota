@@ -27,6 +27,10 @@ sudo apt install xvfb ffmpeg xdotool
 npm ci && npx playwright install chromium
 ```
 
+`--provider zai` drives the app's GLM preset (`https://api.z.ai/api/paas/v4`); with another `--base-url` (for
+example the Coding Plan one) it uses the OpenAI-compatible provider. Smoke with the free GLM model:
+`npm run agent:eval:live -- --provider zai --model glm-4.7-flash --cases <ten case ids>`.
+
 Keys come **only** from environment variables in your terminal: `COTA_EVAL_KEY_GEMINI`, `COTA_EVAL_KEY_ZAI`,
 `COTA_EVAL_KEY_OPENROUTER`. Keep them in a file outside the repository (mode `600`) and `source` it; never commit
 them. The runner never writes them to cassettes, manifests or logs.

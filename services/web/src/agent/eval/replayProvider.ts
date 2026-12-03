@@ -42,7 +42,7 @@ export interface Cassette {
   interactions: CassetteInteraction[]
 }
 
-const PROVIDERS: readonly ReplayProviderId[] = ['anthropic', 'openai', 'gemini', 'deepseek', 'openrouter', 'compatible']
+const PROVIDERS: readonly ReplayProviderId[] = ['anthropic', 'openai', 'gemini', 'deepseek', 'kimi', 'glm', 'openrouter', 'compatible']
 
 /** Key de mentira: el replay nunca la manda a ningún lado y ningún cassette lleva una real. */
 export const REPLAY_KEY = 'replay-no-key'
