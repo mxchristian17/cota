@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "case": "scene-bike-bottle-bolt",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-03",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "get_drawing",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2700,
+          "candidatesTokenCount": 15,
+          "totalTokenCount": 2715
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "list_regions",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2860,
+          "candidatesTokenCount": 16,
+          "totalTokenCount": 2876
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Region R7 (row 2, column 3) holds the down tube and one small circle: the existing hole. I will limit my view to it."
+                },
+                {
+                  "functionCall": {
+                    "id": "call_3_2",
+                    "name": "set_context_boxes",
+                    "args": {
+                      "boxes": [
+                        {
+                          "min": [
+                            197.5,
+                            -148.6,
+                            0
+                          ],
+                          "max": [
+                            586.2,
+                            223.9,
+                            0
+                          ],
+                          "name": "down tube"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3420,
+          "candidatesTokenCount": 90,
+          "totalTokenCount": 3510
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_4_1",
+                    "name": "query_objects",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3560,
+          "candidatesTokenCount": 14,
+          "totalTokenCount": 3574
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "The down tube runs from 0,0 to 576,432 (direction 0.8, 0.6) and the existing hole is at 200,150, 250 mm along it. 64 mm further: 314 × (0.8, 0.6) = 251.2,188.4."
+                },
+                {
+                  "functionCall": {
+                    "id": "call_5_2",
+                    "name": "run_commands",
+                    "args": {
+                      "script": "CIRCLE 251.2,188.4 2.5"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 4630,
+          "candidatesTokenCount": 110,
+          "totalTokenCount": 4740
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: I added the second down-tube bottle-cage hole (radius 2.5) at 251.2,188.4, 64 mm from the existing one towards the head tube. I only looked at the down tube region (context box B1)."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 4800,
+          "candidatesTokenCount": 45,
+          "totalTokenCount": 4845
+        }
+      }
+    }
+  ]
+}

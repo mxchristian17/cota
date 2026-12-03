@@ -11,6 +11,7 @@ import type { Command } from '../core/commands/types'
 export const SENSITIVE: Record<string, { level: 'block' | 'approve'; reason: string }> = {
   AGENT: { level: 'block', reason: 'it drives the agent itself' },
   COMPACT: { level: 'block', reason: 'it rewrites the agent conversation' },
+  AGENTBOX: { level: 'block', reason: 'it is for the user; use set_context_boxes' },
   PROMPT: { level: 'block', reason: 'it starts another AI request' },
   TRACEBACK: { level: 'block', reason: 'it replays recorded sessions' },
   SCRIPT: { level: 'block', reason: 'it runs a script file, outside this policy' },

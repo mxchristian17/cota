@@ -87,6 +87,7 @@ import { shademodeCommand, vscurrentCommand } from './impl/vstyle'
 import { redrawCommand } from './impl/redraw'
 import { dashToolbarCommand, fullscreenCommand, gridCommand, layerCommand, propertiesCommand, toolbarCommand, screenCommands, navvcubeCommand, mobileviewCommand } from './impl/ui'
 import { promptCommand } from './impl/ai'
+import { agentboxCommand } from './impl/agentbox'
 import { clipboardCommands } from './impl/clipboard'
 import { sliceCommand } from './impl/slice'
 import { templateCommand, unitsCommand } from './impl/units'
@@ -174,6 +175,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   engine.register(scriptCommand)
   engine.register(agentCommand)
   engine.register(compactCommand)
+  engine.register(agentboxCommand)
   engine.register(colorCommand)
   engine.register(lweightCommand)
   registerVariable(engine, lwdisplayCommand)
