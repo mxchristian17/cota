@@ -23,3 +23,22 @@ export function holdViewports(on: boolean): void {
 }
 
 export const viewportsHeld = (): boolean => held
+
+/** Caja de contexto del agente tal como la dibujan las vistas. */
+export interface ShownBox {
+  id: string
+  min: number[]
+  max: number[]
+}
+
+let shownBoxes: readonly ShownBox[] = []
+
+/**
+ * Cajas de contexto de la conversación abierta: las vistas las dibujan con trazos encima del dibujo. Cada cambio es
+ * una lista nueva (las vistas comparan la referencia).
+ */
+export function showContextBoxes(boxes: readonly ShownBox[]): void {
+  shownBoxes = boxes
+}
+
+export const contextBoxesShown = (): readonly ShownBox[] => shownBoxes

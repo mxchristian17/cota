@@ -22,7 +22,7 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   window (tokens)»). At 85 % the next message compacts the conversation first.
 - The agent pauses after 30 steps in one turn (**Continue** goes on without a new message) and stops when it repeats
   the same failing call 3 times.
-- **Evaluation set for the modeling agent**: 32 cases (2D drawing, solids, editing, annotation, large scenes,
+- **Evaluation set for the modeling agent**: 34 cases (2D drawing, solids, editing, annotation, large scenes,
   recovery and prompt injection) with automatic checks of the result: objects, measures within a tolerance, extents,
   volume and area, valid solids, geometry warnings, leftovers and undo steps. `npm test` replays them from recorded answers, without
   network or keys.
@@ -71,8 +71,22 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   OpenRouter if it keeps failing.
 - **Context windows for DeepSeek V4, Kimi and GLM models** (DeepSeek V4 and Kimi K3: 1M tokens; Kimi K2.5: 256k; GLM
   4.6/4.7: 200k; Flash and older ones: 128k), and which of them see images.
+- **Context boxes for the modeling agent**: on a large drawing, boxes limit what the agent reads (never what its
+  commands do). Set them with the new **AGENTBOX** command (two corners, `Selected`, `List`, `Clear`) or the panel's
+  chips (✕, «Limit to selection», «Clear»); the view draws them as dashed outlines and they are saved with the
+  conversation (`meta` in `PUT /agent/conversations/{id}` in server mode, up to 20 000 characters; a `PUT` without
+  `meta` keeps it). AGENTBOX is the user's only: the agent can never run it.
+- **Agent tools `set_context_boxes` and `list_regions`** (the drawing in a 4 × 4 grid with object counts and
+  layers). With boxes, `get_drawing` summarizes what touches them and counts what is outside, `query_objects` filters
+  them and pages (`offset`), `capture_view` frames them and `run_commands` lists only what it touched inside.
+  External agents get the same tools through the bridge.
+- Two large-scene cases in the agent evaluation set (a synthetic bike frame missing one bottle-cage bolt hole, and a
+  floor plan of about 5000 objects with one room missing its table) with a new `tokens` check: a cap on the longest
+  tool result and on the whole turn.
 
 ### Changed
+- `get_drawing` stays within about 2000 tokens on any drawing (layers and types are cut with a count of the rest)
+  and, from 1000 objects without boxes, suggests `list_regions` and `set_context_boxes`.
 - The external agent bridge refuses requests without the token of the paired tab. `--no-pair` keeps the old
   behavior and is deprecated: it will be removed in the next version of the bridge.
 - A turn of the agent leaves a single undo step («Undo: AGENT turn.»), not one per batch.

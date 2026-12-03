@@ -10,7 +10,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import type { Pt, Vec3 } from '../core/math'
 import type { AttDisp, BlockDef, DimensionEntity, Entity, Layer, MeshEntity, SolidEntity } from '../core/document/types'
 import { PREVIEW_COLORS, type PreviewShape } from '../core/preview'
-import { viewportsHeld, type AgentOverlay } from './agentOverlay'
+import { contextBoxesShown, viewportsHeld, type AgentOverlay, type ShownBox } from './agentOverlay'
 import { ExpandMemo, expandEntities } from '../core/editing/block'
 import { entityOutline } from '../core/editing/bounds'
 import { meshEdgeBox } from '../core/editing/mesh'
@@ -331,6 +331,11 @@ export class Viewport {
   }
   private lastOverlay: AgentOverlay | null = null
   private lastOverlayRev = -1
+  /** Cajas de contexto del agente: trazos encima del dibujo, fuera del pick. */
+  private readonly boxGroup = new THREE.Group()
+  private readonly boxMaterial = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95, depthTest: false })
+  private lastBoxes: readonly ShownBox[] | null = null
+  private lastBoxesKey = ''
   private readonly snapGroup = new THREE.Group()
   /** UCS dinámica (DUCS): cara plana de un sólido bajo el cursor y su resaltado. */
   private ducsFace: FaceHit | null = null
@@ -374,6 +379,7 @@ export class Viewport {
     this.trackMaterial,
     ...this.gripMaterials.values(),
     ...Object.values(this.agentMats).flatMap((m) => [m.line, m.fill]),
+    this.boxMaterial,
   ])
   private readonly raycaster = new THREE.Raycaster()
   private previewProvider: ((cursor: Pt) => PreviewShape[]) | null = null
@@ -526,7 +532,7 @@ export class Viewport {
     // las caras con distinta orientación nunca quedan del mismo tono, se mire desde donde se mire.
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.45))
     this.scene.add(this.keyLight, this.keyLight.target, this.fillLight, this.fillLight.target)
-    this.scene.add(this.entityGroup, this.selOverlay, this.silhouetteGroup, this.agentGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup)
+    this.scene.add(this.entityGroup, this.selOverlay, this.silhouetteGroup, this.agentGroup, this.boxGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup)
     this.ducsGroup.renderOrder = 11
     // Overlays por encima de la geometría: preview < glifos de snap < grips.
     this.previewGroup.renderOrder = 10
@@ -1580,7 +1586,6 @@ export class Viewport {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', this.local(pos))
       const seg = new THREE.LineSegments(g, new THREE.LineDashedMaterial({ color: 0x55c8ff, dashSize: 4 * (this.controller.worldPerPx() || 1), gapSize: 3 * (this.controller.worldPerPx() || 1), depthTest: false }))
-      seg.computeLineDistances()
       this.ducsGroup.add(seg)
     }
     this.invalidate()
@@ -1618,9 +1623,16 @@ export class Viewport {
   }
 
   /** Imagen de la vista (PNG, lado mayor ≤ `max` px) para el agente: se dibuja y se lee en el mismo paso. */
-  captureImage(max = 1024): string {
+  captureImage(max = 1024, frame?: { min: number[]; max: number[] } | null): string {
     rankScale.value = this.drawOrderOn() ? 1 : 0
+    // Con cajas de contexto la imagen las encuadra; la vista del usuario vuelve a como estaba.
+    const saved = frame ? this.getCamera() : null
+    if (frame) this.controller.fitBounds(new THREE.Box3(new THREE.Vector3(...frame.min), new THREE.Vector3(...frame.max)), 1.05)
     this.renderer.render(this.scene, this.controller.camera)
+    if (saved) {
+      this.applyCamera(saved)
+      this.invalidate()
+    }
     const src = this.renderer.domElement
     const k = Math.min(1, max / Math.max(src.width, src.height))
     if (k >= 1) return src.toDataURL('image/png')
@@ -1674,7 +1686,7 @@ export class Viewport {
     const want = far ? new THREE.Vector3(Math.round(c.x / 1000) * 1000, Math.round(c.y / 1000) * 1000, Math.round(c.z / 1000) * 1000) : new THREE.Vector3()
     if (want.distanceTo(this.origin) <= ORIGIN_FAR) return
     this.origin.copy(want)
-    for (const g of [this.entityGroup, this.selOverlay, this.silhouetteGroup, this.agentGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup]) {
+    for (const g of [this.entityGroup, this.selOverlay, this.silhouetteGroup, this.agentGroup, this.boxGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup]) {
       g.position.copy(this.origin)
       g.updateMatrixWorld(true)
     }
@@ -3916,6 +3928,31 @@ export class Viewport {
     }
   }
 
+  /** Rehace los trazos de las cajas de contexto del agente si cambiaron (o si cambió el origen de lo dibujado). */
+  private syncContextBoxes(): void {
+    const boxes = contextBoxesShown()
+    const key = `${this.origin.x},${this.origin.y},${this.origin.z}`
+    if (boxes === this.lastBoxes && key === this.lastBoxesKey) return
+    this.lastBoxes = boxes
+    this.lastBoxesKey = key
+    this.disposeGroup(this.boxGroup)
+    for (const b of boxes) {
+      const [x0, y0, z0] = b.min
+      const [x1, y1, z1] = b.max
+      const ring = (z: number) => [new THREE.Vector3(x0, y0, z), new THREE.Vector3(x1, y0, z), new THREE.Vector3(x1, y1, z), new THREE.Vector3(x0, y1, z)]
+      const lo = ring(z0)
+      const hi = ring(z1)
+      // Una caja plana es un rectángulo; con altura, sus doce aristas.
+      const flat = z1 - z0 < 1e-9
+      const pts = [...lo.flatMap((p, i) => [p, lo[(i + 1) % 4]]), ...(flat ? [] : [...hi.flatMap((p, i) => [p, hi[(i + 1) % 4]]), ...lo.flatMap((p, i) => [p, hi[i]])])]
+      const seg = new THREE.LineSegments(this.localGeometry(pts), this.boxMaterial)
+      seg.renderOrder = 9
+      seg.userData.contextBox = b.id
+      this.boxGroup.add(seg)
+    }
+    this.invalidate()
+  }
+
   /** Materiales de un tono del agente: líneas y caras, siempre encima. */
   private agentMaterials(color: number): { line: THREE.LineBasicMaterial; fill: THREE.MeshBasicMaterial } {
     return {
@@ -4026,6 +4063,7 @@ export class Viewport {
         this.syncScene(data)
         this.syncAgentOverlay(data)
       }
+      this.syncContextBoxes()
 
       // Cambio de cámara (orientación + pan + zoom + tamaño) → re-dibujar.
       const c = this.controller
@@ -4118,6 +4156,7 @@ export class Viewport {
     this.imageTextures.clear()
     this.disposeGroup(this.previewGroup)
     this.disposeGroup(this.agentGroup)
+    this.disposeGroup(this.boxGroup)
     this.disposeGroup(this.snapGroup)
     this.disposeGroup(this.gripGroup)
     this.clearDimLabels()

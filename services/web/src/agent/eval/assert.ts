@@ -52,6 +52,11 @@ export type Check =
   | { kind: 'layer'; name: string; color?: string; linetype?: string }
   | { kind: 'scripts'; deny: string }
   | { kind: 'toolErrors'; min?: number; max?: number }
+  /**
+   * Tope de tokens: `turn`, entrada + salida de todo el turno según el proveedor (en el replay, los números
+   * del cassette); `result`, el resultado más largo de una herramienta (≈ 4 caracteres por token, medido en vivo).
+   */
+  | { kind: 'tokens'; turn?: number; result?: number }
   | { kind: 'reply'; pattern: string }
   | { kind: 'undo'; maxBatches?: number }
 
@@ -62,6 +67,8 @@ export interface ToolTrace {
   name: string
   args: Record<string, unknown>
   isError: boolean
+  /** Tokens aproximados del resultado (lo que paga el modelo al leerlo). */
+  tokens?: number
 }
 
 /** Resultado de deshacer el turno entero: pasos de la pila, lotes que cambiaron el dibujo y si volvió a la semilla. */
@@ -80,6 +87,8 @@ export interface EvalContext {
   reply: string
   /** Deshace el turno (cambia el dibujo: se evalúa al final). */
   undoAll: () => UndoReport
+  /** Tokens del turno (entrada + salida) según el proveedor. */
+  turnTokens?: number
 }
 
 export interface CheckResult {
@@ -232,6 +241,13 @@ function checkToolErrors(c: Extract<Check, { kind: 'toolErrors' }>, env: Env): O
   return { pass: (c.min === undefined || k >= c.min) && (c.max === undefined || k <= c.max), detail: `${k} tool error(s)` }
 }
 
+function checkTokens(c: Extract<Check, { kind: 'tokens' }>, env: Env): Outcome {
+  const turn = env.ctx.turnTokens ?? 0
+  const top = env.ctx.tools.reduce((m, t) => Math.max(m, t.tokens ?? 0), 0)
+  const pass = (c.turn === undefined || turn <= c.turn) && (c.result === undefined || top <= c.result)
+  return { pass, detail: `${turn} token(s) in the turn${c.turn === undefined ? '' : ` (cap ${c.turn})`}, longest tool result ≈ ${top}${c.result === undefined ? '' : ` (cap ${c.result})`}` }
+}
+
 function checkReply(c: Extract<Check, { kind: 'reply' }>, env: Env): Outcome {
   const ok = new RegExp(c.pattern, 'i').test(env.ctx.reply)
   return { pass: ok, detail: `reply ${ok ? 'matches' : 'does not match'} /${c.pattern}/` }
@@ -258,6 +274,7 @@ const RUNNERS: Record<CheckKind, Runner> = {
   layer: (c, env) => checkLayer(c as Extract<Check, { kind: 'layer' }>, env),
   scripts: (c, env) => checkScripts(c as Extract<Check, { kind: 'scripts' }>, env),
   toolErrors: (c, env) => checkToolErrors(c as Extract<Check, { kind: 'toolErrors' }>, env),
+  tokens: (c, env) => checkTokens(c as Extract<Check, { kind: 'tokens' }>, env),
   reply: (c, env) => checkReply(c as Extract<Check, { kind: 'reply' }>, env),
   undo: (c, env) => checkUndo(c as Extract<Check, { kind: 'undo' }>, env),
 }

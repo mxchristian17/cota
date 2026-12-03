@@ -129,6 +129,21 @@ def test_conversations_are_saved_per_user(client: TestClient) -> None:
     assert client.get("/agent/conversations", headers=b).json() == []
 
 
+def test_conversation_meta_keeps_the_context_boxes(client: TestClient) -> None:
+    """Las cajas de contexto viajan en `meta`; un PUT sin `meta` no las borra; null las quita."""
+    a = auth_headers(client, "a@example.com")
+    boxes = {"boxes": [{"id": "B1", "min": [0, 0, 0], "max": [100, 50, 0], "name": "wheel"}]}
+    r = client.put("/agent/conversations/c1", json={"title": "Frame", "messages": [], "context": 0, "meta": boxes}, headers=a)
+    assert r.status_code == 200
+    assert r.json()["meta"] == boxes
+    client.put("/agent/conversations/c1", json={"title": "Frame 2", "messages": [], "context": 10}, headers=a)
+    assert client.get("/agent/conversations", headers=a).json()[0]["meta"] == boxes
+    client.put("/agent/conversations/c1", json={"title": "Frame 2", "messages": [], "context": 10, "meta": None}, headers=a)
+    assert client.get("/agent/conversations", headers=a).json()[0]["meta"] is None
+    big = {"boxes": [{"name": "x" * 30_000}]}
+    assert client.put("/agent/conversations/c1", json={"title": "Frame", "messages": [], "context": 0, "meta": big}, headers=a).status_code == 422
+
+
 def test_a_user_deletes_only_their_own_conversations(client: TestClient) -> None:
     a = auth_headers(client, "a@example.com")
     b = auth_headers(client, "b@example.com")

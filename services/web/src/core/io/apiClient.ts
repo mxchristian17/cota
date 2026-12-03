@@ -150,8 +150,9 @@ export const api = {
     request<{ text: string; tool_calls: Array<{ id: string; name: string; args: Record<string, unknown> }>; usage: { input: number; output: number }; raw?: unknown }>('POST', '/agent/step', body),
   /** Uso del agente en modo servidor: hoy y los últimos 30 días UTC, con los límites (0 = sin límite). */
   agentUsage: () => request<AgentUsage>('GET', '/agent/usage'),
-  agentConversations: () => request<Array<{ id: string; title: string; messages: unknown[]; context: number; updated_at: string }>>('GET', '/agent/conversations'),
-  putAgentConversation: (id: string, c: { title: string; messages: unknown[]; context: number }) =>
+  /** `meta`: lo que no son mensajes (las cajas de contexto); null = nada. */
+  agentConversations: () => request<Array<{ id: string; title: string; messages: unknown[]; context: number; meta?: Record<string, unknown> | null; updated_at: string }>>('GET', '/agent/conversations'),
+  putAgentConversation: (id: string, c: { title: string; messages: unknown[]; context: number; meta?: object | null }) =>
     request<{ id: string }>('PUT', `/agent/conversations/${encodeURIComponent(id)}`, c),
   deleteAgentConversation: (id: string) => request<void>('DELETE', `/agent/conversations/${encodeURIComponent(id)}`),
   // Conversión DWG<->DXF (requiere binario en el backend).
