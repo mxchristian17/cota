@@ -1,14 +1,15 @@
 import type { DocumentModel } from '../core/document/DocumentModel'
 import type { Entity } from '../core/document/types'
 import type { Command } from '../core/commands/types'
-import type { ScriptResult } from '../core/commands/CommandEngine'
+import type { CommandGuard, ScriptResult } from '../core/commands/CommandEngine'
 import { CATEGORIES } from '../core/ui/menus'
 import { paperSizeMm } from '../core/layout/paper'
 import { GUIDES } from './docs'
 import { parseScript } from '../core/commands/script'
-import { box3, describe, n, objectLine, p3 } from './describe'
+import { box3, data, describe, n, objectLine, p3 } from './describe'
 import { checkEntities, currentSpaceIds, measureText, warningLines, type GeometryWarning } from './checks'
 import { validateArgs } from './validate'
+import { commandGuard } from './policy'
 
 /**
  * Herramientas del agente: un único catálogo (JSON Schema) que usan el modo navegador y el modo Docker (AG-UI: el
@@ -99,7 +100,8 @@ export const AGENT_TOOLS: ToolDef[] = [
 /** Lo que el agente necesita de la app (el navegador lo implementa sobre el store; los tests, sobre el motor). */
 export interface AgentHost {
   doc: DocumentModel
-  runScript(text: string): Promise<ScriptResult>
+  /** Corre un lote; `guard` (política de sensibles) rechaza los comandos que el agente no puede correr. */
+  runScript(text: string, opts?: { guard?: CommandGuard }): Promise<ScriptResult>
   select(ids: string[]): void
   setProperties(ids: string[], patch: { layer?: string; color?: string; linetype?: string; lineweight?: number }): number
   undo(steps: number): void
@@ -149,7 +151,7 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
     case 'run_commands': {
       const before = new Map(doc.entities.map((e) => [e.id, JSON.stringify(e, noPixels)]))
       const script = String(args.script ?? '')
-      const r = await host.runScript(script)
+      const r = await host.runScript(script, { guard: commandGuard() })
       const inputs = parseScript(script)
       const after = doc.entities
       const created = after.filter((e) => !before.has(e.id))
@@ -282,9 +284,13 @@ function viewGeometry(doc: DocumentModel, e: Entity): string {
 const noPixels = (k: string, v: unknown): unknown => (k === 'data' && typeof v === 'string' && v.startsWith('data:') ? `(${v.length} chars of pixels)` : v)
 
 /** Propiedades de un objeto en JSON compacto (números cortos). */
+/** Claves de los parámetros con texto del dibujo: van marcadas como dato (`data`). */
+const DATA_KEYS = new Set(['text', 'textOverride', 'value', 'prompt', 'tag', 's'])
+
 function compact(e: Entity): string {
+  const field = (k: string, x: unknown): unknown => (DATA_KEYS.has(k) && typeof x === 'string' ? data(x, 1000) : round(noPixels(k, x)))
   const round = (v: unknown): unknown =>
-    typeof v === 'number' ? Number(n(v)) : Array.isArray(v) ? v.map(round) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'style').map(([k, x]) => [k, round(noPixels(k, x))])) : v
+    typeof v === 'number' ? Number(n(v)) : Array.isArray(v) ? v.map(round) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'style').map(([k, x]) => [k, field(k, x)])) : v
   const s = JSON.stringify({ id: e.id, type: e.type, layer: e.layer, ...(e.color ? { color: e.color } : {}), props: round(e.props) })
   return s.length > 4000 ? `${describe(e)} (parameters too long to show: ${s.length} chars)` : s
 }

@@ -7,6 +7,8 @@ export const AGENT_STORAGE = {
   settings: 'cota.agent.settings',
   /** localStorage: si la key se recuerda (`"remember"`) o vive sólo en memoria (`"session"`). */
   keyDecision: 'cota.agent.keyDecision',
+  /** localStorage: el aviso de privacidad del panel ya se leyó (`true`). */
+  privacy: 'cota.agent.privacy',
   /** IndexedDB (`core/io/idb.ts`): keys recordadas por proveedor. */
   keys: 'agent.keys',
   /** IndexedDB: conversaciones del modo navegador. */

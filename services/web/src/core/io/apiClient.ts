@@ -112,6 +112,14 @@ async function requestRaw(path: string, contentType: string, body: BodyInit): Pr
   return res
 }
 
+/** `GET /agent/usage`. `requests` = pasos del agente que pasaron los límites, salieran bien o no. */
+export interface AgentUsage {
+  today: { requests: number; tokens: number }
+  last_30_days: { requests: number; tokens: number }
+  rate_per_minute: number
+  daily_token_budget: number
+}
+
 export const api = {
   register: (email: string, password: string) =>
     request<UserProfile>('POST', '/auth/register', { email, password }),
@@ -140,9 +148,12 @@ export const api = {
   // Agente en modo servidor: cada llamada al modelo la hace el backend con la key guardada; las herramientas corren acá.
   agentStep: (body: { system: string; messages: unknown[]; tools: unknown[] }) =>
     request<{ text: string; tool_calls: Array<{ id: string; name: string; args: Record<string, unknown> }>; usage: { input: number; output: number }; raw?: unknown }>('POST', '/agent/step', body),
+  /** Uso del agente en modo servidor: hoy y los últimos 30 días UTC, con los límites (0 = sin límite). */
+  agentUsage: () => request<AgentUsage>('GET', '/agent/usage'),
   agentConversations: () => request<Array<{ id: string; title: string; messages: unknown[]; context: number; updated_at: string }>>('GET', '/agent/conversations'),
   putAgentConversation: (id: string, c: { title: string; messages: unknown[]; context: number }) =>
     request<{ id: string }>('PUT', `/agent/conversations/${encodeURIComponent(id)}`, c),
+  deleteAgentConversation: (id: string) => request<void>('DELETE', `/agent/conversations/${encodeURIComponent(id)}`),
   // Conversión DWG<->DXF (requiere binario en el backend).
   convertStatus: () => request<{ dwgToDxf: boolean; dxfToDwg: boolean }>('GET', '/convert/status'),
   dwgToDxf: (dwg: ArrayBuffer) =>

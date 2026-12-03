@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Page } from '@playwright/test'
+import { parseTrace, replayInPage } from '../../tools/replay-traceback.mjs'
 
 // El panel abre solo en la primera visita en pantallas anchas (≥ 1680 px, propuesta de interfaz 2026-11-17): estas
 // pruebas usan una ventana ancha; la última describe la ventana angosta, donde arranca cerrado.
@@ -54,6 +55,8 @@ test.describe('Cota agent panel (browser mode, own API key)', () => {
     await page.getByTestId('agent-send').click()
     // Modo preguntar (por defecto): el lote se muestra y corre al aprobarlo.
     await expect(page.getByTestId('agent-approve')).toContainText('CIRCLE 50,30 4')
+    // La vista previa corre sobre una copia del dibujo: se mira el dibujo cuando terminó.
+    await expect(page.getByTestId('agent-preview')).toContainText('Preview:')
     expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
     await page.getByTestId('agent-accept').click()
     await expect(page.getByTestId('agent-feed')).toContainText('Plate 100×60 with a Ø8 hole in the middle.')
@@ -261,6 +264,8 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
     const port = 19068 + Math.floor(Math.random() * 500)
     // Lo que hace OpenCode: arranca el puente y le habla MCP por stdio.
     const bridge = spawn(process.execPath, ['public/cota-mcp.mjs', '--port', String(port)])
+    // El puente anuncia su sesión al arrancar; el panel muestra el mismo código al pedir el OK.
+    const session = new Promise<string>((resolve) => bridge.stderr.on('data', (d) => /session ([0-9a-f]{8})/.exec(String(d)) && resolve(/session ([0-9a-f]{8})/.exec(String(d))![1])))
     const replies = new Map<number, (m: any) => void>()
     createInterface({ input: bridge.stdout }).on('line', (l) => {
       const m = JSON.parse(l)
@@ -280,7 +285,11 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
       await expect(page.getByTestId('agent-external-file')).toHaveAttribute('href', 'cota-mcp.mjs')
       await page.getByTestId('agent-external-port').fill(String(port))
       await page.getByTestId('agent-external-on').click()
+      await expect(page.getByTestId('agent-pair')).toContainText(`session ${await session}`, { timeout: 10_000 })
+      await expect(page.getByTestId('agent-external-bar')).toContainText('asks to connect')
+      await page.getByTestId('agent-pair-allow').click()
       await expect(page.getByTestId('agent-external-bar')).toContainText('External agent connected', { timeout: 10_000 })
+      await expect(page.getByTestId('agent-pair')).toHaveCount(0)
       // Con "Ask before running" (por defecto), el script del agente externo espera el OK en el panel.
       const drawn = rpc('tools/call', { name: 'run_commands', arguments: { script: 'RECTANGLE 0,0 100,60\nCIRCLE 50,30 4' } })
       await expect(page.getByTestId('agent-approve')).toContainText('CIRCLE 50,30 4')
@@ -300,9 +309,16 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
       expect(view.result.content.some((c: any) => c.type === 'image' && c.mimeType === 'image/png')).toBe(true)
       const q = await rpc('tools/call', { name: 'query_objects', arguments: { types: ['CIRCLE'] } })
       expect(q.result.content[0].text).toContain('CIRCLE center 50,30,0 r 4')
-      // Queda encendido al recargar; desconectar lo apaga.
+      // Queda encendido al recargar y reusa el token de la pestaña (no vuelve a preguntar); desconectar lo apaga.
       await page.reload()
       await expect(page.getByTestId('agent-external-bar')).toContainText('External agent connected', { timeout: 10_000 })
+      await expect(page.getByTestId('agent-pair')).toHaveCount(0)
+      // Otra pestaña no puede emparejarse con el mismo puente.
+      const other = await page.context().newPage()
+      await other.goto('/')
+      await other.getByTestId('agent-pair-allow').click({ timeout: 10_000 })
+      await expect(other.getByTestId('agent-external-bar')).toContainText('already paired with another Cota tab', { timeout: 10_000 })
+      await other.close()
       await page.getByTestId('agent-external-off').click()
       await expect(page.getByTestId('agent-external-bar')).toHaveCount(0)
     } finally {
@@ -319,6 +335,320 @@ test.describe('External agent (OpenCode, Claude Code…) through the Cota MCP br
     await page.getByTestId('agent-external-port').fill('19999') // sin puente: el pedido falla
     await page.getByTestId('agent-external-on').click()
     await expect(page.getByTestId('agent-external-bar')).toContainText('allow local network access', { timeout: 10_000 })
+  })
+})
+
+const said = (text: string) => ({ content: [{ type: 'text', text }], usage: { input_tokens: 100, output_tokens: 10 } })
+
+/** Key de mentira sólo para esta sesión (el proveedor está simulado). */
+async function sessionKey(page: Page) {
+  await page.getByTestId('agent-key').fill('sk-test-not-a-real-key')
+  await page.getByTestId('agent-save').click()
+  await page.getByTestId('agent-key-session').click()
+  await expect(page.getByTestId('agent-settings')).toHaveCount(0)
+}
+
+test.describe('Security and usage limits', () => {
+  test('the privacy notice says what is sent and, once read, stays hidden', async ({ page }) => {
+    await page.goto('/')
+    const notice = page.getByTestId('agent-privacy')
+    await expect(notice).toContainText('What is sent')
+    await expect(notice).toContainText('free tiers of some providers may use requests for training')
+    await page.getByTestId('agent-privacy-ok').click()
+    await expect(notice).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await expect(page.getByTestId('agent-privacy')).toHaveCount(0)
+  })
+
+  test('in Auto a batch with SAVE still asks first; a batch with AGENT is refused by the engine', async ({ page }) => {
+    const bodies = await fakeProvider(page, [
+      { content: [{ type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'CIRCLE 0,0 5\nQSAVE' } }], usage: { input_tokens: 100, output_tokens: 10 } },
+      { content: [{ type: 'tool_use', id: 't2', name: 'run_commands', input: { script: 'CIRCLE 0,0 7\nAGENT' } }], usage: { input_tokens: 100, output_tokens: 10 } },
+      { content: [{ type: 'text', text: 'Stopped there.' }], usage: { input_tokens: 100, output_tokens: 2 } },
+    ])
+    await page.goto('/')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await page.getByTestId('agent-key').fill('sk-test')
+    await page.getByTestId('agent-save').click()
+    await page.getByTestId('agent-key-remember').click()
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('a circle, then save')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-sensitive')).toContainText('SAVE writes a file. It always needs your OK, also in Auto.')
+    await page.getByTestId('agent-reject').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Stopped there.')
+    expect(bodies[1]).toContain('The user rejected this script')
+    expect(bodies[2]).toContain('AGENT is not allowed for the agent')
+    // Del lote rechazado no corrió nada; del bloqueado, sólo lo de antes de AGENT.
+    expect(await st<number[]>(page, "return s.doc.entities.map((e) => e.props.radius)")).toEqual([7])
+  })
+
+  test('with the server: the usage limit (429 limit) shows its wait and Continue', async ({ page }) => {
+    await page.route('**/api/auth/me', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, email: 'demo@example.com' }) }))
+    await page.route('**/api/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) }))
+    await page.route('**/api/ai/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ provider: 'anthropic', api_base: null, model: 'claude', has_key: true }) }))
+    await page.route('**/api/agent/conversations', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
+    await page.route('**/api/agent/conversations/*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"x"}' }))
+    let limited = true
+    await page.route('**/api/agent/step', (r) =>
+      limited
+        ? r.fulfill({
+            status: 429,
+            contentType: 'application/json',
+            headers: { 'x-agent-error': 'limit', 'retry-after': '40', 'access-control-expose-headers': 'Retry-After, X-Agent-Error' },
+            body: JSON.stringify({ detail: 'Too many agent steps: the limit is 30 per minute. Try again in 40 s.' }),
+          })
+        : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: 'Back again.', tool_calls: [], usage: { input: 10, output: 2 } }) }),
+    )
+    await page.goto('/')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await page.getByTestId('agent-input').fill('a circle')
+    await page.getByTestId('agent-send').click()
+    const err = page.getByTestId('agent-error')
+    await expect(err).toContainText('the limit is 30 per minute')
+    await expect(err).toContainText('Wait 40 s and press Continue.')
+    limited = false
+    await page.getByTestId('agent-continue').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Back again.')
+  })
+})
+
+/** El texto de TRACEBACK de la pestaña (el mismo módulo que usa la app, servido por Vite). */
+const traceText = (page: Page) =>
+  page.evaluate(async () => {
+    const url = '/src/core/session/traceLog.ts'
+    const m = await import(/* @vite-ignore */ url)
+    return m.formatTrace(m.traceLog.window('Lines', 5000), { test: 'observability' }) as string
+  })
+
+/** Repite un TRACEBACK en una pestaña nueva con `tools/replay-traceback.mjs` y devuelve cuántos objetos quedan. */
+async function replayed(page: Page, text: string) {
+  const other = await page.context().newPage()
+  await other.goto('/')
+  await other.waitForFunction(() => (window as any).__cotaStore)
+  const r = await replayInPage(other, parseTrace(text), 20)
+  const count = () => other.evaluate(() => (window as any).__cotaStore.getState().doc.entities.length as number)
+  return { other, notes: r.notes.filter((n) => !n.includes('selection differs')), agent: r.agent, count }
+}
+
+test.describe('Observability', () => {
+  test('the turn card shows calls, tokens and time; TRACEBACK has the turn and replays it, undo included', async ({ page }) => {
+    const twoBatches = {
+      content: [
+        { type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'RECTANGLE 0,0 @100,60' } },
+        { type: 'tool_use', id: 't2', name: 'run_commands', input: { script: 'CIRCLE 50,30 4' } },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 50 },
+    }
+    await fakeProvider(page, [twoBatches, said('Plate done.')])
+    await page.goto('/')
+    await sessionKey(page)
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('a plate with a hole')
+    await page.getByTestId('agent-send').click()
+    const usage = page.getByTestId('agent-turn').last().getByTestId('agent-turn-usage')
+    await expect(usage).toHaveText(/^2 calls · \d+(\.\d)? s · 1,160 tokens$/)
+    await expect(usage).toHaveAttribute('title', /^2 model calls: 1,100 input \+ 60 output tokens, \d+\.\d\d s$/)
+
+    const text = await traceText(page)
+    expect(text).toContain(' agent ["turn-start",{"turn":1,"provider":"anthropic"')
+    expect(text).toContain('"prompt":"a plate with a hole"')
+    expect(text).toContain(' runAgentScript ["RECTANGLE 0,0 @100,60"]')
+    expect(text).toContain(' agent ["result",{"turn":1,"tool":"run_commands","ok":true')
+    expect(text).toMatch(/ agent \["turn-end",\{"turn":1,"calls":2,"tokens":1160,"ms":\d+,"created":2,"changed":0,"deleted":0\}\]/)
+    expect(text).not.toContain('sk-test-not-a-real-key')
+    expect(text).not.toMatch(/ (previewScript|agentTurnBegin|agentTurnEnd|setAgentOverlay) /)
+
+    // La repetición deja el dibujo igual y el turno es un solo paso de deshacer, como en la pestaña original.
+    const first = await replayed(page, text)
+    expect(first.notes).toEqual([])
+    expect(first.agent.map((a) => a.split(' ')[1])).toEqual(['turn-start', 'result', 'result', 'turn-end'])
+    expect(await first.count()).toBe(2)
+    await first.other.evaluate(() => (window as any).__cotaStore.getState().undo())
+    expect(await first.count()).toBe(0)
+    await first.other.close()
+
+    await page.getByTestId('agent-turn-undo').click()
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    const undone = await traceText(page)
+    expect(undone).toContain(' agent ["undo-turn",{"turn":1}]')
+    const second = await replayed(page, undone)
+    expect(second.notes).toEqual([])
+    expect(await second.count()).toBe(0)
+  })
+
+  test('with the server: the settings show the usage of today and of the last 30 days', async ({ page }) => {
+    await page.route('**/api/auth/me', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, email: 'demo@example.com' }) }))
+    await page.route('**/api/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) }))
+    await page.route('**/api/ai/config', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ provider: 'anthropic', api_base: null, model: 'claude', has_key: true }) }))
+    await page.route('**/api/agent/conversations', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
+    const usage = { today: { requests: 12, tokens: 3400 }, last_30_days: { requests: 140, tokens: 51000 }, rate_per_minute: 30, daily_token_budget: 50000 }
+    await page.route('**/api/agent/usage', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(usage) }))
+    await page.goto('/')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await page.getByTestId('agent-settings-btn').click()
+    const box = page.getByTestId('agent-usage')
+    await expect(box.getByTestId('agent-usage-today')).toHaveText('Today: 12 steps · 3,400 of 50,000 tokens')
+    await expect(box.getByTestId('agent-usage-month')).toHaveText('Last 30 days: 140 steps · 51,000 tokens')
+    await expect(box).toContainText('Limits: 30 steps per minute and 50,000 tokens per day (UTC days).')
+  })
+
+  test('in browser mode the settings do not ask the server for usage', async ({ page }) => {
+    let asked = false
+    await page.route('**/api/agent/usage', (r) => {
+      asked = true
+      return r.abort()
+    })
+    await page.goto('/')
+    await expect(page.getByTestId('agent-settings')).toBeVisible()
+    await expect(page.getByTestId('agent-usage')).toHaveCount(0)
+    expect(asked).toBe(false)
+  })
+})
+
+test.describe('Review, accept and undo', () => {
+  test('Ask previews the batch as a ghost; Reject leaves no trace in the drawing, undo, selection or saved state', async ({ page }) => {
+    await fakeProvider(page, [plate, said('Ok, tell me what to change.'), plate, said('Ok.')])
+    await page.goto('/')
+    await expect(page.getByTestId('command-input')).toBeVisible()
+    await sessionKey(page)
+    const output = await st<number>(page, 'return s.output.length')
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 2 created.')
+    expect(await st<string>(page, "const o = s.agentOverlay; return o.tone + ' ' + o.ghosts.map((e) => e.type).sort().join(',')")).toBe('preview CIRCLE,RECTANGLE')
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    expect(await st<boolean>(page, 'return s.isDirty()')).toBe(false)
+    expect(await st<number>(page, 'return s.output.length')).toBe(output) // la vista previa no escribe en la línea de comandos
+    // Esc (con el foco en la tarjeta) rechaza.
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('agent-feed')).toContainText('Ok, tell me what to change.')
+    expect(await st<unknown>(page, 'return s.agentOverlay')).toBeNull()
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    expect(await st<boolean>(page, 'return s.isDirty()')).toBe(false)
+    // Con un objeto elegido: la selección y la pila de deshacer quedan como estaban.
+    await st(page, "s.runScript('LINE 0,0 10,0 \"\"', { finish: 'cancel', fresh: true })")
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(1)
+    const id = await st<string>(page, 'return s.doc.entities[0].id')
+    await page.evaluate((x) => (window as any).__cotaStore.setState({ selection: [x] }), id)
+    await page.getByTestId('agent-input').fill('plate again')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 2 created.')
+    expect(await st<string[]>(page, 'return s.selection')).toEqual([id])
+    await page.getByTestId('agent-reject').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Ok.')
+    expect(await st<string[]>(page, 'return s.selection')).toEqual([id])
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(1)
+    await st(page, 's.undo()')
+    expect(await st<string>(page, 'return s.output.at(-1)')).toBe('Undo: selection.')
+    await st(page, 's.undo()')
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+  })
+
+  test('a batch with a command that acts outside the drawing is shown as text only', async ({ page }) => {
+    await fakeProvider(page, [{ content: [{ type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'ZOOM E' } }], usage: { input_tokens: 10, output_tokens: 2 } }, said('Ok.')])
+    await page.goto('/')
+    await expect(page.getByTestId('command-input')).toBeVisible()
+    await sessionKey(page)
+    await page.getByTestId('agent-input').fill('zoom')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-preview')).toHaveText('ZOOM acts outside the drawing or on the view: no preview.')
+    expect(await st<unknown>(page, 'return s.agentOverlay')).toBeNull()
+    await page.getByTestId('agent-reject').click()
+  })
+
+  test('Enter runs; the turn card sums it up, shows it and undoes the whole turn in one step', async ({ page }) => {
+    const twoBatches = {
+      content: [
+        { type: 'tool_use', id: 't1', name: 'run_commands', input: { script: 'RECTANGLE 0,0 @100,60' } },
+        { type: 'tool_use', id: 't2', name: 'run_commands', input: { script: 'CIRCLE 50,30 4' } },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 50 },
+    }
+    const bodies = await fakeProvider(page, [twoBatches, said('Plate done.'), said('Sure.'), plate, said('Again.')])
+    await page.goto('/')
+    const input = page.getByTestId('command-input')
+    await expect(input).toBeVisible()
+    await sessionKey(page)
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').click()
+    for (const n of [1, 2]) {
+      await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 1 created.')
+      await expect(page.getByTestId('agent-accept')).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(n)
+    }
+    const card = page.getByTestId('agent-turn').last()
+    await expect(card).toContainText('Created: 1 CIRCLE, 1 RECTANGLE')
+    await expect(card.getByTestId('agent-turn-usage')).toContainText('1,160 tokens')
+    // Resaltado temporal al terminar y con "Show".
+    expect(await st<string>(page, 'return s.agentOverlay?.tone')).toBe('touched')
+    await card.getByTestId('agent-turn-show').click()
+    expect(await st<number>(page, 'return s.agentOverlay.marks.length')).toBe(2)
+    await card.getByTestId('agent-turn-undo').click()
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    await expect(card.getByTestId('agent-turn-undone')).toBeVisible()
+    expect(await st<string>(page, 'return s.output.at(-1)')).toBe('Undo: AGENT turn.')
+    // El próximo mensaje le avisa al modelo que el turno se deshizo.
+    await page.getByTestId('agent-input').fill('thanks')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Sure.')
+    expect(bodies.at(-1)).toContain('I undid your last turn')
+    await expect(page.getByTestId('agent-feed')).not.toContainText('I undid your last turn')
+    // Con un cambio encima, "Undo turn" queda deshabilitado y dice por qué.
+    await page.getByTestId('agent-mode').selectOption('auto')
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Again.')
+    await st(page, "s.runScript('LINE 0,0 5,5 \"\"', { finish: 'cancel', fresh: true })")
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(3)
+    const last = page.getByTestId('agent-turn').last()
+    await expect(last.getByTestId('agent-turn-undo')).toBeDisabled()
+    await expect(last.getByTestId('agent-turn-why')).toHaveText('The drawing changed after this turn: undo those changes first.')
+  })
+})
+
+test.describe('Agent conversations on a phone', () => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { defaultBrowserType: _browser, ...phone } = devices['Pixel 5']
+  test.use(phone)
+  test('preview and Run, undo the turn, then rename, export without keys and delete the conversation', async ({ page }) => {
+    await fakeProvider(page, [plate, said('Plate done.')])
+    await page.goto('/')
+    await page.getByTestId('m-menu').tap()
+    await page.getByTestId('m-full-editor').tap()
+    const input = page.getByTestId('command-input')
+    await expect(input).toBeVisible()
+    await input.fill('AGENT')
+    await input.press('Enter')
+    await expect(page.getByTestId('agent-panel')).toBeVisible()
+    await sessionKey(page)
+    await page.getByTestId('agent-input').fill('plate')
+    await page.getByTestId('agent-send').tap()
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 2 created.')
+    await page.getByTestId('agent-accept').tap()
+    await expect(page.getByTestId('agent-feed')).toContainText('Plate done.')
+    await page.getByTestId('agent-turn-undo').tap()
+    await expect.poll(() => st<number>(page, 'return s.doc.entities.length')).toBe(0)
+    await page.getByTestId('agent-rename').tap()
+    await page.getByTestId('agent-rename-input').fill('Placa base')
+    await page.getByTestId('agent-rename-save').tap()
+    await expect(page.getByTestId('agent-convs').locator('option:checked')).toHaveText('Placa base')
+    const download = page.waitForEvent('download')
+    await page.getByTestId('agent-export').tap()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('placa-base.json')
+    const json = await (await file.createReadStream()).toArray().then((c) => Buffer.concat(c).toString('utf8'))
+    expect(json).not.toContain('sk-test-not-a-real-key')
+    expect(JSON.parse(json)).toMatchObject({ format: 'cota-agent-conversation', title: 'Placa base', evalCase: { prompt: 'plate' } })
+    await page.getByTestId('agent-delete').tap()
+    await page.getByTestId('agent-delete-confirm').tap()
+    await expect(page.getByTestId('agent-convs').locator('option')).toHaveCount(1) // sólo "New conversation"
+    await page.reload() // el editor completo quedó elegido
+    await page.getByTestId('command-input').fill('AGENT')
+    await page.getByTestId('command-input').press('Enter')
+    await expect(page.getByTestId('agent-convs').locator('option')).toHaveCount(1)
   })
 })
 

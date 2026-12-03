@@ -2,8 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-#: Clase de una falla del proveedor en `/agent/step` (cabecera `X-Agent-Error`; el navegador la usa en `errors.ts`).
-AgentErrorCode = Literal["auth", "quota", "context_overflow", "network", "provider"]
+#: Clase de una falla del proveedor (o `limit`: límite de uso propio) en `/agent/step` (cabecera `X-Agent-Error`; el navegador la usa en `errors.ts`).
+AgentErrorCode = Literal["auth", "quota", "context_overflow", "network", "provider", "limit"]
 
 
 class AgentStepIn(BaseModel):
@@ -26,6 +26,21 @@ class AgentStepOut(BaseModel):
     usage: dict[str, int]
     #: Respuesta del modelo serializada por pydantic-ai: el navegador la devuelve en la próxima vuelta (firmas, ids).
     raw: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AgentUsagePeriod(BaseModel):
+    #: Pasos del agente (llamadas al modelo) que pasaron los límites, salgan bien o no.
+    requests: int
+    tokens: int
+
+
+class AgentUsageOut(BaseModel):
+    """`GET /agent/usage`: hoy y los últimos 30 días UTC (hoy incluido), con los límites (0 = sin límite)."""
+
+    today: AgentUsagePeriod
+    last_30_days: AgentUsagePeriod
+    rate_per_minute: int
+    daily_token_budget: int
 
 
 class ConversationIn(BaseModel):

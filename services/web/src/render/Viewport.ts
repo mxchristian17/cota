@@ -10,6 +10,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import type { Pt, Vec3 } from '../core/math'
 import type { AttDisp, BlockDef, DimensionEntity, Entity, Layer, MeshEntity, SolidEntity } from '../core/document/types'
 import { PREVIEW_COLORS, type PreviewShape } from '../core/preview'
+import { viewportsHeld, type AgentOverlay } from './agentOverlay'
 import { ExpandMemo, expandEntities } from '../core/editing/block'
 import { entityOutline } from '../core/editing/bounds'
 import { meshEdgeBox } from '../core/editing/mesh'
@@ -67,6 +68,8 @@ function distToSegment(p: Pt, a: Pt, b: Pt): number {
 
 export interface ViewportData {
   revision: number
+  /** Fantasma del lote del agente por aprobar o resaltado de lo que tocó su turno. */
+  agentOverlay?: AgentOverlay | null
   entities: Entity[]
   /** Tabla de bloques (para expandir las inserciones a geometría de mundo). */
   blocks: BlockDef[]
@@ -319,6 +322,15 @@ export class Viewport {
   private silhouetteKey = ''
   private silhouetteMs = 0
   private readonly previewGroup = new THREE.Group()
+  /** Fantasma y marcas del agente, encima del dibujo y fuera del pick. */
+  private readonly agentGroup = new THREE.Group()
+  private readonly agentMats = {
+    ghost: this.agentMaterials(0x34d399),
+    remove: this.agentMaterials(0xf87171),
+    touched: this.agentMaterials(0xfbbf24),
+  }
+  private lastOverlay: AgentOverlay | null = null
+  private lastOverlayRev = -1
   private readonly snapGroup = new THREE.Group()
   /** UCS dinámica (DUCS): cara plana de un sólido bajo el cursor y su resaltado. */
   private ducsFace: FaceHit | null = null
@@ -356,7 +368,13 @@ export class Viewport {
   /** Un material por programa de shader, para que el programa no se destruya (ver `releaseMaterial`). */
   private readonly keptMaterials = new Map<string, THREE.Material>()
   /** Materiales compartidos por los overlays: viven lo que el viewport (se liberan en `dispose`). */
-  private readonly overlayMaterials = new Set<THREE.Material>([this.previewMaterial, this.snapMaterial, this.trackMaterial, ...this.gripMaterials.values()])
+  private readonly overlayMaterials = new Set<THREE.Material>([
+    this.previewMaterial,
+    this.snapMaterial,
+    this.trackMaterial,
+    ...this.gripMaterials.values(),
+    ...Object.values(this.agentMats).flatMap((m) => [m.line, m.fill]),
+  ])
   private readonly raycaster = new THREE.Raycaster()
   private previewProvider: ((cursor: Pt) => PreviewShape[]) | null = null
   private data: ViewportData | null = null
@@ -508,10 +526,11 @@ export class Viewport {
     // las caras con distinta orientación nunca quedan del mismo tono, se mire desde donde se mire.
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.45))
     this.scene.add(this.keyLight, this.keyLight.target, this.fillLight, this.fillLight.target)
-    this.scene.add(this.entityGroup, this.selOverlay, this.silhouetteGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup)
+    this.scene.add(this.entityGroup, this.selOverlay, this.silhouetteGroup, this.agentGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup)
     this.ducsGroup.renderOrder = 11
     // Overlays por encima de la geometría: preview < glifos de snap < grips.
     this.previewGroup.renderOrder = 10
+    this.agentGroup.renderOrder = 9
     this.snapGroup.renderOrder = 11
     this.gripGroup.renderOrder = 12
 
@@ -1655,7 +1674,7 @@ export class Viewport {
     const want = far ? new THREE.Vector3(Math.round(c.x / 1000) * 1000, Math.round(c.y / 1000) * 1000, Math.round(c.z / 1000) * 1000) : new THREE.Vector3()
     if (want.distanceTo(this.origin) <= ORIGIN_FAR) return
     this.origin.copy(want)
-    for (const g of [this.entityGroup, this.selOverlay, this.silhouetteGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup]) {
+    for (const g of [this.entityGroup, this.selOverlay, this.silhouetteGroup, this.agentGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup]) {
       g.position.copy(this.origin)
       g.updateMatrixWorld(true)
     }
@@ -3897,6 +3916,57 @@ export class Viewport {
     }
   }
 
+  /** Materiales de un tono del agente: líneas y caras, siempre encima. */
+  private agentMaterials(color: number): { line: THREE.LineBasicMaterial; fill: THREE.MeshBasicMaterial } {
+    return {
+      line: new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false }),
+      fill: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false, side: THREE.DoubleSide }),
+    }
+  }
+
+  /** Rehace el fantasma y las marcas del agente si cambiaron (o si cambió el dibujo, por las marcas). */
+  private syncAgentOverlay(data: ViewportData): void {
+    const o = data.agentOverlay ?? null
+    if (o === this.lastOverlay && (!o || this.lastOverlayRev === this.lastRevision)) return
+    this.lastOverlay = o
+    this.lastOverlayRev = this.lastRevision
+    this.disposeGroup(this.agentGroup)
+    if (o) {
+      const layerMap = new Map(data.layers.map((l) => [l.id, l]))
+      const want = new Set(o.marks)
+      if (want.size) this.addAgentObjects((this.expanded ?? []).filter((e) => want.has(e.id)), layerMap, o.tone === 'preview' ? this.agentMats.remove : this.agentMats.touched)
+      if (o.ghosts.length) this.addAgentObjects(expandEntities(o.ghosts, data.blocks, { attdisp: data.attdisp }), layerMap, this.agentMats.ghost)
+    }
+    this.invalidate()
+  }
+
+  /**
+   * Arma los objetos como el dibujo y los pasa al grupo del agente con su tono. Los textos y las cotas no: llevan
+   * etiquetas propias fuera del grupo (como en `overlayable`).
+   */
+  private addAgentObjects(list: Entity[], layerMap: Map<string, Layer>, mats: { line: THREE.Material; fill: THREE.Material }): void {
+    const from = this.entityGroup.children.length
+    for (const e of list) if (e.type !== 'TEXT' && e.type !== 'ATTDEF' && e.type !== 'DIMENSION') this.buildEntity(e, layerMap, new Set())
+    const tint = (mats.line as THREE.LineBasicMaterial).color
+    for (const c of this.entityGroup.children.slice(from)) {
+      this.entityGroup.remove(c)
+      c.traverse((obj) => {
+        obj.renderOrder = 9
+        const m = obj as THREE.Mesh
+        const own = m.material as THREE.Material | undefined
+        if (!own || Array.isArray(own) || obj instanceof THREE.Points) return
+        if (obj instanceof THREE.Line) m.material = mats.line
+        else if ((own as THREE.MeshBasicMaterial).map) {
+          const t = own.clone() as THREE.MeshBasicMaterial
+          t.color = tint.clone()
+          t.depthTest = false
+          m.material = t
+        } else if (obj instanceof THREE.Mesh) m.material = mats.fill
+      })
+      this.agentGroup.add(c)
+    }
+  }
+
   /** ¿Se puede resaltar sin rehacer los lotes? Los textos y las cotas llevan etiquetas propias: con ellos, no. */
   private overlayable(ids: string[]): boolean {
     const want = new Set(ids)
@@ -3907,6 +3977,8 @@ export class Viewport {
     // Todo el cuerpo va protegido: un error puntual (geometría degenerada, etc.) NUNCA debe
     // detener el loop de animación y congelar el viewport. Pase lo que pase, se re-agenda el RAF.
     try {
+      // La vista previa del agente corre un lote sobre una copia del dibujo: la vista sigue con el original.
+      if (viewportsHeld()) return
       this.data = this.provider?.() ?? null
       if (this.spin && !this.dragging) {
         this.orbitView(this.spin.dx, this.spin.dy)
@@ -3950,7 +4022,10 @@ export class Viewport {
         this.lastPromptKey = promptKey
         this.invalidate()
       }
-      if (data) this.syncScene(data)
+      if (data) {
+        this.syncScene(data)
+        this.syncAgentOverlay(data)
+      }
 
       // Cambio de cámara (orientación + pan + zoom + tamaño) → re-dibujar.
       const c = this.controller
@@ -4042,6 +4117,7 @@ export class Viewport {
     for (const t of this.imageTextures.values()) t.tex.dispose()
     this.imageTextures.clear()
     this.disposeGroup(this.previewGroup)
+    this.disposeGroup(this.agentGroup)
     this.disposeGroup(this.snapGroup)
     this.disposeGroup(this.gripGroup)
     this.clearDimLabels()

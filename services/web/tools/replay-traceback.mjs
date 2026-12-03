@@ -9,7 +9,10 @@
  *
  * Abre el dibujo de la instantánea y llama cada acción del store con sus argumentos, en orden.
  * `view` restaura la cámara; `selection` y `error` son informativos y se comparan o se muestran.
- * Al final imprime las diferencias de selección y, con `--json`, guarda el dibujo resultante.
+ * Los eventos `agent` marcan los turnos del agente: `turn-start`/`turn-end` envuelven sus lotes
+ * (`runAgentScript`) con `agentTurnBegin`/`agentTurnEnd`, así cada turno vuelve a ser un paso de deshacer, y
+ * `undo-turn` llama a `undoAgentTurn`; `result` y `error` sólo se muestran.
+ * Al final imprime las diferencias de selección, los eventos del agente y, con `--json`, guarda el dibujo resultante.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
@@ -28,13 +31,28 @@ export function parseTrace(text) {
   return { events, doc: JSON.parse(lines[dr + 1]) }
 }
 
-/** Repite los eventos en la página (ya cargada, con `window.__cotaStore`). Devuelve el dibujo final y avisos. */
+/**
+ * Repite los eventos en la página (ya cargada, con `window.__cotaStore`). Devuelve el dibujo
+ * final, avisos y los eventos del agente.
+ */
 export async function replayInPage(page, trace, pauseMs = 40) {
   return page.evaluate(
     async ({ doc, events, pauseMs }) => {
       const store = window.__cotaStore
       const wait = (ms) => new Promise((r) => setTimeout(r, ms))
       const notes = []
+      const agent = []
+      /** Turnos del agente por número: su marca de comienzo y su paso de deshacer. */
+      const turns = new Map()
+      const agentEvent = (s, time, kind, data) => {
+        agent.push(`${time} ${kind} ${JSON.stringify(data)}`)
+        if (kind === 'turn-start') turns.set(data.turn, { start: s.agentTurnBegin() })
+        else if (kind === 'turn-end' && turns.has(data.turn)) turns.get(data.turn).undo = s.agentTurnEnd(turns.get(data.turn).start)
+        else if (kind === 'undo-turn') {
+          const undo = turns.get(data.turn)?.undo
+          if (!undo || !s.undoAgentTurn(undo)) notes.push(`${time} agent turn ${data.turn} could not be undone`)
+        }
+      }
       store.getState().doc.load(doc)
       store.getState().redraw()
       await wait(300)
@@ -46,6 +64,10 @@ export async function replayInPage(page, trace, pauseMs = 40) {
           continue
         }
         if (e.a === 'error') continue
+        if (e.a === 'agent') {
+          agentEvent(s, e.time, e.args[0], e.args[1] ?? {})
+          continue
+        }
         if (e.a === 'view') {
           s.activeViewport?.restoreView(e.args[1])
           continue
@@ -64,7 +86,7 @@ export async function replayInPage(page, trace, pauseMs = 40) {
         await wait(pauseMs)
       }
       await wait(300)
-      return { doc: store.getState().doc.toJSON(), notes }
+      return { doc: store.getState().doc.toJSON(), notes, agent }
     },
     { ...trace, pauseMs },
   )
@@ -88,8 +110,9 @@ if (isMain) {
   page.on('console', (m) => m.type() === 'error' && console.log('[page error]', m.text()))
   await page.goto(opt('--url') ?? 'http://localhost:5173/')
   await page.waitForFunction(() => window.__cotaStore)
-  const { doc, notes } = await replayInPage(page, trace)
+  const { doc, notes, agent } = await replayInPage(page, trace)
   console.log(`Replayed ${trace.events.length} event(s).`)
+  for (const a of agent) console.log(`[agent] ${a}`)
   for (const n of notes) console.log(n)
   if (opt('--shot')) await page.screenshot({ path: opt('--shot') })
   if (opt('--json')) writeFileSync(opt('--json'), JSON.stringify(doc))

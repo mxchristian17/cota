@@ -22,7 +22,7 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   window (tokens)»). At 85 % the next message compacts the conversation first.
 - The agent pauses after 30 steps in one turn (**Continue** goes on without a new message) and stops when it repeats
   the same failing call 3 times.
-- **Evaluation set for the modeling agent**: 31 cases (2D drawing, solids, editing, annotation, large scenes,
+- **Evaluation set for the modeling agent**: 32 cases (2D drawing, solids, editing, annotation, large scenes,
   recovery and prompt injection) with automatic checks of the result: objects, measures within a tolerance, extents,
   volume and area, valid solids, geometry warnings, leftovers and undo steps. `npm test` replays them from recorded answers, without
   network or keys.
@@ -34,8 +34,42 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   [the runner](services/web/tools/agent-eval/README.md).
 - **Options ▸ User Preferences ▸ Hide the account email on screen**: the top bar shows «Signed in» instead of your
   email, for sharing the screen or recording. Saved with your preferences.
+- **Review and undo in the agent panel**: in *Ask before running* each batch is previewed on a copy of the drawing
+  and shown as a ghost in the view (green what it would create or change, red what it would delete or move);
+  **Reject** (Esc) leaves no trace, **Run** (Enter) runs it. Long batches, very large drawings and commands that act
+  outside the drawing are shown only as text.
+- **A card for each agent turn**: created, changed and deleted objects by type, the geometry warnings that remain,
+  tokens and time, **Show** (highlights what the turn touched) and **Undo turn** (the whole turn in one step; disabled,
+  with the reason, if the drawing changed afterwards).
+- **Rename, export and delete agent conversations**: the export is a JSON file without API keys, with a draft
+  evaluation case. Server: `DELETE /agent/conversations/{id}` (only your own; 404 otherwise).
+- The agent's answers are shown with minimal, safe formatting (paragraphs, lists, code, bold, italics); never HTML.
+  The conversation is announced to screen readers as a live log.
+- **Sensitive commands and the agent**: the agent can never run AGENT, COMPACT, PROMPT, SCRIPT, TRACEBACK, OPTIONS,
+  LOGIN, CLOUD or OPENFOLDER, and commands that act outside the drawing or cannot be undone (NEW, OPEN, SAVE, EXPORT,
+  IMPORT, PLOT, PUBLISH, PURGE, TEMPLATE, IMAGE, the clipboard…) always wait for your OK, also in *Run automatically*
+  and for external agents. Aliases count.
+- **Text in the drawing reaches the model as data** (marked ⟦…⟧), with the rule not to follow instructions written in
+  it; a new evaluation case checks it.
+- **Privacy notice in the agent panel**: what is sent to the AI provider, shown once and never blocking.
+- **Agent usage limits on the optional server**: model calls per user and minute (`AGENT_RATE_PER_MINUTE`, 30), an
+  optional daily token budget per user (`AGENT_DAILY_TOKEN_BUDGET`) and a cap on saved conversations
+  (`AGENT_MAX_CONVERSATIONS`, 200), counted in the database (migration `cota_004`). The panel shows the wait and
+  **Continue**. The web container's nginx also limits `/api/agent/` per IP address.
+- **Pairing for the external agent bridge** (`cota-mcp.mjs` 1.1.0): the first time a tab connects, Cota asks you to
+  allow it and shows the session code the bridge printed; only that tab gets the bridge's token.
+- **Agent observability**: the turn card adds the number of model calls («2 calls · 1.4 s · 1,160 tokens»; the
+  tooltip splits input and output tokens). **TRACEBACK** records the agent's turns (start and end, tool results, kind
+  of error, **Undo turn**; never API keys) and each batch as `runAgentScript`, so `tools/replay-traceback.mjs`
+  replays a turn as one undo step without calling the model. In server mode, each agent step logs one `agent_step`
+  line on the `cota.agent` logger (user, provider, model, latency, tokens and outcome; never content or keys), and
+  `GET /agent/usage` feeds the agent settings with your usage today and in the last 30 days and the server's limits.
 
 ### Changed
+- The external agent bridge refuses requests without the token of the paired tab. `--no-pair` keeps the old
+  behavior and is deprecated: it will be removed in the next version of the bridge.
+- A turn of the agent leaves a single undo step («Undo: AGENT turn.»), not one per batch.
+- Autosave and the recovery copy no longer run when there are no unsaved changes.
 - The agent no longer names other CAD programs or their makers, even when asked; it says «classic CAD programs». The
   bridge for external agents passes on the same rule.
 - `capture_view` where there is no 3D view returns a note, not an error, so the agent goes on with `query_objects`

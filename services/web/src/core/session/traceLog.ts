@@ -8,7 +8,7 @@
 export interface TraceEvent {
   /** Hora (ms desde 1970). */
   t: number
-  /** Acción del store (o `view`/`selection`/`error`, informativos). */
+  /** Acción del store (o `view`/`selection`/`error`, informativos, o `agent`: ver `traceAgent`). */
   a: string
   args: unknown[]
 }
@@ -129,6 +129,8 @@ export function formatTrace(
     `# events: ${w.events.length} (${w.fromCheckpoint} before the requested window, to start from the snapshot)`,
     '# replay: open the drawing at the end, then call each store action with its arguments in order',
     '#   (useStore.getState()[a](...args)); `view` restores a camera, `selection` and `error` are informative.',
+    '#   `agent` marks an agent turn (turn-start, turn-end, undo-turn: the replay calls agentTurnBegin/agentTurnEnd/',
+    '#   undoAgentTurn) and its results and errors (informative); its batches are the `runAgentScript` events.',
     '',
     '== EVENTS (UTC time, action, arguments) ==',
     ...w.events.map((e) => `${hhmmss(e.t)} ${e.a} ${JSON.stringify(e.args)}`),
@@ -145,4 +147,21 @@ let snapshotOf: () => unknown = () => null
 export const traceLog = new TraceLog(() => snapshotOf())
 export function setTraceSnapshot(fn: () => unknown): void {
   snapshotOf = fn
+}
+
+/**
+ * Eventos del agente en TRACEBACK, como `agent [tipo, datos]`. `turn-start`, `turn-end` y `undo-turn`
+ * (con el número de turno de la pestaña) le dicen al replay dónde empieza y termina cada turno, que es un paso de
+ * deshacer; `result` y `error` son informativos. Los lotes van aparte, como la acción `runAgentScript` del store.
+ * Nunca llevan keys: sólo proveedor, modelo, modo, el pedido y resúmenes cortos.
+ */
+export type AgentTraceKind = 'turn-start' | 'turn-end' | 'undo-turn' | 'result' | 'error'
+
+/** Tope de cada texto de un evento del agente (el pedido, un resultado, un error). */
+export const AGENT_TRACE_TEXT = 300
+
+export function traceAgent(kind: AgentTraceKind, data: Record<string, string | number | boolean>): void {
+  const safe: Record<string, string | number | boolean> = {}
+  for (const [k, v] of Object.entries(data)) safe[k] = typeof v === 'string' && v.length > AGENT_TRACE_TEXT ? `${v.slice(0, AGENT_TRACE_TEXT)}…` : v
+  traceLog.record('agent', [kind, safe])
 }

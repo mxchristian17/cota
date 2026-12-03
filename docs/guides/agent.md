@@ -9,9 +9,11 @@ key** (Anthropic, OpenAI, Google Gemini, OpenRouter —for DeepSeek, Kimi, GLM a
 API); Cota has none. The key goes only from your browser to that provider. The first time, Cota asks whether to
 remember it in this browser, explaining the risk, and keeps that choice.
 
-- **Ask before running** (default) shows each batch of commands and runs it only when you press Run;
-  **Run automatically** lets the agent work alone. Each batch is one undo step.
-- Conversations are kept in the browser and listed at the top of the panel.
+- **Ask before running** (default) shows each batch of commands, with a preview in the view, and runs it only when
+  you press Run; **Run automatically** lets the agent work alone. A whole turn of the agent is one undo step (see
+  [Review and undo](#review-and-undo)).
+- Conversations are kept in the browser and listed at the top of the panel, where you can rename, export and delete
+  them.
 - Closed, it leaves a narrow **Agents** tab at the right edge to open it again; **Options ▸ User Preferences** hides
   the tab. Whether it is open, and the tab, are saved with your preferences (in your account when signed in).
 - The bar shows how much of the model's context is used; **Compact** (or the **COMPACT** command) replaces the
@@ -24,6 +26,25 @@ remember it in this browser, explaining the risk, and keeps that choice.
 
 - **PROMPT** (alias `AI`) asks for your request and opens the agent panel with it written in the message box, so you
   can review it and press Send.
+
+## Review and undo
+
+- **Preview:** in *Ask before running*, each batch is tried first on a copy of the drawing and shown in the view as a
+  ghost: green for what it would create or how a changed object would end up, red for what it would delete or move
+  away. **Run** (Enter) runs it; **Reject** (Esc) leaves no trace: no undo step, no command line output, and the
+  selection, the saved state, the system variables and the remembered values stay as they were. Long batches,
+  drawings of more than 20,000 objects, batches that touch more than 2,000 objects and commands that act outside the
+  drawing or on the view (save, export, view, UCS…) are shown only as text, with the reason.
+- **Turn card:** at the end of each turn the agent leaves a card with what it created, changed and deleted (by type),
+  the geometry warnings that remain, model calls, tokens and time («2 calls · 1.4 s · 1,160 tokens»; its tooltip
+  splits input and output tokens). **Show** selects and highlights what it touched; **Undo turn**
+  undoes the whole turn in one step («Undo: AGENT turn.»). It is disabled, with the reason, once the drawing changed
+  after the turn. Cards are kept only in this session.
+- **Conversations:** **Rename** gives a conversation a name; **Export** downloads it as JSON, without API keys (it
+  includes a draft evaluation case); **Delete** removes it (the drawing keeps what was built). With the optional
+  server, deleting removes it from your account too (`DELETE /agent/conversations/{id}`).
+- The agent's text is shown with minimal, safe formatting (paragraphs, lists, code, bold and italics); HTML is never
+  rendered.
 
 ## Geometry checks
 
@@ -49,6 +70,7 @@ The panel says what happened and offers the button that fixes it:
 | --- | --- |
 | The provider rejected the API key | **Settings**: check the key or get a new one, then send again. |
 | Rate limit or quota reached | Wait the time shown (when the provider gives one) and press **Continue**, or switch model. |
+| The server's agent usage limit was reached (optional server) | Wait the time shown and press **Continue**; see [Safety and limits](#safety-and-limits). |
 | The conversation no longer fits in the model's context | **Compact** summarizes it so you can go on. |
 | The provider could not be reached | Check the connection and press **Continue**; if the provider blocks browsers, use OpenRouter or the optional server. |
 | The provider answered with an error or an empty answer | **Continue** tries again, or switch model. |
@@ -57,6 +79,32 @@ The panel says what happened and offers the button that fixes it:
 
 Tool calls with invalid arguments are not run: the model gets the problem and corrects the call. Provider messages
 are shortened; with the optional server, the browser only gets the kind of problem, never the provider's message.
+
+**Reporting a problem with a turn:** **TRACEBACK** (Help menu) also records the agent's turns: where each one starts
+(provider, model, mode and your message) and ends (model calls, tokens, time and what it created, changed and
+deleted), the first line of each tool result, the kind of error and **Undo turn**. Each batch of commands is in the
+file with its text, so `tools/replay-traceback.mjs` replays the turn on the same drawing, as one undo step, without
+calling the model. API keys are never logged. See [TRACEBACK](../reference/help.md#traceback).
+
+## Safety and limits
+
+- **Sensitive commands:** the agent can never run AGENT, COMPACT, PROMPT, SCRIPT, TRACEBACK, OPTIONS, LOGIN, CLOUD
+  or OPENFOLDER (a batch that uses one stops with «… is not allowed for the agent»). Commands that act outside the
+  drawing or cannot be undone (NEW, OPEN, CLOSE, SAVE, EXPORT, SOLIDEXPORT, IMPORT, PLOT, PUBLISH, PURGE, TEMPLATE,
+  IMAGE and the clipboard) always wait for your OK, also in **Run automatically** and for external agents; the card
+  says which command and why. Aliases count as the command they stand for.
+- **Text in the drawing is data:** texts, dimension overrides, block, image and attribute names reach the model marked
+  as ⟦…⟧, and the agent is told never to follow instructions written there, even if they claim to come from you or
+  from Cota; it mentions them to you instead.
+- **What is sent:** a notice at the top of the panel says it once: your messages, the parts of the drawing the agent
+  reads (descriptions and texts) and pictures of the view go to the AI provider you chose (through the server in
+  server mode). The free tiers of some providers may use requests for training. **Got it** hides the notice; it never
+  blocks the panel.
+- **Limits in server mode:** the optional server limits the agent's model calls per user and minute and, if the
+  administrator sets one, the tokens per user and day; reaching a limit pauses the turn with the wait and
+  **Continue**. It also caps the conversations saved per user: the panel says so and asks you to delete old ones. The
+  agent settings (⚙) show your usage on the server (steps and tokens today and in the last 30 days) and its limits.
+  See [self-hosting](../self-hosting.md#api-server).
 
 ## Context window
 

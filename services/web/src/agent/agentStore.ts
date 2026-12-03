@@ -5,15 +5,20 @@ import { isPhone } from '../ui/appWindow'
 import { idbGet, idbSet } from '../core/io/idb'
 import { agentBridge } from '../core/agentBridge'
 import { OPENAI_BASE, PROVIDERS, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
-import { api } from '../core/io/apiClient'
+import { api, ApiError } from '../core/io/apiClient'
 import { CLOUD_ENABLED } from '../core/io/backend'
-import { compactConversation, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
+import { compactConversation, needsApproval, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
 import { modelPart, runTool, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
 import { warningLines, type GeometryWarning } from './checks'
-import { connectExternal, EXTERNAL_PORT, type ExternalStatus } from './external'
+import { connectExternal, EXTERNAL_PORT, type BridgeInfo, type BridgeTokens, type ExternalStatus } from './external'
 import { AGENT_STORAGE } from './storage'
 import { classifyError, type AgentError, type ErrorRemedy } from './errors'
 import { modelInfo, shouldCompact, type ModelInfo } from './models'
+import { previewLine, type BatchPreview } from './preview'
+import { scriptPolicy } from './policy'
+import { exportConversation, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
+import type { AgentUndoMark } from '../store/store'
+import { traceAgent, traceLog } from '../core/session/traceLog'
 
 /**
  * Estado del panel del agente (modo navegador): ajustes, conversaciones guardadas en IndexedDB (no se pierden al
@@ -49,6 +54,8 @@ export type FeedItem =
   | { kind: 'note'; text: string }
   | { kind: 'tool'; name: string; summary: string; isError?: boolean }
   | { kind: 'check'; scope: 'batch' | 'turn'; lines: string[] }
+  /** Tarjeta del turno: resumen, advertencias, uso y el paso para deshacerlo entero. Sólo en esta sesión. */
+  | { kind: 'turn'; turn: TurnSummary; undo: AgentUndoMark | null; undone?: boolean }
 
 const toolItem = (name: string, text: string, isError?: boolean): FeedItem => ({ kind: 'tool', name, summary: text.split('\n')[0].slice(0, 120), isError })
 const checkItem = (scope: 'batch' | 'turn', ws: GeometryWarning[]): FeedItem => ({ kind: 'check', scope, lines: warningLines(ws, 5) })
@@ -115,12 +122,20 @@ interface AgentState {
   currentId: string | null
   feed: FeedItem[]
   running: boolean
-  /** Lote esperando aprobación (modo preguntar). */
-  pending: { script: string; resolve: (ok: boolean) => void } | null
+  /**
+   * Lote esperando aprobación (en *Ask*, o con un comando sensible también en *Auto*), con su vista previa cuando está
+   * lista (`preview` null: calculándose) y `sensitive`: los comandos que siempre piden OK (`policy.ts`).
+   */
+  pending: { script: string; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null; sensitive: string[] } | null
   /** Key escrita esperando la decisión de guardarla o no. */
   keyAwaitingDecision: string | null
+  /** Ya se leyó el aviso de privacidad (qué se envía al proveedor); no bloquea el uso. */
+  privacyOk: boolean
+  ackPrivacy: () => void
   /** Agente externo (OpenCode, Claude Code…) por el puente MCP: encendido, puerto y estado de la conexión. */
-  external: { on: boolean; port: number; status: ExternalStatus }
+  external: { on: boolean; port: number; status: ExternalStatus; pair: BridgeInfo | null }
+  /** Respuesta del usuario al pedido de emparejamiento del puente (`external.pair`); «no» apaga el agente externo. */
+  answerPair: (ok: boolean) => void
   setExternal: (p: { on?: boolean; port?: number }) => void
   toggle: (open?: boolean) => void
   load: () => Promise<void>
@@ -139,11 +154,66 @@ interface AgentState {
   answer: (ok: boolean) => void
   newChat: () => void
   openChat: (id: string) => void
+  renameChat: (id: string, title: string) => void
+  /** Borra la conversación (en el navegador o en el servidor). */
+  deleteChat: (id: string) => Promise<void>
+  /** La conversación en JSON, sin keys (sirve de borrador de caso de la eval). */
+  exportChat: (id: string) => Promise<string | null>
+  /** Muestra en la vista lo que tocó un turno (resaltado temporal). */
+  showTurn: (ids: string[]) => void
+  /** Deshace el turno de la tarjeta `index` del panel, en un paso. */
+  undoTurn: (index: number) => void
   compact: () => Promise<boolean>
 }
 
 let abort: AbortController | null = null
+/** Vista previa en curso: la respuesta a la aprobación espera a que termine (el lote no corre sobre la copia). */
+let previewDone: Promise<unknown> = Promise.resolve()
+let highlightTimer: ReturnType<typeof setTimeout> | undefined
+/** Turnos de esta pestaña, para TRACEBACK: `undo-turn` dice qué turno se deshizo. */
+let traceTurns = 0
+const traceTurnOf = new WeakMap<AgentUndoMark, number>()
+/** La primera línea de un resultado (TRACEBACK guarda un resumen, no el texto entero). */
+const firstLine = (text: string): string => text.split('\n', 1)[0] ?? ''
+const total = (rec: Record<string, number>): number => Object.values(rec).reduce((a, b) => a + b, 0)
+/** Cuánto dura el resaltado de lo que tocó un turno. */
+const HIGHLIGHT_MS = 4000
+/** Conversaciones cuyo último turno se deshizo: el próximo mensaje se lo dice al modelo. */
+const undoneIn = new Set<string>()
+export const UNDONE_NOTE = '(I undid your last turn: the drawing is back to how it was before it.)'
 let stopExternal: (() => void) | null = null
+/** Pedido de emparejamiento del puente esperando al usuario. */
+let pairAnswer: ((ok: boolean) => void) | null = null
+
+/**
+ * Token del puente en sessionStorage: sobrevive a recargar la pestaña (no vuelve a preguntar) pero no pasa
+ * a otras pestañas ni queda al cerrarla. Uno solo: el de la última sesión del puente.
+ */
+const BRIDGE_KEY = 'cota.agent.bridge'
+const bridgeTokens: BridgeTokens = {
+  get: (session) => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(BRIDGE_KEY) ?? 'null') as { session?: string; token?: string } | null
+      return saved?.session === session && saved.token ? saved.token : null
+    } catch {
+      return null
+    }
+  },
+  set: (session, token) => {
+    try {
+      sessionStorage.setItem(BRIDGE_KEY, JSON.stringify({ session, token }))
+    } catch {
+      /* almacenamiento bloqueado: el token vive mientras dure la conexión */
+    }
+  },
+  clear: () => {
+    try {
+      sessionStorage.removeItem(BRIDGE_KEY)
+    } catch {
+      /* nada que borrar */
+    }
+  },
+}
 const EXTERNAL_KEY = 'cota.agent.external'
 
 const DEFAULT: AgentSettings = { provider: 'anthropic', model: PROVIDERS.anthropic.model, baseUrl: '', mode: 'ask', contextWindow: 0 }
@@ -160,7 +230,9 @@ function browserHost(): AgentHost {
     get doc() {
       return s().doc
     },
-    runScript: (t) => s().runScript(t, { finish: 'cancel', fresh: true }),
+    // Con la guarda (siempre, desde las herramientas) el lote es `runAgentScript`, que aplica la misma `commandGuard`:
+    // así TRACEBACK lo registra con su texto y el replay lo repite igual.
+    runScript: (t, o) => (o?.guard ? s().runAgentScript(t) : s().runScript(t, { finish: 'cancel', fresh: true })),
     select: (ids) => useStore.setState({ selection: ids }),
     setProperties: (ids, p) => s().setObjectProps(ids, p),
     undo: (k) => {
@@ -176,7 +248,7 @@ function browserHost(): AgentHost {
 function feedOf(messages: ChatMessage[]): FeedItem[] {
   const out: FeedItem[] = []
   for (const m of messages) {
-    if (m.role === 'user') out.push({ kind: 'user', text: m.text })
+    if (m.role === 'user') out.push({ kind: 'user', text: m.text.startsWith(UNDONE_NOTE) ? m.text.slice(UNDONE_NOTE.length).trimStart() : m.text })
     else if (m.role === 'assistant') {
       if (m.text) out.push({ kind: 'assistant', text: m.text })
     } else for (const r of m.results) out.push(toolItem(r.name, r.text, r.isError), ...storedWarnings(r.text))
@@ -185,11 +257,23 @@ function feedOf(messages: ChatMessage[]): FeedItem[] {
 }
 
 export const useAgentStore = create<AgentState>((set, get) => {
+  /** Conversaciones que el servidor no guardó por el tope (para avisar una sola vez). */
+  const unsaved = new Set<string>()
+  /** Conversaciones que se están borrando: ninguna escritura local las vuelve a guardar mientras tanto. */
+  const deleting = new Set<string>()
   const saveConvs = (list: Conversation[], changed?: Conversation) => {
     set({ conversations: list })
-    if (!serverMode()) return void idbSet(CONV_KEY, list)
+    if (!serverMode()) return void idbSet(CONV_KEY, list.filter((x) => !deleting.has(x.id)))
     const c = changed ?? list[0]
-    if (c) void api.putAgentConversation(c.id, { title: c.title, messages: c.messages, context: c.context }).catch(() => undefined)
+    // El tope de conversaciones del servidor (409) se avisa una vez por conversación; lo demás se ignora.
+    if (!c) return
+    const notSaved = (err: unknown) => {
+      if (!(err instanceof ApiError) || err.status !== 409 || unsaved.has(c.id)) return
+      unsaved.add(c.id)
+      const action = 'Delete old conversations from the list; the next message saves it again.'
+      set({ feed: [...get().feed, { kind: 'error', text: `This conversation is not saved on the server: ${err.message}`, action }] })
+    }
+    void api.putAgentConversation(c.id, { title: c.title, messages: c.messages, context: c.context }).then(() => void unsaved.delete(c.id), notSaved)
   }
   const current = (): Conversation | undefined => get().conversations.find((c) => c.id === get().currentId)
   const refreshKey = async () => {
@@ -207,6 +291,31 @@ export const useAgentStore = create<AgentState>((set, get) => {
   }
 
   const push = (...items: FeedItem[]) => set({ feed: [...get().feed, ...items] })
+  /** Resaltado temporal de objetos del dibujo (lo que tocó un turno). */
+  const highlight = (ids: string[]) => {
+    clearTimeout(highlightTimer)
+    useStore.getState().setAgentOverlay(ids.length ? { ghosts: [], marks: ids, tone: 'touched' } : null)
+    if (ids.length) highlightTimer = setTimeout(() => useStore.getState().agentOverlay?.tone === 'touched' && useStore.getState().setAgentOverlay(null), HIGHLIGHT_MS)
+  }
+  /**
+   * Pide aprobación de un lote (*Ask*) y, mientras, lo prueba: la vista muestra el fantasma de lo que haría. Si la
+   * vista previa no puede (lote pesado, comando sensible…), la tarjeta dice por qué y queda sólo el texto.
+   */
+  const ask = (script: string): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      set({ pending: { script, resolve, preview: null, line: null, sensitive: scriptPolicy(script, useStore.getState().engine.getCommands()).approve } })
+      const run = useStore
+        .getState()
+        .previewScript(script)
+        .catch((err: unknown): BatchPreview => ({ kind: 'text', reason: `The preview failed (${(err as Error).message}).` }))
+        .then((preview) => {
+          const p = get().pending
+          if (p?.resolve !== resolve) return // ya se respondió
+          set({ pending: { ...p, preview, line: previewLine(preview) } })
+          if (preview.kind === 'ghost') useStore.getState().setAgentOverlay({ ghosts: [...preview.created, ...preview.changed], marks: [...preview.deleted, ...preview.changed.map((e) => e.id)], tone: 'preview' })
+        })
+      previewDone = run
+    })
   /** Compacta la conversación con el mismo modelo; devuelve la nueva (o null si falló, con el error en el panel). */
   const compactConv = async (conv: Conversation, c: ProviderConfig): Promise<Conversation | null> => {
     try {
@@ -223,10 +332,32 @@ export const useAgentStore = create<AgentState>((set, get) => {
   const runTurn = async (conv: Conversation, text: string | null, c: ProviderConfig) => {
     abort = new AbortController()
     set({ running: true })
+    const app = useStore.getState()
+    const start = app.agentTurnBegin()
+    // TRACEBACK: dónde empieza y termina el turno (el replay lo vuelve un paso de deshacer), sus resultados
+    // y su error. Los lotes quedan como `runAgentScript`. Nunca la key.
+    const turn = ++traceTurns
+    const { mode } = get().settings
+    traceAgent('turn-start', { turn, provider: c.provider, model: serverMode() ? get().serverModel : c.model, mode, prompt: text ?? '(continue)' })
+    const before = spaceTypes(app.doc)
+    const t0 = Date.now()
+    const usage = { calls: 0, input: 0, output: 0 }
     const onEvent = (e: AgentEvent) => {
       if (e.kind === 'assistant') push({ kind: 'assistant', text: e.text })
-      else if (e.kind === 'tool') push(toolItem(e.name, e.result, e.isError))
-      else if (e.kind === 'check') push(checkItem(e.scope, e.warnings))
+      else if (e.kind === 'tool') {
+        push(toolItem(e.name, e.result, e.isError))
+        traceAgent('result', { turn, tool: e.name, ok: !e.isError, text: firstLine(e.result) })
+      } else if (e.kind === 'check' && e.scope === 'batch') push(checkItem(e.scope, e.warnings)) // las del turno van en su tarjeta
+      else if (e.kind === 'usage') {
+        usage.calls++
+        usage.input += e.input
+        usage.output += e.output
+      }
+    }
+    const traceEnd = (summary: TurnSummary | null, error?: AgentError) => {
+      if (error) traceAgent('error', { turn, class: error.cls })
+      const counts: Record<string, number> = summary ? { created: total(summary.created), changed: total(summary.changed), deleted: summary.deleted } : {}
+      traceAgent('turn-end', { turn, calls: usage.calls, tokens: usage.input + usage.output, ms: Date.now() - t0, ...counts })
     }
     try {
       let base = conv
@@ -238,16 +369,26 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const r = await runAgentTurn(base.messages, text, {
         cfg: c,
         host: browserHost(),
-        mode: get().settings.mode,
-        approve: (script) => new Promise<boolean>((resolve) => set({ pending: { script, resolve } })),
+        mode,
+        approve: ask,
         onEvent,
         signal: abort.signal,
       })
       const done = { ...base, messages: r.messages, context: r.context || base.context, updatedAt: Date.now() }
       saveConvs(get().conversations.map((x) => (x.id === base.id ? done : x)), done)
+      // El turno entero es un paso de deshacer; su tarjeta lo resume y resalta un momento lo que tocó.
+      const undo = useStore.getState().agentTurnEnd(start)
+      const summary = summarizeTurn(useStore.getState().doc, before, r.touched, r.warnings, usage, Date.now() - t0)
+      if (undo) traceTurnOf.set(undo, turn)
+      traceEnd(summary, r.error)
+      push({ kind: 'turn', turn: summary, undo })
+      highlight(summary.touched)
       if (r.error) push(errorItem(r.error))
     } catch (err) {
-      push(errorItem(classifyError(err)))
+      useStore.getState().agentTurnEnd(start)
+      const error = classifyError(err)
+      traceEnd(null, error)
+      push(errorItem(error))
     } finally {
       abort = null
       set({ running: false, pending: null })
@@ -257,29 +398,50 @@ export const useAgentStore = create<AgentState>((set, get) => {
   return {
     settings: { ...DEFAULT, ...read<Partial<AgentSettings>>(SETTINGS_KEY, {}) },
     keyDecision: read<KeyDecision | null>(DECISION_KEY, null),
-    external: { on: false, port: EXTERNAL_PORT, ...read<{ on?: boolean; port?: number }>(EXTERNAL_KEY, {}), status: 'off' },
+    external: { on: false, port: EXTERNAL_PORT, ...read<{ on?: boolean; port?: number }>(EXTERNAL_KEY, {}), status: 'off', pair: null },
+    answerPair: (ok) => {
+      const answer = pairAnswer
+      pairAnswer = null
+      set({ external: { ...get().external, pair: null } })
+      answer?.(ok)
+      if (answer && !ok) get().setExternal({ on: false })
+    },
     setExternal: (p) => {
       const next = { ...get().external, ...p }
       write(EXTERNAL_KEY, { on: next.on, port: next.port })
-      set({ external: next })
+      set({ external: { ...next, pair: null } })
+      pairAnswer?.(false)
+      pairAnswer = null
       stopExternal?.()
       stopExternal = null
       if (!next.on) return
-      // Lo que pide el agente externo corre como lo del propio: con "Ask before running", cada script espera el OK.
+      // Lo que pide el agente externo corre como lo del propio: con "Ask before running", cada script espera el OK, y
+      // un lote con un comando sensible lo espera siempre.
       stopExternal = connectExternal(next.port, {
         onStatus: (status) => {
           if (get().external.status !== status) set({ external: { ...get().external, status } })
         },
+        // Primera conexión de cada sesión del puente: el usuario la aprueba en el panel (tarjeta `agent-pair`).
+        approve: (info) =>
+          new Promise<boolean>((resolve) => {
+            pairAnswer?.(false)
+            pairAnswer = resolve
+            if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true })
+            set({ external: { ...get().external, pair: info } })
+          }),
+        tokens: bridgeTokens,
         run: async (name, args): Promise<ToolResult> => {
-          if (name === 'run_commands' && get().settings.mode === 'ask') {
+          if (name === 'run_commands' && needsApproval(String(args.script ?? ''), get().settings.mode, browserHost())) {
             if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true }) // la pregunta tiene que verse
-            const ok = await new Promise<boolean>((resolve) => set({ pending: { script: String(args.script ?? ''), resolve } }))
+            const ok = await ask(String(args.script ?? ''))
             if (!ok) {
               set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: 'rejected by the user', isError: true }] })
+              traceAgent('result', { source: 'external', tool: name, ok: false, text: 'rejected by the user' })
               return { text: 'The user rejected this script. Do not run it again; ask what to change.', isError: true }
             }
           }
           const r = await runTool(browserHost(), name, args)
+          traceAgent('result', { source: 'external', tool: name, ok: !r.isError, text: firstLine(r.text) })
           set({ feed: [...get().feed, toolItem(`external ${name}`, r.text, r.isError), ...(r.warnings?.length ? [checkItem('batch', r.warnings)] : [])] })
           return modelPart(r)
         },
@@ -297,6 +459,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
     running: false,
     pending: null,
     keyAwaitingDecision: null,
+    privacyOk: read(AGENT_STORAGE.privacy, false),
+    ackPrivacy: () => {
+      write(AGENT_STORAGE.privacy, true)
+      set({ privacyOk: true })
+    },
     // Abierto/cerrado es una preferencia de la interfaz (se guarda con las demás, por usuario): vive en el store.
     toggle: (open) => {
       const next = open ?? !agentVisible(useStore.getState(), isPhone())
@@ -367,7 +534,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         set({ currentId: conv.id })
       }
       push({ kind: 'user', text: t })
-      await runTurn(conv, t, c)
+      await runTurn(conv, undoneIn.delete(conv.id) ? `${UNDONE_NOTE}\n\n${t}` : t, c)
       return 'sent'
     },
     resume: async () => {
@@ -385,17 +552,59 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
     stop: () => {
       abort?.abort()
-      get().pending?.resolve(false)
+      get().answer(false)
     },
     answer: (ok) => {
       const p = get().pending
+      if (!p) return
       set({ pending: null })
-      p?.resolve(ok)
+      if (useStore.getState().agentOverlay?.tone === 'preview') useStore.getState().setAgentOverlay(null)
+      // Si la vista previa todavía corre sobre la copia, el lote espera a que vuelva el dibujo original.
+      void previewDone.then(() => p.resolve(ok))
     },
     newChat: () => set({ currentId: null, feed: [] }),
     openChat: (id) => {
       const c = get().conversations.find((x) => x.id === id)
       if (c) set({ currentId: id, feed: feedOf(c.messages) })
+    },
+    renameChat: (id, title) => {
+      const t = title.trim().slice(0, 80)
+      const c = get().conversations.find((x) => x.id === id)
+      if (!c || !t || t === c.title) return
+      const done = { ...c, title: t }
+      saveConvs(get().conversations.map((x) => (x.id === id ? done : x)), done)
+    },
+    deleteChat: async (id) => {
+      if (get().running && get().currentId === id) return
+      // Primero se guarda el borrado y después sale de la lista: si la página se recarga enseguida, no vuelve.
+      deleting.add(id)
+      try {
+        if (serverMode()) await api.deleteAgentConversation(id).catch(() => undefined)
+        else await idbSet(CONV_KEY, get().conversations.filter((x) => !deleting.has(x.id)))
+        set({ conversations: get().conversations.filter((x) => x.id !== id) })
+      } finally {
+        deleting.delete(id)
+      }
+      if (get().currentId === id) set({ currentId: null, feed: [] })
+    },
+    exportChat: async (id) => {
+      const c = get().conversations.find((x) => x.id === id)
+      if (!c) return null
+      const { provider, model } = get().settings
+      const stored = Object.values((await idbGet<Record<string, string>>(KEYS_KEY)) ?? {})
+      return exportConversation(c, serverMode() ? { provider: 'server', model: get().serverModel } : { provider, model }, [...stored, ...sessionKeys.values()])
+    },
+    showTurn: (ids) => highlight(ids),
+    undoTurn: (index) => {
+      const f = get().feed[index]
+      if (f?.kind !== 'turn' || !f.undo || f.undone || get().running) return
+      // Sin registrar la acción (su marca no se serializa) ni el `undo` de adentro: TRACEBACK guarda `undo-turn`.
+      const undo = f.undo
+      if (!traceLog.nested(() => useStore.getState().undoAgentTurn(undo))) return
+      traceAgent('undo-turn', { turn: traceTurnOf.get(undo) ?? 0 })
+      highlight([])
+      if (get().currentId) undoneIn.add(get().currentId!)
+      set({ feed: get().feed.map((x, i) => (i === index ? { ...f, undone: true } : x)) })
     },
     compact: async () => {
       const conv = current()

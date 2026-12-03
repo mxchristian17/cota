@@ -31,8 +31,12 @@ subfolder: `COTA_BASE=/cota/ npm run build`.
 - `src/ui/` — React components.
 - `src/store/store.ts` — application state; connects the UI, the engine and the viewports.
 - `src/agent/` — the AI agent: tool loop, tools, geometry checks (`checks.ts`), error classes (`errors.ts`),
-  tool argument validation (`validate.ts`) and the model table (`models.ts`).
-- `src/agent/eval/` — the AI agent evaluation set: 31 cases with automatic checks, replayed by `npm test` from
+  tool argument validation (`validate.ts`), the model table (`models.ts`), the batch preview on a copy of the
+  drawing (`preview.ts`, drawn by `render/agentOverlay.ts`), the turn cards (`turns.ts`, `ui/AgentTurnCard.tsx`),
+  the policy for sensitive commands (`policy.ts`) and the pairing with the external agent bridge (`external.ts`).
+  Agent turns go to TRACEBACK as `agent` events (`traceAgent` in `core/session/traceLog.ts`) and each batch as the
+  store action `runAgentScript`; `tools/replay-traceback.mjs` replays them, one undo step per turn.
+- `src/agent/eval/` — the AI agent evaluation set: 32 cases with automatic checks, replayed by `npm test` from
   recorded answers (no network, no keys).
 - `tools/agent-eval/` — the live runner and recorder for that set.
 

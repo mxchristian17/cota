@@ -2773,6 +2773,98 @@ div.lt-row {
   white-space: pre-wrap;
   color: var(--c-text-2);
 }
+/* Vista previa del lote, tarjeta del turno, acciones de la conversación y formato del texto. */
+.agent-privacy {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  font-size: var(--fs-micro);
+  color: var(--c-text-2);
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--c-line-strong);
+}
+.agent-privacy .btn {
+  flex: none;
+}
+.agent-sensitive {
+  font-size: var(--fs-micro);
+  color: var(--c-warn);
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--c-warn);
+  overflow-wrap: anywhere;
+}
+.agent-preview {
+  font-size: var(--fs-micro);
+  color: var(--c-text-2);
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--c-line-strong);
+  overflow-wrap: anywhere;
+}
+.agent-preview-ghost {
+  border-left-color: var(--c-ok);
+}
+.agent-turn {
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-2);
+  padding: var(--sp-2) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-micro);
+  color: var(--c-text-2);
+}
+.agent-turn-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.agent-turn-title {
+  font-weight: 600;
+  color: var(--c-text);
+}
+.agent-turn-why {
+  overflow-wrap: anywhere;
+}
+.agent-conv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-3) var(--sp-2);
+  font-size: var(--fs-micro);
+}
+.agent-conv-actions .field {
+  flex: 1;
+  min-width: 0;
+}
+.agent-conv-actions .danger {
+  color: var(--c-danger);
+}
+.agent-md p,
+.agent-md ul,
+.agent-md ol {
+  margin: 0 0 var(--sp-1);
+}
+.agent-md > :last-child {
+  margin-bottom: 0;
+}
+.agent-md ul,
+.agent-md ol {
+  padding-left: var(--sp-4);
+}
+.agent-md code,
+.agent-md pre {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+.agent-md pre {
+  margin: 0 0 var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--c-raised);
+  border-radius: var(--r-1, 3px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .agent-input {
   flex: none;
   display: flex;
@@ -2812,6 +2904,8 @@ div.lt-row {
 .agent-hint {
   color: var(--c-text-3);
 }
+/* Uso del agente en el servidor: mismo encabezado que el agente externo. */
+.agent-usage,
 .agent-external {
   display: flex;
   flex-direction: column;
@@ -2820,6 +2914,7 @@ div.lt-row {
   padding-top: var(--sp-3);
   margin-top: var(--sp-1);
 }
+.agent-usage > strong,
 .agent-external > strong {
   font-size: var(--fs-micro);
   font-weight: 600;

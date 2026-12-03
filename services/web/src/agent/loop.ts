@@ -3,6 +3,7 @@ import { AGENT_TOOLS, modelPart, runTool, type AgentHost, type ToolResult } from
 import { SYSTEM_PROMPT } from './systemPrompt'
 import { checkEntities, type GeometryWarning } from './checks'
 import { classifyError, loopError, type AgentError } from './errors'
+import { scriptPolicy } from './policy'
 
 /** Modos de aplicación: el agente ejecuta solo, o cada lote de comandos se aprueba antes (como los permisos de Claude Code). */
 export type ApplyMode = 'auto' | 'ask'
@@ -48,10 +49,18 @@ export interface TurnResult {
 const REJECTED = 'The user rejected this script. Do not run it again; ask what to change.'
 const STOPPED = 'Stopped by the user.'
 
-/** Una llamada a herramienta: detenido, rechazado en modo `ask`, o su resultado (un error de la herramienta es texto). */
+/** ¿El lote necesita el OK del usuario? En *Ask* siempre; en *Auto*, si tiene un comando sensible (`policy.ts`). */
+export const needsApproval = (script: string, mode: TurnOptions['mode'], host: AgentHost): boolean =>
+  mode === 'ask' || scriptPolicy(script, host.commands()).approve.length > 0
+
+/**
+ * Una llamada a herramienta: detenido, rechazado por el usuario (en *Ask*, o con un comando sensible también en *Auto*),
+ * o su resultado (un error de la herramienta es texto).
+ */
 async function execTool(c: ToolCall, o: TurnOptions): Promise<ToolResult> {
   if (o.signal?.aborted) return { text: STOPPED, isError: true }
-  if (c.name === 'run_commands' && o.mode === 'ask' && !(await o.approve(String(c.args.script ?? '')))) return { text: REJECTED, isError: true }
+  const script = String(c.args.script ?? '')
+  if (c.name === 'run_commands' && needsApproval(script, o.mode, o.host) && !(await o.approve(script))) return { text: REJECTED, isError: true }
   try {
     return await runTool(o.host, c.name, c.args)
   } catch (err) {
