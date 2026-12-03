@@ -390,6 +390,42 @@ Summarizes the agent conversation to free its context. The drawing keeps everyth
 
 **Aliases** none · **Menu** Tools › Other
 
+## AGENTBOX
+
+Limits what the modeling agent sees to boxes of the drawing: a window of two corners, or a box around the selected
+objects. It does not limit what the agent's commands do.
+
+**Aliases** none · **Menu** Tools › Other
+
+**Steps**
+
+1. `Agent context box: first corner or [Selected/List/Clear] <Selected>:`
+2. `Specify opposite corner:` adds a box with those two corners.
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `Selected` (default) | Adds a box around the selected objects; with objects already selected it takes them without asking. |
+| `List` | Shows the boxes of the open conversation. |
+| `Clear` | Removes them: the agent sees the whole drawing again. |
+
+**Example**
+
+```text
+AGENTBOX 0,0 500,300
+```
+
+**Notes**
+
+- The boxes belong to the open agent conversation (up to 8, `B1`, `B2`…) and are saved with it. The view draws them
+  as dashed outlines and the agent panel shows them as chips, with **Limit to selection** and **Clear**.
+- With boxes, the agent's drawing summary counts what is outside them, its object queries and pictures of the view
+  stay inside them, and each batch lists only what it touched inside. Commands still reach the whole drawing (ALL,
+  W, C).
+- Only you can run it: the agent sets its own boxes with the `set_context_boxes` tool. It needs the drawing window
+  (where the agent panel is). See [context boxes](../guides/agent.md#context-boxes).
+
 ## PROMPT
 
 Asks the modeling agent: type what to model and the agent panel opens with your request written in its message box,

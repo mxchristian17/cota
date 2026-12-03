@@ -2,6 +2,7 @@ import { runAgentTurn, type AgentEvent } from '../loop'
 import type { AgentError, AgentErrorClass } from '../errors'
 import type { ProviderConfig } from '../providers'
 import type { AgentHost } from '../tools'
+import { approxTokens, memoryContext } from '../context'
 import { makeEngine } from '../../test/engineHarness'
 import { solidViewHooks } from '../../test/solidViews'
 import { parseScript } from '../../core/commands/script'
@@ -104,6 +105,8 @@ function evalHost(h: Engine): { host: AgentHost; undoAll: (seed: DocumentData) =
     },
     commands: () => h.engine.getCommands(),
     ucsName: () => h.ucsName(),
+    // Cajas de contexto en memoria: duran lo que el caso.
+    context: memoryContext(),
     // Sin captureView: no hay WebGL, `capture_view` devuelve una nota.
   }
   const undoAll = (seed: DocumentData): UndoReport => {
@@ -121,6 +124,7 @@ export async function plantSeed(h: Engine, seed: CaseSeed | undefined, opts: Har
     if (!data) throw new Error(`seed example ${seed.example} is not available`)
     h.doc.load(data)
   }
+  seed?.build?.(h.doc)
   if (!seed?.script) return
   const r = await h.engine.runScript(parseScript(seed.script), { finish: 'cancel' })
   if (!r.ok) throw new Error(`seed script stopped at input ${(r.failedAt ?? 0) + 1}: ${r.error ?? 'rejected'}`)
@@ -151,7 +155,7 @@ function turnLog(): { log: TurnLog; onEvent: (e: AgentEvent) => void } {
       log.tokens.input += e.input
       log.tokens.output += e.output
     } else if (e.kind === 'assistant') log.texts.push(e.text)
-    else if (e.kind === 'tool') log.tools.push({ name: e.name, args: e.args, isError: !!e.isError })
+    else if (e.kind === 'tool') log.tools.push({ name: e.name, args: e.args, isError: !!e.isError, tokens: approxTokens(e.result) })
   }
   return { log, onEvent }
 }
@@ -203,7 +207,7 @@ export async function runEvalCase(c: EvalCase, source: ModelSource, opts: Harnes
   } finally {
     restore()
   }
-  const checks = runChecks([...c.checks, UNDO_CHECK], { doc: h.doc, seed, tools: log.tools, reply: log.texts.join('\n'), undoAll: () => undoAll(seed) })
+  const checks = runChecks([...c.checks, UNDO_CHECK], { doc: h.doc, seed, tools: log.tools, reply: log.texts.join('\n'), undoAll: () => undoAll(seed), turnTokens: log.tokens.input + log.tokens.output })
   const v = verdict(c, checks, source.divergence?.() ?? null, turn.error)
   return outcome(v.status, checks, v.detail)
 }

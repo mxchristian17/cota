@@ -113,8 +113,8 @@ calling the model. API keys are never logged. See [TRACEBACK](../reference/help.
 
 ## Safety and limits
 
-- **Sensitive commands:** the agent can never run AGENT, COMPACT, PROMPT, SCRIPT, TRACEBACK, OPTIONS, LOGIN, CLOUD
-  or OPENFOLDER (a batch that uses one stops with «… is not allowed for the agent»). Commands that act outside the
+- **Sensitive commands:** the agent can never run AGENT, AGENTBOX, COMPACT, PROMPT, SCRIPT, TRACEBACK, OPTIONS, LOGIN,
+  CLOUD or OPENFOLDER (a batch that uses one stops with «… is not allowed for the agent»). Commands that act outside the
   drawing or cannot be undone (NEW, OPEN, CLOSE, SAVE, EXPORT, SOLIDEXPORT, IMPORT, PLOT, PUBLISH, PURGE, TEMPLATE,
   IMAGE and the clipboard) always wait for your OK, also in **Run automatically** and for external agents; the card
   says which command and why. Aliases count as the command they stand for.
@@ -131,10 +131,32 @@ calling the model. API keys are never logged. See [TRACEBACK](../reference/help.
   agent settings (⚙) show your usage on the server (steps and tokens today and in the last 30 days) and its limits.
   See [self-hosting](../self-hosting.md#api-server).
 
+## Context boxes
+
+On a large drawing the agent does not need to read everything. **Context boxes** limit what it *sees* to some parts
+of the drawing; they never limit what its commands do (ALL, W and C still reach the whole drawing).
+
+- **AGENTBOX** adds a box: pick two corners, or press Enter (**Selected**) for a box around the selected objects
+  (with objects already selected it takes them without asking). **List** shows the boxes and **Clear** removes them.
+- The panel shows one chip per box (`B1`, `B2`…, up to 8) with its ✕, **Limit to selection** (one box around the
+  selected objects, replacing the others) and **Clear**. Without boxes the bar says the agent sees the whole drawing.
+- The view draws the boxes as dashed outlines over the drawing. They belong to the open conversation and are saved
+  with it, so they come back when you open it again.
+- With boxes, the drawing summary (`get_drawing`) describes what touches them and counts what is outside, object
+  queries (`query_objects`) and pictures of the view (`capture_view`) stay inside them, and each batch lists only
+  what it touched inside.
+- The agent can set its own boxes with the `set_context_boxes` tool. On a large drawing (from 1000 objects) it is
+  told to call `list_regions` first (the drawing in a 4 × 4 grid with object counts and layers) and to work on the
+  region it needs. The drawing summary and the region list are kept within about 2000 tokens, and `query_objects`
+  pages long lists (`offset`).
+- AGENTBOX is yours only: the agent cannot run it. External agents connected through the bridge see the same boxes
+  and get the same tools.
+
 ## Context window
 
 The panel's context bar shows how much of the model's context is used. Cota knows the window of common
 models (128k tokens for unknown ones); set **Context window (tokens)** in the agent settings to override it. When the
 conversation reaches 85 % of the window, the next message compacts it first.
 
-**See also:** [External agents](../external-agents.md) · [AGENT](../reference/tools.md#agent)
+**See also:** [External agents](../external-agents.md) · [AGENT](../reference/tools.md#agent) ·
+[AGENTBOX](../reference/tools.md#agentbox)

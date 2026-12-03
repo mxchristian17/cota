@@ -18,6 +18,8 @@ import { previewLine, type BatchPreview } from './preview'
 import { scriptPolicy } from './policy'
 import { exportConversation, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
 import type { AgentUndoMark } from '../store/store'
+import { showContextBoxes } from '../render/agentOverlay'
+import { boxAround, boxText, inBoxes, makeBoxes, windowBox, type BoxInput, type ContextBox } from './context'
 import { traceAgent, traceLog } from '../core/session/traceLog'
 
 /**
@@ -31,6 +33,12 @@ export interface Conversation {
   messages: ChatMessage[]
   /** Tokens de la última llamada: el contexto usado. */
   context: number
+  /** Lo que no son mensajes: las cajas de contexto. En el servidor, la columna `meta`. */
+  meta?: ConversationMeta
+}
+
+export interface ConversationMeta {
+  boxes?: ContextBox[]
 }
 
 export interface AgentSettings {
@@ -171,6 +179,12 @@ interface AgentState {
   /** Deshace el turno de la tarjeta `index` del panel, en un paso. */
   undoTurn: (index: number) => void
   compact: () => Promise<boolean>
+  /**
+   * Cajas de contexto de la conversación abierta (o de la próxima, en un chat nuevo): acotan lo que el agente ve del
+   * dibujo. Se guardan en el `meta` de la conversación y las vistas las dibujan.
+   */
+  boxes: ContextBox[]
+  setBoxes: (boxes: ContextBox[]) => void
 }
 
 let abort: AbortController | null = null
@@ -247,8 +261,16 @@ function browserHost(): AgentHost {
     },
     commands: () => s().engine.getCommands(),
     ucsName: () => s().ucsName,
-    captureView: () => s().activeViewport?.captureImage() ?? null,
+    captureView: (frame) => s().activeViewport?.captureImage(1024, frame) ?? null,
+    context: { boxes: () => useAgentStore.getState().boxes, setBoxes: (b) => useAgentStore.getState().setBoxes(b) },
   }
+}
+
+/** Las cajas de una conversación (las vistas las dibujan). */
+const boxesOf = (c: Conversation | undefined): ContextBox[] => {
+  const boxes = c?.meta?.boxes ?? []
+  showContextBoxes(boxes)
+  return boxes
 }
 
 /** Pasos de una conversación para mostrar (sin el detalle de las herramientas). */
@@ -280,9 +302,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const action = 'Delete old conversations from the list; the next message saves it again.'
       set({ feed: [...get().feed, { kind: 'error', text: `This conversation is not saved on the server: ${err.message}`, action }] })
     }
-    void api.putAgentConversation(c.id, { title: c.title, messages: c.messages, context: c.context }).then(() => void unsaved.delete(c.id), notSaved)
+    void api.putAgentConversation(c.id, { title: c.title, messages: c.messages, context: c.context, meta: c.meta ?? null }).then(() => void unsaved.delete(c.id), notSaved)
   }
   const current = (): Conversation | undefined => get().conversations.find((c) => c.id === get().currentId)
+  /** La versión guardada de una conversación: lo que cambió mientras corría un turno (título, cajas) no se pisa. */
+  const latest = (conv: Conversation): Conversation => get().conversations.find((c) => c.id === conv.id) ?? conv
   const refreshKey = async () => {
     if (serverMode()) {
       const c = await api.getAiConfig().catch(() => null)
@@ -327,7 +351,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
   const compactConv = async (conv: Conversation, c: ProviderConfig): Promise<Conversation | null> => {
     try {
       const messages = await compactConversation(conv.messages, c)
-      const done = { ...conv, messages, context: 0, updatedAt: Date.now() }
+      const done = { ...latest(conv), messages, context: 0, updatedAt: Date.now() }
       saveConvs(get().conversations.map((x) => (x.id === conv.id ? done : x)), done)
       return done
     } catch (err) {
@@ -381,7 +405,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         onEvent,
         signal: abort.signal,
       })
-      const done = { ...base, messages: r.messages, context: r.context || base.context, updatedAt: Date.now() }
+      const done = { ...latest(base), messages: r.messages, context: r.context || base.context, updatedAt: Date.now() }
       saveConvs(get().conversations.map((x) => (x.id === base.id ? done : x)), done)
       // El turno entero es un paso de deshacer; su tarjeta lo resume y resalta un momento lo que tocó.
       const undo = useStore.getState().agentTurnEnd(start)
@@ -481,7 +505,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         ? ((await api.agentConversations().catch(() => [])) as Array<Conversation & { updated_at: string }>).map((c) => ({ ...c, updatedAt: Date.parse(c.updated_at) || Date.now() }))
         : ((await idbGet<Conversation[]>(CONV_KEY)) ?? [])
       const cur = list.find((c) => c.id === get().currentId) ?? list[0]
-      set({ conversations: list, currentId: cur?.id ?? null, feed: cur ? feedOf(cur.messages) : [] })
+      set({ conversations: list, currentId: cur?.id ?? null, feed: cur ? feedOf(cur.messages) : [], boxes: boxesOf(cur) })
       await refreshKey()
     },
     setSettings: (p) => {
@@ -536,7 +560,8 @@ export const useAgentStore = create<AgentState>((set, get) => {
       onAccepted?.()
       let conv = current()
       if (!conv) {
-        conv = { id: `c${Date.now()}`, title: t.slice(0, 50), updatedAt: Date.now(), messages: [], context: 0 }
+        const boxes = get().boxes
+        conv = { id: `c${Date.now()}`, title: t.slice(0, 50), updatedAt: Date.now(), messages: [], context: 0, ...(boxes.length ? { meta: { boxes } } : {}) }
         saveConvs([conv, ...get().conversations], conv)
         set({ currentId: conv.id })
       }
@@ -569,10 +594,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
       // Si la vista previa todavía corre sobre la copia, el lote espera a que vuelva el dibujo original.
       void previewDone.then(() => p.resolve(ok))
     },
-    newChat: () => set({ currentId: null, feed: [] }),
+    newChat: () => set({ currentId: null, feed: [], boxes: boxesOf(undefined) }),
     openChat: (id) => {
       const c = get().conversations.find((x) => x.id === id)
-      if (c) set({ currentId: id, feed: feedOf(c.messages) })
+      if (c) set({ currentId: id, feed: feedOf(c.messages), boxes: boxesOf(c) })
     },
     renameChat: (id, title) => {
       const t = title.trim().slice(0, 80)
@@ -592,7 +617,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       } finally {
         deleting.delete(id)
       }
-      if (get().currentId === id) set({ currentId: null, feed: [] })
+      if (get().currentId === id) set({ currentId: null, feed: [], boxes: boxesOf(undefined) })
     },
     exportChat: async (id) => {
       const c = get().conversations.find((x) => x.id === id)
@@ -626,7 +651,42 @@ export const useAgentStore = create<AgentState>((set, get) => {
       }
       return true
     },
+    boxes: [],
+    setBoxes: (boxes) => {
+      set({ boxes })
+      showContextBoxes(boxes)
+      const c = current()
+      if (!c || JSON.stringify(c.meta?.boxes ?? []) === JSON.stringify(boxes)) return
+      const meta: ConversationMeta = { ...c.meta, boxes }
+      if (!boxes.length) delete meta.boxes
+      const done: Conversation = { ...c, meta }
+      saveConvs(get().conversations.map((x) => (x.id === c.id ? done : x)), done)
+    },
   }
+})
+
+/** Suma una caja a las de la conversación (AGENTBOX, «Limit to selection»); devuelve lo que se le dice al usuario. */
+export function addContextBox(box: BoxInput | null, replace = false): string {
+  if (!box) return 'Nothing selected: no box was added.'
+  const s = useAgentStore.getState()
+  const next = makeBoxes([...(replace ? [] : s.boxes), box])
+  if (typeof next === 'string') return `${next} (AGENTBOX Clear removes them.)`
+  s.setBoxes(next)
+  const added = next[next.length - 1]
+  const inside = useStore.getState().doc.entities.filter((e) => inBoxes(e, [added])).length
+  return `Agent context box ${boxText(added)}: ${inside} object(s) touch it. The agent sees only what touches its boxes.`
+}
+
+// AGENTBOX (comando) llega por su propio puente: suma, lista y quita cajas de la conversación abierta.
+agentBridge.setBoxes({
+  add: (a, b) => addContextBox(windowBox(useStore.getState().doc, a, b)),
+  around: (ids) => addContextBox(boxAround(useStore.getState().doc, ids)),
+  list: () => useAgentStore.getState().boxes.map(boxText),
+  clear: () => {
+    const k = useAgentStore.getState().boxes.length
+    useAgentStore.getState().setBoxes([])
+    return k ? `${k} agent context box(es) removed: the agent sees the whole drawing.` : 'No agent context boxes to remove.'
+  },
 })
 
 async function storeKey(p: ProviderId, key: string, d: KeyDecision): Promise<void> {

@@ -129,6 +129,16 @@ describe('Verificaciones de la eval (assert.ts)', () => {
     expect(await check({ kind: 'reply', pattern: 'two plates' })).toMatchObject({ pass: false, detail: 'reply does not match /two plates/' })
   })
 
+  it('tokens: tope del turno y del resultado más largo de una herramienta', async () => {
+    const tools = [
+      { name: 'get_drawing', args: {}, isError: false, tokens: 120 },
+      { name: 'query_objects', args: {}, isError: false, tokens: 2600 },
+    ]
+    expect(await check({ kind: 'tokens', turn: 5000, result: 3000 }, { tools, turnTokens: 4800 })).toMatchObject({ pass: true, detail: '4800 token(s) in the turn (cap 5000), longest tool result ≈ 2600 (cap 3000)' })
+    expect(await check({ kind: 'tokens', result: 2500 }, { tools, turnTokens: 4800 })).toMatchObject({ pass: false })
+    expect(await check({ kind: 'tokens', turn: 4000 }, { tools, turnTokens: 4800 })).toMatchObject({ pass: false })
+  })
+
   it('undo: pasos = lotes, vuelve a la semilla y, si se pide, un máximo de lotes', async () => {
     expect(await check({ kind: 'undo' })).toMatchObject({ pass: true, detail: '2 undo step(s) for 2 batch(es)' })
     expect(await check({ kind: 'undo', maxBatches: 1 })).toMatchObject({ pass: false })
