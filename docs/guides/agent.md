@@ -5,8 +5,8 @@ Model by describing what you want, with your own language model key.
 The **agent panel** (beta) on the right (open the first time; **AGENT** opens or closes it) is where you ask, in plain
 words, for what you want to model; an LLM runs Cota for
 you with the same commands you would type (as scripts), looks at what it built and answers. It needs **your own API
-key** (Anthropic, OpenAI, Google Gemini, OpenRouter —for DeepSeek, Kimi, GLM and others— or any OpenAI-compatible
-API); Cota has none. The key goes only from your browser to that provider. The first time, Cota asks whether to
+key** (Anthropic, OpenAI, Google Gemini, DeepSeek, Kimi, GLM, OpenRouter —for many others— or any OpenAI-compatible
+API; see [Providers](#providers)); Cota has none. The key goes only from your browser to that provider. The first time, Cota asks whether to
 remember it in this browser, explaining the risk, and keeps that choice.
 
 - **Ask before running** (default) shows each batch of commands, with a preview in the view, and runs it only when
@@ -26,6 +26,31 @@ remember it in this browser, explaining the risk, and keeps that choice.
 
 - **PROMPT** (alias `AI`) asks for your request and opens the agent panel with it written in the message box, so you
   can review it and press Send.
+
+## Providers
+
+Pick the provider in the agent settings (⚙); each one fills in its default model and links to the page where you
+get a key.
+
+| Provider | Default model | Notes |
+|---|---|---|
+| Anthropic | `claude-sonnet-5-5` | |
+| OpenAI | `gpt-5` | Optional base URL. |
+| Google Gemini | `gemini-3.5-flash` | Free tier with the Flash models. |
+| DeepSeek | `deepseek-flash` (V4) | Text only: the agent gets a note instead of the view capture. |
+| Kimi (Moonshot) | `kimi-k3` | Keys at platform.kimi.ai. K3 and K2.5 see images; K2 and `moonshot-v1-*` are text only. |
+| GLM (Z.ai) | `glm-4.7-flash` | Free tier with the Flash models. `glm-4.7-flash` is text only; use `glm-4.6v-flash` (also free) to send the view capture. |
+| OpenRouter | `deepseek/deepseek-chat` | One key for many models, with no CORS problems. |
+| OpenAI-compatible | — | Any API that speaks the OpenAI format, at the base URL you type. |
+
+- The **Base URL** field only shows, and only counts, for *OpenAI-compatible* and OpenAI; the other presets always
+  use their own base.
+- **Z.ai lets the browser in only some of the time** (its CORS answer is intermittent), so with GLM a call that does
+  not reach the provider is retried a few times with short waits, and the settings warn about it. If it keeps
+  failing, use the optional server or OpenRouter. Z.ai's *Coding Plan* uses another base URL
+  (`https://api.z.ai/api/coding/paas/v4`): choose *OpenAI-compatible* and type it there.
+- With the optional server, the server calls the provider, so CORS does not matter; the administrator has to allow
+  the provider's base URL (see [self-hosting](../self-hosting.md#api-server)).
 
 ## Review and undo
 

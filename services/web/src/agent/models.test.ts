@@ -7,7 +7,24 @@ describe('tabla de modelos', () => {
     expect(modelInfo(PROVIDERS.anthropic.model)).toEqual({ context: 200_000, vision: true, tools: true })
     expect(modelInfo(PROVIDERS.gemini.model).context).toBe(1_048_576)
     expect(modelInfo(PROVIDERS.openai.model).context).toBe(400_000)
-    expect(modelInfo(PROVIDERS.deepseek.model)).toEqual({ context: 128_000, vision: false, tools: true })
+    expect(modelInfo(PROVIDERS.deepseek.model)).toEqual({ context: 1_000_000, vision: false, tools: true })
+    expect(modelInfo(PROVIDERS.kimi.model)).toEqual({ context: 1_000_000, vision: true, tools: true })
+    expect(modelInfo(PROVIDERS.glm.model)).toEqual({ context: 128_000, vision: false, tools: true })
+  })
+
+  it('DeepSeek V4, Kimi y GLM: ventanas y visión por familia, también por OpenRouter', () => {
+    expect(modelInfo('deepseek-v4-pro').context).toBe(1_000_000)
+    expect(modelInfo('deepseek/deepseek-v4.1-flash-20260910').context).toBe(1_000_000)
+    expect(modelInfo('deepseek-chat')).toEqual({ context: 128_000, vision: false, tools: true })
+    expect(modelInfo('kimi-k2.5')).toEqual({ context: 262_144, vision: true, tools: true })
+    expect(modelInfo('moonshotai/kimi-k3').context).toBe(1_000_000)
+    expect(modelInfo('kimi-k2-turbo-preview').vision).toBe(false)
+    expect(modelInfo('moonshot-v1-128k').vision).toBe(false)
+    expect(modelInfo('glm-4.6v-flash')).toEqual({ context: 128_000, vision: true, tools: true })
+    expect(modelInfo('glm-4.5v')).toEqual({ context: 64_000, vision: true, tools: true })
+    expect(modelInfo('z-ai/glm-4.7-flash:free')).toEqual({ context: 128_000, vision: false, tools: true })
+    expect(modelInfo('glm-4.7')).toEqual({ context: 200_000, vision: false, tools: true })
+    expect(modelInfo('GLM-4.5-Air').vision).toBe(false)
   })
 
   it('con prefijo de OpenRouter, sufijo :free o mayúsculas, y el más específico primero', () => {

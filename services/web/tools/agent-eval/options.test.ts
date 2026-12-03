@@ -57,8 +57,9 @@ describe('Opciones del runner', () => {
   it('proveedores: cómo los usa la app, de qué variable sale la key y su config en el servidor', () => {
     expect(providerSetup('gemini')).toEqual({ app: 'gemini', keyEnv: 'COTA_EVAL_KEY_GEMINI', server: { provider: 'google', api_base: null } })
     expect(providerSetup('openrouter')).toMatchObject({ app: 'openrouter', keyEnv: 'COTA_EVAL_KEY_OPENROUTER' })
-    expect(providerSetup('zai')).toEqual({ app: 'compatible', baseUrl: ZAI_BASE, keyEnv: 'COTA_EVAL_KEY_ZAI', server: { provider: 'openai', api_base: ZAI_BASE } })
-    expect(providerSetup('zai', 'https://other/v4').baseUrl).toBe('https://other/v4')
+    expect(providerSetup('zai')).toEqual({ app: 'glm', keyEnv: 'COTA_EVAL_KEY_ZAI', server: { provider: 'openai', api_base: ZAI_BASE } })
+    expect(providerSetup('zai', `${ZAI_BASE}/`).app).toBe('glm')
+    expect(providerSetup('zai', 'https://other/v4/')).toEqual({ app: 'compatible', baseUrl: 'https://other/v4', keyEnv: 'COTA_EVAL_KEY_ZAI', server: { provider: 'openai', api_base: 'https://other/v4' } })
   })
 
   it('en vivo nunca en CI (salvo --dry-run o --promote, que no llaman a ningún modelo)', () => {

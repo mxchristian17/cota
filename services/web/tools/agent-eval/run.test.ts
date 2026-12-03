@@ -170,6 +170,9 @@ describe('Replay en el navegador (ReplayGate) y URLs', () => {
     expect(modelUrlPattern('openrouter').test('https://evil.test/api/v1/chat/completions')).toBe(false)
     expect(modelUrlPattern('compatible', 'https://api.z.ai/api/paas/v4/').test('https://api.z.ai/api/paas/v4/chat/completions')).toBe(true)
     expect(modelUrlPattern('compatible').test('https://any.test/v1/chat/completions?x=1')).toBe(true)
+    expect(modelUrlPattern('glm').test('https://api.z.ai/api/paas/v4/chat/completions')).toBe(true)
+    expect(modelUrlPattern('glm').test('https://api.z.ai/api/coding/paas/v4/chat/completions')).toBe(false)
+    expect(modelUrlPattern('kimi').test('https://api.moonshot.ai/v1/chat/completions')).toBe(true)
     expect(modelUrlPattern('server').test('http://127.0.0.1:4173/api/agent/step')).toBe(true)
   })
 
