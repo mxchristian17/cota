@@ -31,9 +31,35 @@ test.describe('Cota agent panel (browser mode, own API key)', () => {
     await page.goto('/')
     await expect(page.getByTestId('agent-settings')).toBeVisible()
     await page.getByTestId('agent-provider').selectOption('deepseek')
-    await expect(page.getByTestId('agent-model')).toHaveValue('deepseek-chat')
+    await expect(page.getByTestId('agent-model')).toHaveValue('deepseek-flash')
     await expect(page.getByTestId('agent-key-note')).toContainText('DeepSeek')
     await expect(page.getByTestId('agent-key-note').getByRole('link', { name: 'Get a key' })).toHaveAttribute('href', 'https://platform.deepseek.com/api_keys')
+    await expect(page.getByTestId('agent-provider-note')).toHaveCount(0)
+  })
+
+  test('Kimi and GLM presets: free GLM model by default, the CORS note, no base URL field, and the call goes to Z.ai', async ({ page }) => {
+    const calls: string[] = []
+    await page.route('https://api.z.ai/**', async (route) => {
+      calls.push(route.request().url())
+      await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: 'Hello from GLM.' } }], usage: { prompt_tokens: 900, completion_tokens: 5 } }) })
+    })
+    await page.goto('/')
+    await expect(page.getByTestId('agent-settings')).toBeVisible()
+    await page.getByTestId('agent-provider').selectOption('kimi')
+    await expect(page.getByTestId('agent-model')).toHaveValue('kimi-k3')
+    await expect(page.getByTestId('agent-key-note').getByRole('link', { name: 'Get a key' })).toHaveAttribute('href', 'https://platform.kimi.ai/console/api-keys')
+    await page.getByTestId('agent-provider').selectOption('glm')
+    await expect(page.getByTestId('agent-model')).toHaveValue('glm-4.7-flash')
+    await expect(page.getByTestId('agent-key-note').getByRole('link', { name: 'Get a key' })).toHaveAttribute('href', 'https://z.ai/manage-apikey/apikey-list')
+    await expect(page.getByTestId('agent-provider-note')).toContainText('server mode or OpenRouter')
+    await expect(page.getByTestId('agent-base')).toHaveCount(0)
+    await page.getByTestId('agent-key').fill('zai-test-key')
+    await page.getByTestId('agent-save').click()
+    await page.getByTestId('agent-key-session').click()
+    await page.getByTestId('agent-input').fill('Say hello')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Hello from GLM.')
+    expect(calls).toEqual(['https://api.z.ai/api/paas/v4/chat/completions'])
   })
 
   test('first key asks once whether to remember it; asks before running; the conversation survives a reload', async ({ page }) => {

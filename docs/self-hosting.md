@@ -139,11 +139,20 @@ All settings are read from environment variables (names are case-insensitive).
 | `ALLOW_REGISTRATION` | `true` | `false` closes sign-up: only existing accounts can log in (a private server for your team) |
 | `MAX_DOCUMENT_BYTES` | `5242880` | Largest drawing that can be stored (bytes) |
 | `MAX_UPLOAD_BYTES` | `10485760` | Largest file accepted for conversion (bytes) |
-| `AI_ALLOWED_BASE_URLS` | empty | Comma-separated HTTPS base URLs that users may set for OpenAI-compatible LLM providers. Empty: only the official OpenAI and Google endpoints. Add `https://api.deepseek.com/v1` for DeepSeek or `https://openrouter.ai/api/v1` for OpenRouter |
+| `AI_ALLOWED_BASE_URLS` | empty | Comma-separated HTTPS base URLs that users may set for OpenAI-compatible LLM providers. Empty: only the official OpenAI and Google endpoints. The agent's presets need their base: `https://api.deepseek.com/v1` (DeepSeek), `https://api.moonshot.ai/v1` (Kimi), `https://api.z.ai/api/paas/v4` (GLM) and `https://openrouter.ai/api/v1` (OpenRouter); see below |
 | `AGENT_RATE_PER_MINUTE` | `30` | Agent model calls per user and clock minute in server mode; above it `/agent/step` answers 429 with `X-Agent-Error: limit` and `Retry-After`. `0` turns it off |
 | `AGENT_DAILY_TOKEN_BUDGET` | `0` (off) | Agent tokens (input + output) per user and UTC day in server mode; the call that crosses it finishes, the next ones wait until 00:00 UTC |
 | `AGENT_MAX_CONVERSATIONS` | `200` | Agent conversations saved per user; saving one more answers 409 (updating an existing one always works) |
 | `DWG2DXF_CMD` / `DXF2DWG_CMD` | `dwg2dxf` / `dxf2dwg` | LibreDWG programs used for DWG |
+
+To enable every preset of the agent panel:
+
+```
+AI_ALLOWED_BASE_URLS=https://api.deepseek.com/v1,https://api.moonshot.ai/v1,https://api.z.ai/api/paas/v4,https://openrouter.ai/api/v1
+```
+
+Anthropic, OpenAI and Gemini send no base (they use the SDK's). *OpenAI-compatible* sends the base the user types (for
+example `https://api.z.ai/api/coding/paas/v4` for Z.ai's Coding Plan), which must be on the list too.
 
 Run the migrations with `alembic upgrade head` before starting a `prod` server (the Docker stack does it for
 you). In `dev`, the API creates the tables itself.

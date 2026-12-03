@@ -30,7 +30,8 @@ subfolder: `COTA_BASE=/cota/ npm run build`.
 - `src/render/` — Three.js viewports, cameras and boolean evaluation.
 - `src/ui/` — React components.
 - `src/store/store.ts` — application state; connects the UI, the engine and the viewports.
-- `src/agent/` — the AI agent: tool loop, tools, geometry checks (`checks.ts`), error classes (`errors.ts`),
+- `src/agent/` — the AI agent: provider presets and adapters (`providers.ts`; Z.ai's GLM retries network failures,
+  `NETWORK_RETRY_MS`), tool loop, tools, geometry checks (`checks.ts`), error classes (`errors.ts`),
   tool argument validation (`validate.ts`), the model table (`models.ts`), the batch preview on a copy of the
   drawing (`preview.ts`, drawn by `render/agentOverlay.ts`), the turn cards (`turns.ts`, `ui/AgentTurnCard.tsx`),
   the policy for sensitive commands (`policy.ts`) and the pairing with the external agent bridge (`external.ts`).
