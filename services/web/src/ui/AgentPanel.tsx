@@ -9,6 +9,7 @@ import { agentVisible } from '../core/ui/phone'
 import { isPhone } from './appWindow'
 import { UiIcon } from './uiIcons'
 import { AgentTurnCard } from './AgentTurnCard'
+import { AgentContextBar } from './AgentContextBar'
 import { AgentMarkdown } from './agentMarkdown'
 import { slug } from '../agent/turns'
 import { sensitiveLine } from '../agent/policy'
@@ -188,6 +189,7 @@ function AgentBody() {
           Compact
         </button>
       </div>
+      <AgentContextBar />
       {!s.privacyOk && (
         <div className="agent-privacy" data-testid="agent-privacy" role="note">
           <span>

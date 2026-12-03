@@ -2677,6 +2677,42 @@ div.lt-row {
   letter-spacing: 0;
   font-weight: 400;
 }
+.agent-boxes {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+  border-bottom: 1px solid var(--c-line);
+}
+.agent-boxes-label {
+  margin-right: auto;
+}
+.agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px 0 8px;
+  font-family: var(--font-mono);
+  color: var(--c-text);
+  background: var(--c-raised);
+  border: 1px solid #38bdf8;
+  border-radius: var(--r-2);
+}
+.agent-chip-x {
+  min-width: 24px;
+  min-height: 24px;
+  color: var(--c-text-3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.agent-chip-x:hover {
+  color: var(--c-text);
+}
 .agent-bar {
   flex: 1;
   height: 3px;

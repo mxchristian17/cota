@@ -693,3 +693,57 @@ test.describe('Agent panel on a narrower window', () => {
     await expect(page.getByTestId('agent-panel')).toBeVisible()
   })
 })
+
+test.describe('Scene context boxes', () => {
+  test('AGENTBOX and "Limit to selection" set boxes shown as chips and strokes; the agent sees only what they touch; they are saved with the conversation', async ({ page }) => {
+    const bodies = await fakeProvider(page, [
+      {
+        content: [
+          { type: 'tool_use', id: 't1', name: 'get_drawing', input: {} },
+          { type: 'tool_use', id: 't2', name: 'query_objects', input: {} },
+        ],
+        usage: { input_tokens: 100, output_tokens: 10 },
+      },
+      said('I see one circle.'),
+    ])
+    await page.goto('/')
+    const input = page.getByTestId('command-input')
+    await expect(input).toBeVisible()
+    const type = async (...inputs: string[]) => {
+      for (const t of inputs) {
+        await input.fill(t)
+        await input.press('Enter')
+      }
+    }
+    await type('CIRCLE', '0,0', '10', 'CIRCLE', '200,0', '10')
+    const bar = page.getByTestId('agent-boxes')
+    await expect(bar).toContainText('Agent sees the whole drawing')
+    await expect(page.getByTestId('agent-limit-selection')).toBeDisabled()
+    // Una ventana con AGENTBOX: ficha en el panel y trazos en la vista.
+    await type('AGENTBOX', '-20,-20', '20,20')
+    await expect(page.getByTestId('agent-box-chip')).toHaveCount(1)
+    await expect(page.getByTestId('agent-box-chip')).toHaveAttribute('title', 'B1 -20,-20,0 .. 20,20,0')
+    await expect.poll(() => st<number>(page, 'return s.activeViewport.boxGroup.children.length')).toBe(1)
+    // El agente sólo ve lo que toca la caja.
+    await sessionKey(page)
+    await page.getByTestId('agent-input').fill('what is there?')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('I see one circle.')
+    expect(bodies[1]).toContain('Objects outside the boxes: 1 (not listed)')
+    expect(bodies[1]).toContain('1 object(s) inside the context boxes (1 more outside, not listed)')
+    // Las cajas quedan en la conversación: vuelven al recargar.
+    await page.reload()
+    await expect(page.getByTestId('agent-box-chip')).toHaveAttribute('title', 'B1 -20,-20,0 .. 20,20,0')
+    // «Limit to selection» las reemplaza por una caja alrededor de lo seleccionado; Clear las quita.
+    // (El dibujo sin guardar no vuelve: se dibuja otro círculo para elegirlo.)
+    await type('CIRCLE', '200,0', '10')
+    const second = await st<string>(page, 'return s.doc.entities.at(-1).id')
+    await page.evaluate((id) => (window as any).__cotaStore.setState({ selection: [id] }), second)
+    await page.getByTestId('agent-limit-selection').click()
+    await expect(page.getByTestId('agent-box-chip')).toHaveAttribute('title', 'B1 189,-11,-1 .. 211,11,1')
+    await page.getByTestId('agent-boxes-clear').click()
+    await expect(page.getByTestId('agent-box-chip')).toHaveCount(0)
+    await expect(bar).toContainText('Agent sees the whole drawing')
+    await expect.poll(() => st<number>(page, 'return s.activeViewport.boxGroup.children.length')).toBe(0)
+  })
+})

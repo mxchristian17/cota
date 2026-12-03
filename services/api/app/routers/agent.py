@@ -72,7 +72,7 @@ def agent_usage(user: CurrentUser, session: DbSession, settings: AppSettings) ->
 
 
 def _out(c: AgentConversation) -> ConversationOut:
-    return ConversationOut(id=c.id, title=c.title, messages=c.messages or [], context=c.context, updated_at=c.updated_at.isoformat())
+    return ConversationOut(id=c.id, title=c.title, messages=c.messages or [], context=c.context, meta=c.meta, updated_at=c.updated_at.isoformat())
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
@@ -94,6 +94,9 @@ def put_conversation(conv_id: str, body: ConversationIn, user: CurrentUser, sess
             raise HTTPException(status.HTTP_409_CONFLICT, exc.message) from None
         c = AgentConversation(user_id=user.id, id=conv_id)
     c.title, c.messages, c.context, c.updated_at = body.title, body.messages, body.context, datetime.now(UTC)
+    # `meta` (cajas de contexto): sólo si el cliente lo manda; un cliente anterior no lo borra.
+    if "meta" in body.model_fields_set:
+        c.meta = body.meta
     session.add(c)
     session.commit()
     session.refresh(c)

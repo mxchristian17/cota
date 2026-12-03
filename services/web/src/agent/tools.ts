@@ -2,11 +2,12 @@ import type { DocumentModel } from '../core/document/DocumentModel'
 import type { Entity } from '../core/document/types'
 import type { Command } from '../core/commands/types'
 import type { CommandGuard, ScriptResult } from '../core/commands/CommandEngine'
+import type { Vec3 } from '../core/math'
 import { CATEGORIES } from '../core/ui/menus'
-import { paperSizeMm } from '../core/layout/paper'
 import { GUIDES } from './docs'
 import { parseScript } from '../core/commands/script'
-import { box3, data, describe, n, objectLine, p3 } from './describe'
+import { data, describe, n, objectLine } from './describe'
+import { boxText, drawingSummary, inBoxes, listRegions, makeBoxes, MAX_BOXES, queryObjects, unionBox, type AgentContext, type BoxInput, type ContextBox } from './context'
 import { checkEntities, currentSpaceIds, measureText, warningLines, type GeometryWarning } from './checks'
 import { validateArgs } from './validate'
 import { commandGuard } from './policy'
@@ -23,6 +24,7 @@ export interface ToolDef {
 
 const ids = { type: 'array', items: { type: 'string' }, description: 'Object ids (from query_objects).' }
 const vec = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }
+const boxArg = (description: string) => ({ type: 'object', properties: { min: vec, max: vec }, required: ['min', 'max'], description })
 
 export const AGENT_TOOLS: ToolDef[] = [
   {
@@ -33,19 +35,22 @@ export const AGENT_TOOLS: ToolDef[] = [
   },
   {
     name: 'get_drawing',
-    description: 'Summary of the drawing: units, current space, UCS, layers, object counts by type and extents.',
+    description:
+      'Summary of the drawing (at most about 2000 tokens): units, current space, UCS, layers, object counts by type and extents. With context boxes, it summarizes what touches them and only counts the rest.',
     parameters: { type: 'object', properties: {} },
   },
   {
     name: 'query_objects',
-    description: 'List objects (id, layer, 3D bounding box and a one-line parametric description), optionally only those inside a box, of some types or on a layer.',
+    description:
+      'List objects (id, layer, 3D bounding box and a one-line parametric description), optionally only those inside a box, of some types or on a layer. With context boxes, only what touches them. Pages: limit and offset.',
     parameters: {
       type: 'object',
       properties: {
-        box: { type: 'object', properties: { min: vec, max: vec }, required: ['min', 'max'], description: 'Only objects whose bounding box touches this box.' },
+        box: boxArg('Only objects whose bounding box touches this box.'),
         types: { type: 'array', items: { type: 'string' }, description: 'e.g. ["CIRCLE","LINE"]' },
         layer: { type: 'string' },
-        limit: { type: 'number', description: 'Default 100.' },
+        limit: { type: 'number', description: 'Default 100, at most 500.' },
+        offset: { type: 'number', description: 'Skip this many matches (next page). Default 0.' },
       },
     },
   },
@@ -82,8 +87,26 @@ export const AGENT_TOOLS: ToolDef[] = [
   },
   {
     name: 'capture_view',
-    description: 'An image of the active view, to check visually what was built.',
+    description: 'An image of the active view, to check visually what was built. With context boxes, the image frames them.',
     parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'set_context_boxes',
+    description:
+      'Limit what you see to some boxes of a large drawing: get_drawing then summarizes what touches them and counts the rest, query_objects lists only what touches them, capture_view frames them and run_commands lists only what it created, changed or deleted inside them. They do not limit what commands do (ALL, W and C still reach the whole drawing). The user can set them too; get_drawing shows the current ones. clear: true removes them.',
+    parameters: {
+      type: 'object',
+      properties: {
+        boxes: { type: 'array', maxItems: MAX_BOXES, items: { type: 'object', properties: { min: vec, max: vec, name: { type: 'string' } }, required: ['min', 'max'] }, description: 'Two opposite corners each (replaces the current boxes).' },
+        clear: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'list_regions',
+    description:
+      'The drawing split in a 4×4 grid over its extents: for each part with objects, its tight box, object counts by type and layers. On a large drawing, use it to choose context boxes without reading the objects; with a box, it splits that part.',
+    parameters: { type: 'object', properties: { box: boxArg('Only this part of the drawing.') } },
   },
   {
     name: 'read_doc',
@@ -107,8 +130,13 @@ export interface AgentHost {
   undo(steps: number): void
   commands(): Command[]
   ucsName(): string | null
-  /** PNG de la vista activa (data URL); null si no hay vista. Sin el método (sin WebGL), capture_view da una nota. */
-  captureView?(): string | null
+  /**
+   * PNG de la vista activa (data URL); null si no hay vista. Sin el método (sin WebGL), capture_view da una nota.
+   * `frame`: la caja a encuadrar (las cajas de contexto); la vista del usuario no cambia.
+   */
+  captureView?(frame?: { min: Vec3; max: Vec3 } | null): string | null
+  /** Cajas de contexto de la conversación; sin él, `set_context_boxes` no está disponible. */
+  context?: AgentContext
 }
 
 export interface ToolResult {
@@ -147,9 +175,13 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
   const problems = def ? validateArgs(def.parameters, args) : []
   if (problems.length) return { text: `${BAD_ARGS_HEAD} ${name}: ${problems.join('; ')}. Call it again with arguments that match its schema.`, isError: true }
   const doc = host.doc
+  const boxes = host.context?.boxes() ?? []
+  const layerOf = (id: string) => layerName(doc, id)
   switch (name) {
     case 'run_commands': {
       const before = new Map(doc.entities.map((e) => [e.id, JSON.stringify(e, noPixels)]))
+      // Con cajas de contexto sólo se lista lo de adentro (lo borrado, por dónde estaba antes del lote).
+      const insideBefore = boxes.length ? new Set(doc.entities.filter((e) => inBoxes(e, boxes)).map((e) => e.id)) : null
       const script = String(args.script ?? '')
       const r = await host.runScript(script, { guard: commandGuard() })
       const inputs = parseScript(script)
@@ -162,47 +194,18 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
       const bad = r.failedAt !== undefined ? inputs[r.failedAt] : undefined
       const where = r.failedPrompt ? ` at the prompt "${r.failedPrompt}"` : ' (no command was running: it was taken as a command name)'
       const out = [r.ok ? 'OK' : `STOPPED at input ${(r.failedAt ?? 0) + 1} (${bad === '' ? '""' : JSON.stringify(bad)})${where}: ${r.error ?? 'rejected'}`, ...(r.cancelledAt ? [`The last command was still waiting at "${r.cancelledAt.trim()}" and was cancelled.`] : []), 'Transcript:', ...t]
-      if (created.length) out.push('Created:', ...created.slice(0, 50).map((e) => objectLine(e, layerName(doc, e.layer))), ...(created.length > 50 ? [`…and ${created.length - 50} more`] : []))
-      if (changed.length) out.push('Changed:', ...changed.slice(0, 30).map((e) => objectLine(e, layerName(doc, e.layer))))
-      if (deleted.length) out.push(`Deleted: ${deleted.join(', ')}`)
+      listTouched(out, { created, changed, deleted }, boxes, insideBefore, layerOf)
       const checked = withChecks(doc, out, [...created, ...changed].map((e) => e.id))
       return { text: out.join('\n'), isError: !r.ok, ...checked }
     }
-    case 'get_drawing': {
-      const counts = new Map<string, number>()
-      for (const e of doc.entities) counts.set(e.type, (counts.get(e.type) ?? 0) + 1)
-      const all = doc.entities.map(box3)
-      const ext = all.length ? [0, 1, 2].map((k) => [Math.min(...all.map((b) => b[0][k])), Math.max(...all.map((b) => b[1][k]))]) : null
-      const lay = doc.activeLayout
-      const sheet = lay ? paperSizeMm(lay.pageSetup) : null
-      const space = lay && sheet ? `layout "${lay.name}" (sheet ${n(sheet.width)}×${n(sheet.height)} mm, origin at its lower left corner; the title block sits at the lower right)` : 'Model'
-      return {
-        text: [
-          `Units: ${doc.units}`,
-          `Space: ${space}`,
-          `UCS: ${host.ucsName() ?? 'unnamed (not World)'}`,
-          `Layers: ${doc.layers.map((l) => `${l.name}${l.id === doc.currentLayer ? ' (current)' : ''}${l.visible === false ? ' (off)' : ''}`).join(', ')}`,
-          `Objects: ${counts.size ? [...counts].map(([k, v]) => `${k} ${v}`).join(', ') : 'none'}`,
-          `Extents: ${ext ? `${p3([ext[0][0], ext[1][0], ext[2][0]])} .. ${p3([ext[0][1], ext[1][1], ext[2][1]])}` : 'empty'}`,
-          `Layouts: ${doc.layouts.map((l) => l.name).join(', ') || 'none'}`,
-        ].join('\n'),
-      }
-    }
-    case 'query_objects': {
-      const box = args.box as { min: number[]; max: number[] } | undefined
-      const types = (args.types as string[] | undefined)?.map((t) => t.toUpperCase())
-      const layer = args.layer as string | undefined
-      const limit = Math.max(1, Math.min(500, Number(args.limit ?? 100)))
-      const hit = doc.entities.filter((e) => {
-        if (types?.length && !types.includes(e.type)) return false
-        if (layer && layerName(doc, e.layer).toLowerCase() !== layer.toLowerCase()) return false
-        if (!box) return true
-        const [lo, hi] = box3(e)
-        return [0, 1, 2].every((k) => hi[k] >= box.min[k] - 1e-9 && lo[k] <= box.max[k] + 1e-9)
-      })
-      const lines = hit.slice(0, limit).map((e) => objectLine(e, layerName(doc, e.layer)))
-      return { text: [`${hit.length} object(s)${hit.length > limit ? `, first ${limit}` : ''}:`, ...lines].join('\n') }
-    }
+    case 'get_drawing':
+      return { text: drawingSummary(doc, host.ucsName(), boxes) }
+    case 'query_objects':
+      return { text: queryObjects(doc, args, boxes, layerOf) }
+    case 'set_context_boxes':
+      return setContextBoxes(host, args)
+    case 'list_regions':
+      return { text: listRegions(doc, layerOf, args.box as BoxInput | undefined) }
     case 'describe_object': {
       const list = ((args.ids as string[]) ?? []).map((id) => doc.getEntity(id))
       const out = list.map((e, i) => (!e ? `${(args.ids as string[])[i]}: not found` : e.type === 'INSERT' && e.props.view ? viewGeometry(doc, e) : compact(e)))
@@ -234,8 +237,9 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
     case 'capture_view': {
       // Sin vistas (harness de la evaluación, sin WebGL): una nota, no un error, para que el agente siga con los datos.
       if (!host.captureView) return { text: NO_IMAGES }
-      const img = host.captureView()
-      return img ? { text: 'Image of the active view.', image: img } : { text: 'No view to capture.', isError: true }
+      const frame = unionBox(boxes)
+      const img = host.captureView(frame)
+      return img ? { text: frame ? 'Image of the active view, framed on the context boxes.' : 'Image of the active view.', image: img } : { text: 'No view to capture.', isError: true }
     }
     case 'read_doc':
       return readDoc(host, String(args.id ?? ''))
@@ -247,6 +251,39 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
     default:
       return { text: `Unknown tool ${name}.`, isError: true }
   }
+}
+
+/** Lo creado, cambiado y borrado por un lote; con cajas de contexto, sólo lo de adentro y la cuenta del resto. */
+function listTouched(
+  out: string[],
+  t: { created: Entity[]; changed: Entity[]; deleted: string[] },
+  boxes: readonly ContextBox[],
+  insideBefore: ReadonlySet<string> | null,
+  layerOf: (id: string) => string,
+): void {
+  const inside = (e: Entity) => !boxes.length || inBoxes(e, boxes)
+  const created = t.created.filter(inside)
+  const changed = t.changed.filter(inside)
+  const deleted = insideBefore ? t.deleted.filter((id) => insideBefore.has(id)) : t.deleted
+  if (created.length) out.push('Created:', ...created.slice(0, 50).map((e) => objectLine(e, layerOf(e.layer))), ...(created.length > 50 ? [`…and ${created.length - 50} more`] : []))
+  if (changed.length) out.push('Changed:', ...changed.slice(0, 30).map((e) => objectLine(e, layerOf(e.layer))))
+  if (deleted.length) out.push(`Deleted: ${deleted.join(', ')}`)
+  const hidden = t.created.length - created.length + t.changed.length - changed.length + t.deleted.length - deleted.length
+  if (hidden) out.push(`Outside the context boxes (not listed): ${t.created.length - created.length} created, ${t.changed.length - changed.length} changed, ${t.deleted.length - deleted.length} deleted.`)
+}
+
+/** `set_context_boxes`: fija o quita las cajas de la conversación y dice qué quedó adentro. */
+function setContextBoxes(host: AgentHost, args: Record<string, unknown>): ToolResult {
+  if (!host.context) return { text: 'Context boxes are not available here.', isError: true }
+  if (args.clear === true) {
+    host.context.setBoxes([])
+    return { text: `Context boxes cleared: you see the whole drawing again (${host.doc.entities.length} objects).` }
+  }
+  const boxes = makeBoxes((args.boxes as BoxInput[] | undefined) ?? [])
+  if (typeof boxes === 'string') return { text: boxes, isError: true }
+  host.context.setBoxes(boxes)
+  const inside = host.doc.entities.filter((e) => inBoxes(e, boxes)).length
+  return { text: [`Context boxes set: ${boxes.map(boxText).join('; ')}`, `${inside} object(s) touch them; ${host.doc.entities.length - inside} are outside (not listed).`].join('\n') }
 }
 
 const MAX_VIEW_ITEMS = 250

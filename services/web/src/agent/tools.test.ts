@@ -5,6 +5,7 @@ import { makeEngine } from '../test/engineHarness'
 import { parseScript } from '../core/commands/script'
 import { AGENT_TOOLS, modelPart, runTool, WARNINGS_HEAD, type AgentHost } from './tools'
 import { SYSTEM_PROMPT } from './systemPrompt'
+import { memoryContext } from './context'
 
 function setup() {
   const h = makeEngine()
@@ -118,5 +119,48 @@ describe('Herramientas del agente', () => {
     expect((await runTool(host, 'read_doc', { id: 'draw-2d' })).text).toContain('# Drawing in 2D')
     expect((await runTool(host, 'read_doc', { id: 'commands/draw' })).text).toContain('CIRCLE')
     expect((await runTool(host, 'read_doc', { id: 'nada' })).isError).toBe(true)
+  })
+})
+
+describe('Cajas de contexto en las herramientas', () => {
+  it('set_context_boxes fija y quita cajas; sin contexto no está disponible', async () => {
+    const { host } = setup()
+    const box = { min: [-20, -20, 0], max: [20, 20, 0], name: 'left' }
+    expect(await runTool(host, 'set_context_boxes', { boxes: [box] })).toEqual({ text: 'Context boxes are not available here.', isError: true })
+    const ctx = memoryContext()
+    const withCtx = { ...host, context: ctx }
+    await runTool(withCtx, 'run_commands', { script: 'CIRCLE 0,0 10\nCIRCLE 100,0 10' })
+    const set = await runTool(withCtx, 'set_context_boxes', { boxes: [box] })
+    expect(set.text).toBe('Context boxes set: B1 ⟦left⟧ -20,-20,0 .. 20,20,0\n1 object(s) touch them; 1 are outside (not listed).')
+    expect(ctx.boxes()).toHaveLength(1)
+    expect((await runTool(withCtx, 'set_context_boxes', {})).isError).toBe(true)
+    expect((await runTool(withCtx, 'set_context_boxes', { clear: true })).text).toBe('Context boxes cleared: you see the whole drawing again (2 objects).')
+    expect(ctx.boxes()).toEqual([])
+  })
+
+  it('con cajas, run_commands lista sólo lo de adentro y cuenta lo de afuera; get_drawing y query_objects las usan', async () => {
+    const { host } = setup()
+    const withCtx = { ...host, context: memoryContext() }
+    await runTool(withCtx, 'run_commands', { script: 'CIRCLE 0,0 10\nCIRCLE 100,0 10' })
+    await runTool(withCtx, 'set_context_boxes', { boxes: [{ min: [-20, -20, 0], max: [20, 20, 0] }] })
+    const r = await runTool(withCtx, 'run_commands', { script: 'CIRCLE 0,0 5\nCIRCLE 100,0 5\nERASE C 95,-12 105,12 ""' })
+    expect(r.text).toContain('CIRCLE center 0,0,0 r 5')
+    expect(r.text).not.toContain('CIRCLE center 100,0,0')
+    expect(r.text).not.toContain('Deleted:')
+    expect(r.text).toContain('Outside the context boxes (not listed): 0 created, 0 changed, 1 deleted.')
+    expect(r.touched).toHaveLength(1)
+    expect((await runTool(withCtx, 'get_drawing', {})).text).toContain('Objects outside the boxes: 0 (not listed)')
+    expect((await runTool(withCtx, 'query_objects', {})).text.split('\n')[0]).toBe('2 object(s) inside the context boxes (0 more outside, not listed):')
+    expect((await runTool(withCtx, 'list_regions', {})).text).toContain('2 object(s), extents -10,-10,0 .. 10,10,0')
+  })
+
+  it('capture_view encuadra las cajas sin tocar la vista del usuario', async () => {
+    const { host } = setup()
+    const frames: unknown[] = []
+    const withCtx = { ...host, context: memoryContext(), captureView: (f?: unknown) => (frames.push(f ?? null), 'data:image/png;base64,AA==') }
+    expect((await runTool(withCtx, 'capture_view', {})).text).toBe('Image of the active view.')
+    await runTool(withCtx, 'set_context_boxes', { boxes: [{ min: [0, 0, 0], max: [10, 10, 0] }, { min: [20, -5, 0], max: [30, 5, 2] }] })
+    expect((await runTool(withCtx, 'capture_view', {})).text).toBe('Image of the active view, framed on the context boxes.')
+    expect(frames).toEqual([null, { min: [0, -5, 0], max: [30, 10, 2] }])
   })
 })

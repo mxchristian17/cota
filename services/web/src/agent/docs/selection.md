@@ -16,3 +16,7 @@ does not ask again. The same happens if the user selected objects before.
 
 Commands that ask for ONE object ("Select object to offset", "Select first object") take a point on that object:
 type a point that lies on it (an endpoint, a midpoint or any point of the curve).
+
+Context boxes (set_context_boxes, or the user's AGENTBOX) limit what you SEE, not what commands do: with boxes,
+get_drawing, query_objects, capture_view and run_commands show only what touches them, but ALL, W, C and a point
+still reach the whole current space. To work only inside a box, select by window or by ids from query_objects.

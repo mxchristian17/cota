@@ -82,6 +82,8 @@ agent reads Cota's guide first (`read_doc` "intro") and works with scripts of co
   wait for your OK, and some commands are never available to agents; see
   [Safety and limits](guides/agent.md#safety-and-limits).
 - The agent's steps are listed in the panel.
+- On a large drawing it can call `list_regions` and limit what it reads with `set_context_boxes`; the
+  [context boxes](guides/agent.md#context-boxes) you set in the panel or with AGENTBOX apply to it too.
 
 ## Options
 

@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "case": "scene-plan-5000",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-03",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "get_drawing",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2700,
+          "candidatesTokenCount": 15,
+          "totalTokenCount": 2715
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "list_regions",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2900,
+          "candidatesTokenCount": 16,
+          "totalTokenCount": 2916
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Every column of regions repeats the same counts except R11 (row 3, column 3): one object and one circle fewer than R3, R7 and R15. The missing table must be there."
+                },
+                {
+                  "functionCall": {
+                    "id": "call_3_2",
+                    "name": "set_context_boxes",
+                    "args": {
+                      "boxes": [
+                        {
+                          "min": [
+                            78000,
+                            55000,
+                            0
+                          ],
+                          "max": [
+                            123000,
+                            82000,
+                            0
+                          ],
+                          "name": "R11"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3500,
+          "candidatesTokenCount": 95,
+          "totalTokenCount": 3595
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_4_1",
+                    "name": "query_objects",
+                    "args": {
+                      "types": [
+                        "CIRCLE"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3620,
+          "candidatesTokenCount": 18,
+          "totalTokenCount": 3638
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "The rooms in this region have their tables at x = 81000 + 6500·k and y = 57500 + 5500·m; the room from 110500,66000 to 116500,71000 has its lamp at 116100,66400 but no table at 113500,68500."
+                },
+                {
+                  "functionCall": {
+                    "id": "call_5_2",
+                    "name": "run_commands",
+                    "args": {
+                      "script": "CIRCLE 113500,68500 600"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 5300,
+          "candidatesTokenCount": 120,
+          "totalTokenCount": 5420
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: the room from 110500,66000 to 116500,71000 (column 18, row 13) had no table; I added a round table of radius 600 at its centre, 113500,68500. I only read the region of that room (context box B1), not the 5000 objects."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 5500,
+          "candidatesTokenCount": 60,
+          "totalTokenCount": 5560
+        }
+      }
+    }
+  ]
+}
