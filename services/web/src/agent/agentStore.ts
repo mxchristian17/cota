@@ -259,9 +259,11 @@ function feedOf(messages: ChatMessage[]): FeedItem[] {
 export const useAgentStore = create<AgentState>((set, get) => {
   /** Conversaciones que el servidor no guardó por el tope (para avisar una sola vez). */
   const unsaved = new Set<string>()
+  /** Conversaciones que se están borrando: ninguna escritura local las vuelve a guardar mientras tanto. */
+  const deleting = new Set<string>()
   const saveConvs = (list: Conversation[], changed?: Conversation) => {
     set({ conversations: list })
-    if (!serverMode()) return void idbSet(CONV_KEY, list)
+    if (!serverMode()) return void idbSet(CONV_KEY, list.filter((x) => !deleting.has(x.id)))
     const c = changed ?? list[0]
     // El tope de conversaciones del servidor (409) se avisa una vez por conversación; lo demás se ignora.
     if (!c) return
@@ -574,10 +576,15 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
     deleteChat: async (id) => {
       if (get().running && get().currentId === id) return
-      const list = get().conversations.filter((x) => x.id !== id)
-      if (serverMode()) await api.deleteAgentConversation(id).catch(() => undefined)
-      set({ conversations: list })
-      if (!serverMode()) await idbSet(CONV_KEY, list)
+      // Primero se guarda el borrado y después sale de la lista: si la página se recarga enseguida, no vuelve.
+      deleting.add(id)
+      try {
+        if (serverMode()) await api.deleteAgentConversation(id).catch(() => undefined)
+        else await idbSet(CONV_KEY, get().conversations.filter((x) => !deleting.has(x.id)))
+        set({ conversations: get().conversations.filter((x) => x.id !== id) })
+      } finally {
+        deleting.delete(id)
+      }
       if (get().currentId === id) set({ currentId: null, feed: [] })
     },
     exportChat: async (id) => {
