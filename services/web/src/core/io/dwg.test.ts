@@ -107,6 +107,23 @@ describe('guardar DWG en el navegador', () => {
   })
 })
 
+describe('nombres repetidos entre tablas al guardar DWG', () => {
+  it('un tipo de línea con el nombre de una capa sigue en sus objetos', async () => {
+    // acad-ts buscaba el nombre en todas las tablas (capas primero) y descartaba la capa: el objeto quedaba sin tipo.
+    const { exportDxf } = await import('./dxf')
+    const { dxfTextToDwg } = await import('./dwg')
+    const lay = { id: '0', name: '0', color: '#ffffff', lineWeight: 0.25, lineType: 'CONTINUOUS', locked: false, visible: true, printable: true }
+    const layers = [lay, { ...lay, id: 'c', name: 'CENTER' }]
+    const e = { id: 'a', type: 'LINE', layer: '0', lineType: 'CENTER', props: { start: [0, 0, 0], end: [10, 0, 0] } }
+    const linetypes = [
+      { name: 'CONTINUOUS', description: 'Solid line', pattern: [] },
+      { name: 'CENTER', description: 'Center', pattern: [31.75, -6.35, 6.35, -6.35] },
+    ]
+    const r = importDxf(await dwgToDxfText(await dxfTextToDwg(exportDxf([e] as never, layers as never, '0', undefined, { linetypes }))))
+    expect(r.entities[0].lineType).toBe('CENTER')
+  })
+})
+
 describe('mensajes de error de DWG', () => {
   it('un módulo que no carga dice cómo resolverlo; otro error se muestra tal cual', async () => {
     const { dwgErrorMessage } = await import('./dwg')

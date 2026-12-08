@@ -111,8 +111,8 @@ export function dwgVersion(data: ArrayBuffer): string | null {
  */
 export async function dxfTextToDwg(dxf: string, sab?: ReadonlyMap<string, Uint8Array>): Promise<ArrayBuffer> {
   const { ACadVersion, Color, DwgObjectWriter, DwgWriter, DxfReader, ModelerGeometry, PolyfaceMesh, RasterImage, Seqend, XY } = await import('@node-projects/acad-ts')
-  const { withAttributesInPlace } = await import('./dwgConvert')
-  const doc = withAttributesInPlace(() => DxfReader.readFromStream(new TextEncoder().encode(dxf)))
+  const { readCadWithFixes } = await import('./dwgConvert')
+  const doc = readCadWithFixes(() => DxfReader.readFromStream(new TextEncoder().encode(dxf)))
   // Mallas de caras (POLYLINE 70 = 64): sin handles en el DXF, acad-ts no registra sus vértices ni sus caras (ni crea
   // su SEQEND), y el DWG las escribía vacías.
   const register = (doc as unknown as { _addCadObject(o: unknown): void })._addCadObject.bind(doc)

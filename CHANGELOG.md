@@ -4,6 +4,15 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.63.1] — 2026-12-08
+
+### Fixed
+- **Saving as DWG no longer drops block references or linetypes** when a block or a linetype has the same name as a
+  layer (for example a layer `7` and a block `7`, or a layer and a linetype both called `CENTER`). The DWG writer
+  looked each name up in every table, layers first, so those references of the block were left out of the file and
+  those objects lost their linetype. The missing block references came with native blocks in DWG export (2.56.0).
+  Saving as DXF was not affected.
+
 ## [2.63.0] — 2026-12-08
 
 ### Performance
