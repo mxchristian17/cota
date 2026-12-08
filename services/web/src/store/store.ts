@@ -46,6 +46,7 @@ import { addTransformed, applyTransform, mirrorAxis, mirrorTransform, rotateTran
 import { applyGrip, type Grip } from '../core/editing/grips'
 import { mergeSelection } from '../core/editing/selection'
 import { applyField } from '../core/editing/props'
+import { applyCommonAll, applyFieldAll, type CommonKey } from '../core/editing/propertyGrid'
 import { expandEntities, blockAttdefs } from '../core/editing/block'
 import { missingBlocks } from '../core/editing/clipData'
 import { activateTab, defaultMsViewport, neighborTab, nextMsViewport, setupDefaultSheet, type SheetInit } from '../core/layout/layouts'
@@ -324,7 +325,10 @@ export interface AppState {
   /** Variable del dibujo (LTSCALE, CELTYPE, CELTSCALE…), un paso de undo. */
   setDrawingVar: <K extends keyof DrawingVars>(name: K, value: DrawingVars[K]) => void
   /** Tipo de línea o su escala en varios objetos (paleta de Propiedades). */
-  setEntitiesCommon: (ids: string[], key: 'lineType' | 'ltScale' | 'color' | 'lineWeight', value: string | number) => void
+  /** Propiedad general (color, capa, tipo de línea…) de varios objetos en un paso de deshacer; false si nada cambió. */
+  setEntitiesCommon: (ids: string[], key: CommonKey, value: string | number) => boolean
+  /** Campo del tipo (`entityFields`) de varios objetos en un paso de deshacer; false si nada cambió. */
+  setEntitiesField: (ids: string[], key: string, value: number | string | boolean) => boolean
   /** Menú del clic derecho en el modo Realtime de ZOOM/PAN. */
   realtimeMenu: { x: number; y: number } | null
   setRealtimeMenu: (m: { x: number; y: number } | null) => void
@@ -2933,34 +2937,24 @@ export const useStore = create<AppState>((set, get) => {
       bump()
     },
     setEntitiesCommon: (ids, key, value) => {
+      // Los de una capa bloqueada no se tocan (CAD clásico). Sin cambios no se apila un paso de deshacer.
       const ents = ids.map((id) => doc.getEntity(id)).filter((e): e is Entity => !!e && !layerSvc.get(e.layer)?.locked)
-      if (!ents.length) return
-      pushSnapshot('properties')
-      for (const e of ents) {
-        if (key === 'color') {
-          // 'BYLAYER' (o vacío) vuelve al color de la capa.
-          const c = String(value)
-          if (!c || c.toUpperCase() === 'BYLAYER') delete e.color
-          else if (c.toUpperCase() === 'BYBLOCK') e.color = 'BYBLOCK' // el de la inserción, dentro de un bloque
-          else e.color = c.toLowerCase()
-        } else if (key === 'lineWeight') {
-          const v = Number(value)
-          if (!(v >= 0)) delete e.lineWeight
-          else e.lineWeight = v
-        } else if (key === 'ltScale') {
-          const v = Number(value)
-          if (!(v > 0)) continue
-          if (v === 1) delete e.ltScale
-          else e.ltScale = v
-        } else {
-          const up = String(value).toUpperCase()
-          if (up === 'BYLAYER') delete e.lineType
-          else if (up === 'BYBLOCK') e.lineType = 'BYBLOCK'
-          else if (doc.loadLinetype(up)) e.lineType = up
-        }
-      }
+      const deps = { loadLinetype: (n: string) => !!doc.loadLinetype(n), layerExists: (id: string) => !!layerSvc.get(id) }
+      if (!applyCommonAll(ents, key, value, deps, true)) return false
+      pushSnapshot(key === 'layer' ? 'layer change' : 'properties')
+      applyCommonAll(ents, key, value, deps)
       doc.touch()
       bump()
+      return true
+    },
+    setEntitiesField: (ids, key, value) => {
+      const ents = ids.map((id) => doc.getEntity(id)).filter((e): e is Entity => !!e && !layerSvc.get(e.layer)?.locked)
+      if (!applyFieldAll(ents, key, value, true)) return false
+      pushSnapshot('properties')
+      applyFieldAll(ents, key, value)
+      doc.touch()
+      bump()
+      return true
     },
     setHatchPanel: (p) => set({ hatchPanel: p }),
     applyHatchSetting: (patch) => {
@@ -3791,7 +3785,8 @@ export const useStore = create<AppState>((set, get) => {
     },
     updateEntityLayer: (id, layerId) => {
       const e = doc.getEntity(id)
-      if (!e) return
+      // Un objeto en una capa bloqueada no se modifica.
+      if (!e || e.layer === layerId || layerSvc.get(e.layer)?.locked) return
       pushSnapshot('layer change')
       e.layer = layerId
       doc.touch()

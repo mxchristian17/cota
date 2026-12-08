@@ -806,14 +806,33 @@ EXPLODE L ""
 
 ## PROPERTIES
 
-Opens or closes the **Properties** palette. It lists the properties of the selected objects (layer, color,
-linetype, lineweight and the geometry of each type: coordinates, radius, length, area, text, dimension style…)
-and lets you edit them. With several objects selected, it shows the values they share.
+Opens or closes the **Properties** palette, laid out like the one of the classic CAD: a type selector at the top and
+the properties of the selected objects below it, grouped in collapsible categories on a two-column name/value grid.
 
 **Aliases** `PR`, `CH`, `MO`, `DDMODIFY`, `PROPS`, `SIDEBAR`, `HIDESIDEBAR` · **Menu** Modify
 
+**The palette**
+
+| Part | What it does |
+| --- | --- |
+| Type selector | Lists the selection by type with its count: `All (5)`, `Line (3)`, `Circle (2)`. With `All` only *General* is shown; pick a type to see and edit the fields of that type for all its objects at once. It filters what you see and edit, not the selection. |
+| *General* | Color, Layer, Linetype, Linetype scale, Lineweight and Transparency (0–90 %), for any selection. |
+| *Geometry*, *Text*, *Pattern*, *Attributes*, *Misc* | The fields of the chosen type: coordinates, radius, height, hatch pattern, attribute values… A category is collapsed or expanded with a click on its title and stays that way for the session. |
+| `*VARIES*` | The objects have different values. Choosing or typing a value applies it to all of them. |
+| Grey values | Read-only: derived values (Length, Delta X/Y/Z, Angle, Diameter, Circumference, Area, Arc length, Total angle, Perimeter, Vertices, a spline's Degree), the **Solid type** of a 3D solid (`Box`, `Union`, `Fillet edge`…), and the linetype of objects that do not draw one (texts, hatches, regions, points, solids, meshes). |
+
 **Notes**
 
+- Color, layer, linetype (with `Other…`), lineweight, justification, pattern, styles and Yes/No values are chosen
+  from lists. Numbers and texts are confirmed with <kbd>Enter</kbd> or by leaving the field; <kbd>Esc</kbd> cancels
+  the edit and keeps the selection.
+- Each change is one undo step, even when it changes several objects. A value equal to the current one adds no step.
+- An invalid value (a radius of 0 or less, a radius ratio above 1, a revolve angle above 360°, a scale or width of 0
+  or less…) changes nothing: the field goes back to the current value and the command line says
+  `Invalid value for <field>: <reason>.`
+- If any of the objects is on a **locked layer**, nothing can be edited: the values are shown in grey and *Misc*
+  shows `Layer locked: Yes`.
+- Dimensions add, below *General*, their style, text and the categories of the dimension style.
 - The palette can be moved and docked. A double click on an object opens it for that object.
 - Parametric solids (box, cylinder, extrusion…) show their dimensions here; changing them rebuilds the solid and
   everything made from it.
