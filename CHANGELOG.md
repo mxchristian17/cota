@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.59.0] — 2026-12-08
+
 ### Added
 - **Properties palette in the classic CAD style**: a type selector at the top with the count of each type
   (`All (5)`, `Line (3)`, `Circle (2)`), collapsible categories (*General*, *Geometry*, *Text*, *Pattern*,
