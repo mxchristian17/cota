@@ -112,6 +112,7 @@ import type { CommandGuard, ScriptResult } from '../core/commands/CommandEngine'
 import { solidTopology } from '../core/editing/topology'
 import { exactSolidMass, exactSolidVolume, onSolidsChanged, plotMesh, solidMesh, solidViewMesh, exactWait } from '../render/csg'
 import { kernelAvailable, kernelResult, onKernelMessage, onKernelResults, requestKernel } from '../render/occtKernel'
+import { activeSolid } from '../core/editing/solidActive'
 import { convertAll, convertNow, type Conversion, type ConvertProgress } from '../render/brepConvert'
 import { noteActivity, startIdleConversion, userIdle } from '../render/brepIdle'
 import { parseStl } from '../core/io/stl'
@@ -470,6 +471,10 @@ export interface AppState {
   scriptDialog: { text: string; shared: boolean } | null
   openScript: (text?: string, shared?: boolean) => void
   closeScript: () => void
+  /** Panel de historial del sólido seleccionado (SOLIDHISTORY). */
+  solidHistoryOpen: boolean
+  openSolidHistory: () => void
+  closeSolidHistory: () => void
   /**
    * Multicomandos en una sola operación (un paso de deshacer). `finish: 'cancel'` cancela el comando que quede
    * esperando al final; `'leave'` (por defecto) lo deja para seguir a mano.
@@ -1735,6 +1740,12 @@ export const useStore = create<AppState>((set, get) => {
         attResolve = resolve
         set({ attDialog: { title, items } })
       }),
+    // Historial de sólidos: el panel y el fallo del núcleo con el árbol activo.
+    solidHistory: () => get().openSolidHistory(),
+    solidKernelFailure: (props) => {
+      const r = kernelResult(JSON.stringify(activeSolid(props)))
+      return r && !r.ok ? { op: r.op, message: r.message, path: r.path } : null
+    },
     projectOrthographic: (ids, firstAngle, origin) => {
       // Reúne mallas teseladas de los sólidos/mallas indicados (o de todo el documento si no hay ids).
       const targets = ids.length ? (ids.map((id) => doc.getEntity(id)).filter(Boolean) as Entity[]) : doc.entities
@@ -2100,9 +2111,17 @@ export const useStore = create<AppState>((set, get) => {
     scriptDialog: null,
     openScript: (text = '', shared = false) => set({ scriptDialog: { text, shared } }),
     closeScript: () => set({ scriptDialog: null }),
+    solidHistoryOpen: false,
+    openSolidHistory: () => set({ solidHistoryOpen: true }),
+    closeSolidHistory: () => set({ solidHistoryOpen: false }),
     runScript: async (text, opts = {}) => {
       // `fresh`: empieza en la línea de comandos vacía (cancela lo que hubiera); si no, alimenta al comando en curso.
-      if (opts.fresh && engine.isBusy()) engine.cancel()
+      if (opts.fresh && engine.isBusy()) {
+        engine.cancel()
+        // El comando cancelado termina en las tareas siguientes: hasta entonces, la primera entrada del lote se perdía
+        // en él (el panel de historial con un comando esperando).
+        for (let t0 = Date.now(); engine.isBusy() && Date.now() - t0 < 2000; ) await new Promise((r) => setTimeout(r, 0))
+      }
       const before = doc.toJSON()
       const rev = doc.revision
       const inputs = parseScript(text)

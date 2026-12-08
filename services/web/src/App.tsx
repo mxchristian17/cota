@@ -7,6 +7,7 @@ import { ViewportView } from './ui/ViewportView'
 import { FloatingToolbars, ToolbarDialog, ToolbarDock } from './ui/Toolbar'
 import { canInstall, enterFullscreen, isPhone, isStandalone, mobileActive, onInstallChange, promptInstall } from './ui/appWindow'
 import { FlatshotDialog } from './ui/FlatshotDialog'
+import { SolidHistoryPanel } from './ui/SolidHistoryPanel'
 import { PlotDialog } from './ui/PlotDialog'
 import { QSelectDialog } from './ui/QSelectDialog'
 import { AssemblyDialog } from './ui/AssemblyDialog'
@@ -513,6 +514,7 @@ export default function App() {
       <HatchPanel />
       <RealtimeMenu />
       <FlatshotDialog />
+      <SolidHistoryPanel />
       <PlotDialog />
       <QSelectDialog />
       <AssemblyDialog />

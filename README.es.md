@@ -59,7 +59,9 @@ Cada ejemplo trae su archivo `.cota` y los comandos con que se hizo: ver [ejempl
 
 ## Lo que Cota todavía no hace
 
-- **Sin historial paramétrico ni restricciones de croquis** por ahora: los sólidos se editan directamente.
+- **Sin restricciones de croquis** por ahora: los perfiles se editan redibujándolos. El
+  [historial del sólido](docs/guides/3d-modeling.md#solid-history) edita parámetros, suprime y retrocede operaciones,
+  pero no las reordena.
 - **Sin ensambles con uniones ni movimiento** todavía (planificado).
 - **El panel de agentes de IA está en beta.** Revisá la geometría que propone.
 

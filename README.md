@@ -75,7 +75,7 @@ Every example comes with its `.cota` file and the commands used to make it: see 
 | **Drafting** | Line, polyline (with arcs and widths), arc, circle, ellipse, spline, polygon, rectangle, text and multiline text, hatch (patterns, solid fill, islands, associative), blocks with attributes |
 | **Editing** | Move, copy, rotate, scale, mirror, offset, stretch, lengthen, trim, extend, break, join, fillet, chamfer, array (rectangular and polar), align, explode, match properties, grips |
 | **Precision** | Snap, ortho, object snaps (endpoint, midpoint, center, geometric center, node, quadrant, intersection, perpendicular, tangent, nearest), object snap tracking, user coordinate systems, measuring |
-| **3D modeling** | Box, cylinder, cone, sphere, torus, extrude, revolve, union / subtract / intersect, fillet and chamfer edges, 3D-aware rotate, mirror and array in any view, visual styles (wireframe, hidden, shaded, shaded with edges), unfolded view cube (first or third angle), perspective, multiple viewports, named views |
+| **3D modeling** | Box, cylinder, cone, sphere, torus, extrude, revolve, union / subtract / intersect, fillet and chamfer edges, solid history (edit parameters, suppress, roll back), 3D-aware rotate, mirror and array in any view, visual styles (wireframe, hidden, shaded, shaded with edges), unfolded view cube (first or third angle), perspective, multiple viewports, named views |
 | **Dimensioning** | Linear, aligned, angular, arc length, radius, diameter, jogged, ordinate, baseline, continue, quick and **automatic** dimensioning, leaders and multileaders, center marks, dimension styles, annotative scales, associative dimensions |
 | **Drawing production** | Layouts and paper space, scaled viewports, base and projected views from the 3D model, profiles and flat shots, shaded views, title blocks with fields and attributes, page setup, plot and multi-page publish to vector PDF with lineweights |
 | **Interface** | 23 classic toolbars with icons (dockable on any edge or floating), menus for every command, command line with history and completion, clean screen, full screen; your setup is remembered |
@@ -90,8 +90,9 @@ See the full list of **240+ commands** in the [command reference](docs/commands.
 
 Cota is young, and it is better to know this before you rely on it:
 
-- **No parametric history or sketch constraints** yet: solids are edited directly, not from a feature tree
-  (constraints are on the [roadmap](ROADMAP.md) as an idea).
+- **No sketch constraints** yet: profiles are edited by redrawing them. The
+  [solid history](docs/guides/3d-modeling.md#solid-history) edits parameters, suppresses and rolls back operations,
+  but does not reorder them (constraints are on the [roadmap](ROADMAP.md) as an idea).
 - **No assemblies with joints or motion** yet (planned).
 - **The AI agent panel is in beta.** Check the geometry it proposes.
 

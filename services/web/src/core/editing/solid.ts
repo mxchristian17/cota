@@ -9,6 +9,7 @@ import { nearestEdge, solidTopology } from './topology'
 import { vdist, vdot, vsub } from '../geom/vec3'
 import { cleanMeshNumber, cleanNumber } from '../geom/clean'
 import { mapAllThreads } from '../thread/geometry'
+import { activeSolid } from './solidActive'
 
 /** Devuelve las hojas (extrusión/primitivas) de un árbol de sólido. */
 export function solidLeaves(p: SolidProps): SolidLeaf[] {
@@ -687,7 +688,7 @@ export function solidArcCenters(p: SolidProps): Vec3[] {
 function resultShape(p: SolidProps): { edges: { pts: Vec3[]; closed: boolean; kind: string }[]; exact: (v: Vec3) => Vec3 } | null {
   const topo = solidTopology(p)
   if (!topo) return null
-  const exact = exactPoints(p)
+  const exact = exactPoints(activeSolid(p))
   // La malla (float32, CSG) deja los vértices de un empalme a centésimas del punto teórico: se toma el exacto.
   const tol = Math.max(topo.diag * 2e-3, 1e-9)
   const clean = (v: Vec3): Vec3 => {

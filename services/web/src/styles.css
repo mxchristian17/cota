@@ -3634,6 +3634,134 @@ div.lt-row {
   border-radius: 0 0 var(--r-3) var(--r-3);
 }
 
+/* --- Panel de historial de sólidos (SOLIDHISTORY): flotante, no modal, arriba a la derecha --- */
+.hist-panel {
+  position: fixed;
+  top: 112px;
+  right: var(--sp-4);
+  width: min(360px, calc(100vw - 2 * var(--sp-4)));
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+  z-index: 60;
+  background: var(--c-raised);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-dialog);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--c-text);
+}
+.hist-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  border-bottom: 1px solid var(--c-line);
+  padding-bottom: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.hist-head h2 {
+  font-size: var(--fs-md);
+  margin: 0;
+}
+.hist-handle {
+  color: var(--c-text-3);
+  font-size: var(--fs-micro);
+  margin-right: auto;
+}
+.hist-empty,
+.hist-note,
+.hist-params-none {
+  color: var(--c-text-2);
+  margin: var(--sp-2) 0;
+}
+.hist-note {
+  font-size: var(--fs-micro);
+  color: var(--c-text-3);
+}
+.hist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hist-item {
+  border-bottom: 1px solid var(--c-line);
+}
+.hist-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 30px;
+}
+.hist-name {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.hist-name:hover {
+  text-decoration: underline;
+}
+.hist-step {
+  color: var(--c-text-3);
+  font-weight: 400;
+}
+.hist-summary {
+  color: var(--c-text-2);
+  font-size: var(--fs-micro);
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hist-tag {
+  display: inline-block; /* no hereda el tachado de la fila suprimida */
+  font-size: var(--fs-micro);
+  color: var(--c-text-3);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  padding: 0 var(--sp-1);
+  margin-left: var(--sp-1);
+  font-weight: 400;
+}
+.hist-suppressed .hist-name,
+.hist-rolledBack .hist-name,
+.hist-off .hist-name {
+  color: var(--c-text-3);
+  text-decoration: line-through;
+}
+.hist-error {
+  color: var(--c-danger);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-micro);
+}
+.hist-rollback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  background: var(--c-sunken);
+  border-radius: var(--r-2);
+  padding: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-2);
+  color: var(--c-warn);
+}
+.hist-params {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1) var(--sp-2);
+  padding: 0 0 var(--sp-2) 26px;
+}
+.hist-param {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-micro);
+  color: var(--c-text-2);
+}
+
 /* --- Celular (pasada 2): barra superior y dock inferior con la misma vara que el escritorio --- */
 .m-top .brand {
   font-size: 14px;

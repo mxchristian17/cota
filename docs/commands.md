@@ -251,6 +251,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`FILLETEDGE`](reference/modify.md#filletedge) | — | Round and fillet the edges of solid objects |
 | [`CHAMFEREDGE`](reference/modify.md#chamferedge) | — | Bevel the edges of solid objects |
 | [`SOLIDPARAM`](reference/modify.md#solidparam) | — | Change one parameter of a solid's history by its path (a primitive size, a hole position, a fillet radius); fillet and chamfer edges follow the change |
+| [`SOLIDHISTORY`](reference/modify.md#solidhistory) | `SHISTORY` | History panel of the selected solid: its operations in order, edit their parameters, suppress, roll back and see rebuild errors |
 | [`EXPLODE`](reference/modify.md#explode) | `X` | Explode block references, polylines and hatches into their component objects |
 
 ## Help menu
@@ -269,6 +270,7 @@ Dash versions run without dialogs, for scripts and power users.
 
 | Command | Aliases | What it does |
 | --- | --- | --- |
+| [`-SOLIDHISTORY`](reference/modify.md#-solidhistory) | — | Show a solid's history (operations, paths, errors), suppress or unsuppress an operation, roll back to one or forward |
 | [`-GROUP`](reference/command-line.md#-group) | `-G` | Groups from the command line [?/Add/Remove/Explode/REName/Selectable/Create] |
 | [`-TOOLBAR`](reference/command-line.md#-toolbar) | `-TO` | Show, hide, dock or float a toolbar from the command line (or ALL toolbars) |
 | [`-PLOT`](reference/command-line.md#-plot) | `-PRINT` | Plot to PDF right away with the last PLOT settings (no dialog) |
