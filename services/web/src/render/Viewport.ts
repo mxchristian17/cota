@@ -28,6 +28,7 @@ import { DEFAULT_VISUAL_STYLE, type CameraMode, type ViewName, type VisualStyle 
 import { CameraController, type ViewFrame } from './CameraController'
 import { brepKernelMesh, displaySolidEdges, displaySolidGeometry, displaySolidTopology, previewSolidGeometry } from './csg'
 import { BrepRenders } from './brepRender'
+import { smoothSilhouettes, type SilhouetteView } from './smoothSilhouettes'
 import { brepCorners } from '../core/editing/brepLeaf'
 import { meshRender, type MeshRender } from './meshBuffers'
 import { pointMarkTexture } from './pointMarks'
@@ -3183,7 +3184,8 @@ export class Viewport {
   /**
    * Contornos (siluetas) de las caras curvas de los sólidos vistos desde la cámara: donde una superficie suave pasa de
    * mirar al observador a darle la espalda (los lados de un cilindro, el borde de una esfera o de un tubo barrido).
-   * Se recalculan al cambiar la vista; si es costoso, sólo cuando se suelta la órbita.
+   * Se recalculan al cambiar la vista o al redibujar (llegó la malla de una pieza o el resultado del núcleo); si es
+   * costoso, sólo cuando se suelta la órbita.
    */
   private updateSilhouettes(): void {
     const d = this.data
@@ -3193,7 +3195,7 @@ export class Viewport {
     const dir = new THREE.Vector3()
     cam.getWorldDirection(dir)
     const q = (v: number) => Math.round(v * 2000)
-    const key = d ? `${style}|${this.lastRevision}|${this.lastSelectionKey}|${q(dir.x)},${q(dir.y)},${q(dir.z)}${persp ? `|${q(cam.position.x)},${q(cam.position.y)},${q(cam.position.z)}` : ''}` : ''
+    const key = d ? `${style}|${this.lastRevision}|${this.rebuildSeq}|${this.lastSelectionKey}|${q(dir.x)},${q(dir.y)},${q(dir.z)}${persp ? `|${q(cam.position.x)},${q(cam.position.y)},${q(cam.position.z)}` : ''}` : ''
     if (key === this.silhouetteKey) return
     if (key && this.dragging && this.silhouetteMs > 30) return // pesado: se actualiza al terminar de orbitar
     this.silhouetteKey = key
@@ -3203,19 +3205,37 @@ export class Viewport {
     const layers = new Map(d.layers.map((l) => [l.id, l]))
     const sel = new Set(d.selection)
     const byColor = new Map<string, number[]>()
+    // Las de las piezas importadas salen de su malla de dibujo, que ya es relativa al origen de la escena.
+    const byColorLocal = new Map<string, number[]>()
+    const bucket = (m: Map<string, number[]>, hex: string) => {
+      let out = m.get(hex)
+      if (!out) m.set(hex, (out = []))
+      return out
+    }
     const toViewer = dir.clone().negate()
+    const origin: Vec3 = [this.origin.x, this.origin.y, this.origin.z]
+    const brepView: SilhouetteView = persp
+      ? { eye: [cam.position.x - origin[0], cam.position.y - origin[1], cam.position.z - origin[2]] }
+      : { dir: [toViewer.x, toViewer.y, toViewer.z] }
     for (const e of this.entities()) {
-      // Una pieza importada sola no lleva siluetas, como las mallas importadas: armar la topología de miles de piezas
-      // trababa la apertura de un ensamble (vuelven con la topología exacta del núcleo).
-      if (e.type !== 'SOLID3D' || e.props.op === 'BREP' || this.lodSmall.get(lodKey(e))) continue
+      if (e.type !== 'SOLID3D' || this.lodSmall.get(lodKey(e))) continue
       const layer = layers.get(e.layer)
-      if (!layerVisible(layer) || solidPending(e.props)) continue // en boceto: sin siluetas hasta el resultado exacto
+      if (!layerVisible(layer)) continue
+      const hex = sel.has(e.id) ? '#' + new THREE.Color(HIGHLIGHT).getHexString() : this.edgeHex(this.layerHex(layer, e.color))
+      if (e.props.op === 'BREP') {
+        // Pieza importada sola (en lote): por cruce de cero sobre la misma malla que se dibuja, sin armar su
+        // topología, que en un ensamble de miles de piezas trababa la apertura. Con rosca va por el camino de los sólidos
+        // (su textura) y sigue sin siluetas.
+        if (e.props.threads?.length) continue
+        const m = this.brepRenders.peek(e.props, origin, brepKernelMesh(e.props))
+        if (m) smoothSilhouettes(m, brepView, bucket(byColorLocal, hex))
+        continue
+      }
+      if (solidPending(e.props)) continue // en boceto: sin siluetas hasta el resultado exacto
       const topo = solidTopology(e.props)
       if (!topo) continue
       const { verts, normals, triFace, links } = topo
-      const hex = sel.has(e.id) ? '#' + new THREE.Color(HIGHLIGHT).getHexString() : this.edgeHex(this.layerHex(layer, e.color))
-      let out = byColor.get(hex)
-      if (!out) byColor.set(hex, (out = []))
+      const out = bucket(byColor, hex)
       for (const [ta, tb, a, b] of links) {
         if (triFace[ta] !== triFace[tb]) continue // entre caras distintas: arista viva, ya dibujada
         const [na, nb] = [normals[ta], normals[tb]]
@@ -3228,14 +3248,15 @@ export class Viewport {
         if (da > 0 !== db > 0) out.push(pa[0], pa[1], pa[2], pb[0], pb[1], pb[2])
       }
     }
-    for (const [hex, pos] of byColor) {
-      if (!pos.length) continue
+    const add = (hex: string, attr: THREE.BufferAttribute) => {
       const g = new THREE.BufferGeometry()
-      g.setAttribute('position', this.local(pos))
+      g.setAttribute('position', attr)
       const seg = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(hex) }))
       seg.raycast = () => {}
       this.silhouetteGroup.add(seg)
     }
+    for (const [hex, pos] of byColor) if (pos.length) add(hex, this.local(pos))
+    for (const [hex, pos] of byColorLocal) if (pos.length) add(hex, new THREE.BufferAttribute(new Float32Array(pos), 3))
     this.silhouetteMs = performance.now() - t0
   }
 

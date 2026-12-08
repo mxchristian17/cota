@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.55.0] — 2026-12-08
+
 ### Added
 - **Sub-agents for the modeling agent**: with at least one model profile, the agent can hand independent parts of
   the work to sub-agents with the new `delegate` tool. Up to 3 run at once, one level deep (they cannot delegate or
@@ -39,6 +41,27 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 ### Changed
 - The live agent evaluation leaves the sub-agent cases out unless they are asked for with `--cases`, and requests
   that arrive together take the quota one at a time.
+
+### Fixed
+- **Imported parts showed no side silhouettes in the 3D model**: the sides of cylinders, tubes and spheres of a STEP
+  or of the solids of a DWG or DXF (loose, exploded or inside blocks) now show their silhouettes in every visual style,
+  also with `SHADEMODE 2D`, where the example road bike frame showed only the tube ends. In that frame, seen from the
+  front, the silhouettes of the four main tubes went from none to 0.91–1.0 of their length on each side. They are
+  computed on the mesh that is already drawn, without building the topology of each part: about 14 ms per million
+  triangles and 8.6 ms per view change on a 1024-part assembly, with no extra memory.
+- Silhouettes are updated as soon as the mesh of a part or the exact kernel result arrives; before, they waited until
+  the view moved.
+- **Plots with hidden lines lost half the outline of a tube with holes** (`PLOT`, `PUBLISH` and layout viewports
+  plotted with hidden lines): they now use the same mesh as drawing views, with the surface of each triangle and the
+  fine tessellation of imported parts, and wait for the exact kernel result first. The seat tube of the example frame
+  went from 0.43 and 0.40 of its two outlines visible to 0.90 and 0.85.
+- Drawing view silhouettes could take the surface of the wrong triangle after slivers were dropped from the mesh.
+- **Drawing views made while the exact kernel was still working came from the preview mesh**, with missing and broken
+  edges: `VIEWBASE`, `VIEWGEN`, `FLATSHOT`, `SOLPROF` and `VIEWUPDATE` now also wait for the exact result of Cota's own
+  solids (booleans, fillets, chamfers, extrusions with arcs), not only for imported parts. In the bearing support
+  example the R10 fillet of the top view came in five pieces and the hidden line of the Ø40 hole was missing.
+- The bearing support example (`examples/soporte-rodamiento`) has its views made again from the exact result (the ends
+  of the base in the front and side views and the whole edge of the hub), with a new sheet image and PDF.
 
 ## [2.54.0] — 2026-12-08
 

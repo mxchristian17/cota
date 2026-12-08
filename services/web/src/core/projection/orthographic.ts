@@ -158,6 +158,8 @@ function viewEdges(meshes: Mesh[], out: Vec3, tangential = false): Array<[Vec3, 
   const topo = meshes[0].topo ?? buildTopology(pos, hasSurf ? surf : brep, undefined, false, imported ? { orient: true, open: true } : open ? { open: true } : {})
   const smooth = (a: Vec3, b: Vec3) => dot(a, b) > SMOOTH_DOT
   const curved = (f: number) => topo.shapes?.[f]?.kind !== 'plane'
+  // Superficie de cada triángulo de la topología (no `surf[t]`: buildTopology descarta astillas y corre los índices).
+  const triSurf = hasSurf ? topo.triSurf : undefined
   const res: Array<[Vec3, Vec3, number?]> = []
   for (const e of topo.edges) {
     const n = e.pts.length
@@ -180,7 +182,7 @@ function viewEdges(meshes: Mesh[], out: Vec3, tangential = false): Array<[Vec3, 
     // aristas redondeadas). Dos facetas de canto (la pared de un agujero visto a lo largo de su eje) no cuentan:
     // sus diagonales saldrían como cuerdas del círculo.
     const [da, db] = [dot(topo.normals[ta], out), dot(topo.normals[tb], out)]
-    if (da > 1e-6 !== db > 1e-6) res.push(hasSurf && surf[ta] === surf[tb] ? [topo.verts[a], topo.verts[b], surf[ta]] : [topo.verts[a], topo.verts[b]])
+    if (da > 1e-6 !== db > 1e-6) res.push(triSurf && triSurf[ta] === triSurf[tb] ? [topo.verts[a], topo.verts[b], triSurf[ta]] : [topo.verts[a], topo.verts[b]])
   }
   // Sin el origen de cada cara, las tangentes se estiman por la forma de las facetas (en una malla teselada por caras del
   // B-rep la estimación inventaba tangentes en los cilindros de teselación irregular: ya salen arriba, entre caras).

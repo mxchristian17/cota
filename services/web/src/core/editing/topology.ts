@@ -47,6 +47,11 @@ export interface Topology {
   normals: Vec3[]
   /** Cara suave de cada triángulo. */
   triFace: number[]
+  /**
+   * Superficie de origen (`surf`) de cada triángulo de `tris`, si se dio: las astillas se descartan, así el triángulo
+   * `t` de la topología no es el `t` de la malla.
+   */
+  triSurf?: number[]
   faceCount: number
   edges: TopoEdge[]
   /** Triángulos incidentes a cada vértice. */
@@ -588,7 +593,7 @@ export function buildTopology(
   tris.forEach((t, i) => t.forEach((v) => vertTris[v].push(i)))
   const links = pairs.map(([h, g]): [number, number, number, number] => [h.t, g.t, h.a, h.b])
   const shapes = faceShapes(verts, tris, normals, triFace, faceOfRoot.size, triSurf, surfShapes, tol * 10)
-  return { verts, tris, normals, triFace, faceCount: faceOfRoot.size, edges, vertTris, diag, links, shapes, ...(open ? { open } : {}) }
+  return { verts, tris, normals, triFace, ...(surf ? { triSurf } : {}), faceCount: faceOfRoot.size, edges, vertTris, diag, links, shapes, ...(open ? { open } : {}) }
 }
 
 /**
