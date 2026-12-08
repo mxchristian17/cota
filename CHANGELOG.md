@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.57.0] — 2026-12-08
+
 ### Added
 - **STEP export with the assembly tree**: `EXPORT STEP` writes each block with 3D solids as a part (or a subassembly
   when it has block references inside) once, shared by all its block references; each block reference is a component
