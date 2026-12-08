@@ -3,7 +3,7 @@ import { acisSamples } from '../test/acisSamples'
 import { brepDisplay, registerImportedBreps } from '../core/document/brepStore'
 import type { BrepProps } from '../core/document/types'
 import { importedBrep } from '../core/io/importedBrep'
-import { BrepRenders, brepEdgeSegments } from './brepRender'
+import { BrepRenders, brepEdgeSegments, kernelEdgeSegments } from './brepRender'
 import { brepMeshGeometry } from './brepMesh'
 
 const { ref, brep } = importedBrep(acisSamples('sample_AC1032.dwg').find((s) => s.type === 'Solid3D')!.data)!
@@ -30,12 +30,17 @@ describe('dibujo de las piezas importadas solas', () => {
     expect(r.idx.length).toBe(brep.display.tri.length)
     expect(volume(r.pos, r.idx)).toBeCloseTo(125, 6) // el cubo de 5
     expect(r.edges.length).toBe(12 * 6) // 12 aristas rectas
+    // Con las normales exactas de la importación, tal cual (sin promediar triángulos).
+    expect(Array.from(r.nor)).toEqual(Array.from(brep.display.nor!))
   })
 
   it('con la matriz de la hoja y relativo al origen de la vista; reflejada sigue mirando afuera', () => {
     const mirrored: BrepProps = { ...leaf, m: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }
     const r = new BrepRenders().get(mirrored, [10, 0, 0], null)!
     expect(volume(r.pos, r.idx)).toBeGreaterThan(0)
+    // Las normales también reflejadas: x' = −x.
+    expect(r.nor[0]).toBeCloseTo(-brep.display.nor![0], 6)
+    expect(r.nor[1]).toBeCloseTo(brep.display.nor![1], 6)
     const e = brepEdgeSegments(brep.display, mirrored.m, [10, 0, 0])
     expect(Array.from(r.edges)).toEqual(Array.from(e))
     // x' = −x − 10
@@ -75,5 +80,23 @@ describe('dibujo de las piezas importadas solas', () => {
     expect(Array.from(m.nor)).toEqual(Array.from(kernel.normals))
     expect(Array.from(m.pos)).toEqual([-1, 0, 0, 0, 0, 0, -1, 1, 0])
     expect(Array.from(m.idx)).toEqual([0, 1, 2])
+  })
+
+  it('sin la malla de la importación (reabierto en formato brep) dibuja las aristas exactas del núcleo', () => {
+    const edges = [
+      { pts: [0, 0, 0, 2, 0, 0], closed: false, kind: 'line' as const },
+      { pts: [1, 1, 1, 2, 1, 1, 2, 2, 1, 1, 1, 1], closed: true, kind: 'curve' as const },
+    ]
+    expect(Array.from(kernelEdgeSegments(edges, [1, 0, 0]))).toEqual([-1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 2, 1, 0, 1, 1])
+    const kernel = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 1, 2]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      triGroup: new Uint32Array([0]),
+      spheres: [],
+      edges,
+    }
+    const r = new BrepRenders().get({ op: 'BREP', ref: 'brep-sin-malla', box: [[0, 0, 0], [1, 1, 0]] } as BrepProps, [1, 0, 0], kernel)!
+    expect(r.edges.length).toBe(4 * 6)
   })
 })

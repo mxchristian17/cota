@@ -3,7 +3,7 @@ import type { BrepProps } from '../core/document/types'
 import { brepDisplay } from '../core/document/brepStore'
 import { affineDet } from '../core/geom/affine'
 import type { BrepDisplay } from '../core/io/importedBrep'
-import type { OcctMesh } from '../core/occt/occtEval'
+import type { OcctEdge, OcctMesh } from '../core/occt/occtEval'
 import { meshRenderFlat, type MeshRender } from './meshBuffers'
 import { requestBrepDisplay } from './brepDisplayPool'
 
@@ -43,6 +43,35 @@ function exactRender(P: Float32Array, N: Float32Array, idx: Uint32Array, origin:
     pos[i + 2] = P[i + 2] - origin[2]
   }
   return { pos, nor: N, idx }
+}
+
+/**
+ * La malla de la importación con sus normales exactas (`BrepDisplay.nor`), ubicada con la matriz de la hoja y relativa
+ * a `origin`. Las normales pasan por la parte lineal de la matriz; reflejada, la normal de afuera sigue afuera.
+ */
+function displayRender(d: BrepDisplay, m: number[] | undefined, flip: boolean, origin: Vec3): MeshRender {
+  const P = placedPositions(d, m)
+  const pos = new Float32Array(P.length)
+  for (let i = 0; i < P.length; i += 3) {
+    pos[i] = P[i] - origin[0]
+    pos[i + 1] = P[i + 1] - origin[1]
+    pos[i + 2] = P[i + 2] - origin[2]
+  }
+  let nor = d.nor!
+  if (m) {
+    const N = nor
+    nor = new Float32Array(N.length)
+    for (let i = 0; i < N.length; i += 3) {
+      const x = m[0] * N[i] + m[1] * N[i + 1] + m[2] * N[i + 2],
+        y = m[4] * N[i] + m[5] * N[i + 1] + m[6] * N[i + 2],
+        z = m[8] * N[i] + m[9] * N[i + 1] + m[10] * N[i + 2]
+      const l = Math.hypot(x, y, z) || 1
+      nor[i] = x / l
+      nor[i + 1] = y / l
+      nor[i + 2] = z / l
+    }
+  }
+  return { pos, nor, idx: flip ? flipped(d.tri) : d.tri }
 }
 
 /** Triángulos dados vuelta (una pieza reflejada: así siguen mirando hacia afuera). */
@@ -88,6 +117,27 @@ export function brepEdgeSegments(d: BrepDisplay, m: number[] | undefined, origin
   return out
 }
 
+/** Segmentos de las aristas exactas del núcleo (ya en coordenadas del dibujo; una cerrada repite su primer punto), relativos a `origin`. */
+export function kernelEdgeSegments(edges: OcctEdge[], origin: Vec3): Float32Array {
+  let n = 0
+  for (const e of edges) n += Math.max(0, e.pts.length / 3 - 1)
+  const out = new Float32Array(n * 6)
+  let o = 0
+  const put = (P: number[], i: number) => {
+    out[o++] = P[i * 3] - origin[0]
+    out[o++] = P[i * 3 + 1] - origin[1]
+    out[o++] = P[i * 3 + 2] - origin[2]
+  }
+  for (const e of edges) {
+    const c = e.pts.length / 3
+    for (let k = 0; k + 1 < c; k++) {
+      put(e.pts, k)
+      put(e.pts, k + 1)
+    }
+  }
+  return out
+}
+
 /**
  * Lo que se dibuja de cada hoja `BREP` sola, por pasada de la escena: lo usado en una pasada sigue en la siguiente y
  * lo demás se olvida (la memoria queda en lo que está a la vista). La clave es el contenido (modelo, matriz, origen y
@@ -118,9 +168,13 @@ export class BrepRenders {
       const mesh = kernel
         ? kernel.normals
           ? exactRender(kernel.positions, kernel.normals, kernel.indices, origin)
-          : meshRenderFlat(kernel.positions, kernel.indices, CREASE_DEG, origin)
-        : meshRenderFlat(placedPositions(d!, p.m), flip ? flipped(d!.tri) : d!.tri, CREASE_DEG, origin)
-      r = { ...mesh, edges: d ? brepEdgeSegments(d, p.m, origin) : new Float32Array(0) }
+          : meshRenderFlat(kernel.positions, kernel.indices, CREASE_DEG, origin, kernel.triGroup)
+        : d!.nor
+          ? displayRender(d!, p.m, flip, origin)
+          : meshRenderFlat(placedPositions(d!, p.m), flip ? flipped(d!.tri) : d!.tri, CREASE_DEG, origin, d!.faceOf)
+      // Sin la malla de la importación (un dibujo reabierto: las piezas en formato 'brep' no la guardan), las aristas
+      // exactas del núcleo; sin ellas sólo quedaban las siluetas en Hidden y en los estilos de alambre.
+      r = { ...mesh, edges: d ? brepEdgeSegments(d, p.m, origin) : kernel?.edges ? kernelEdgeSegments(kernel.edges, origin) : new Float32Array(0) }
     }
     this.cur.set(key, r)
     return r
