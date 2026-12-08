@@ -63,6 +63,11 @@ export const sweepOf = (a: ArcProps): number => arcSweep(a.startAngle, a.endAngl
 /** Punto del arco al ángulo indicado (medido en su plano). */
 export function arcPointAtAngle(a: ArcProps, angle: number): Vec3 {
   const { u, v } = arcBasis(a.normal)
+  return pointOnBasis(a, u, v, angle)
+}
+
+/** El punto de `arcPointAtAngle` con la base ya calculada (la misma cuenta: el mismo resultado). */
+function pointOnBasis(a: ArcProps, u: Vec3, v: Vec3, angle: number): Vec3 {
   const c = Math.cos(angle) * a.radius
   const s = Math.sin(angle) * a.radius
   return [
@@ -126,8 +131,10 @@ export function arcSegmentCount(sweep: number, full = 96): number {
 export function tessellateArc(a: ArcProps, segments?: number): Vec3[] {
   const sweep = sweepOf(a)
   const n = Math.max(1, segments ?? arcSegmentCount(sweep))
+  // La base del plano, una vez por arco (por punto era la mitad del redibujo de un plano con muchos círculos).
+  const { u, v } = arcBasis(a.normal)
   const out: Vec3[] = []
-  for (let i = 0; i <= n; i++) out.push(arcPointAtAngle(a, a.startAngle + (i / n) * sweep))
+  for (let i = 0; i <= n; i++) out.push(pointOnBasis(a, u, v, a.startAngle + (i / n) * sweep))
   return out
 }
 
