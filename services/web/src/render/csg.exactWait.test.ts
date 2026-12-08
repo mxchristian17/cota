@@ -27,4 +27,9 @@ describe('exactWait: qué resultado del núcleo espera cada uso', () => {
     expect(exactWait(box, 'mass')).toEqual({ key: JSON.stringify(box), fine: false })
     expect(exactWait(brep, 'mass')).toEqual({ key: JSON.stringify(brep), fine: false })
   })
+  it('un cuadro de video espera lo mismo que dibuja la pantalla: el árbol, no la hoja ni la pieza sin convertir', () => {
+    expect(exactWait(tree, 'screen')).toEqual({ key: JSON.stringify(tree), fine: false })
+    expect(exactWait(box, 'screen')).toBeNull()
+    expect(exactWait(brep, 'screen')).toBeNull()
+  })
 })

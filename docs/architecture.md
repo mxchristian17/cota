@@ -194,6 +194,23 @@ flowchart LR
   doc --> solver[jointSolver: sequential + LM]
   solver --> mats[Block reference matrices, one undo step]
 ```
+- Animations (`ANIMATE`): `core/animation/timeline.ts` (pure) evaluates an animation at a time `t`: joint values,
+  camera orbit or a path through saved views, and the explode factor, from keyframes with easing and repeat.
+  `core/animation/apply.ts` solves every frame from the starting positions with the joint solver, so a frame is the
+  same whether it is played, scrubbed or exported. `store/animation.ts` plays the preview without undo steps and puts
+  the parts and the camera back when it stops. Video export draws the frames one by one through the viewport's
+  capture methods (waiting for the exact solids of the moved parts) and encodes them in the browser:
+  `core/animation/gif.ts` (palette per frame, LZW) or `core/animation/video.ts` (WebM with `MediaRecorder`).
+
+```mermaid
+flowchart LR
+  anim[(Drawing: animations)] --> tl[timeline: values at t]
+  tl --> apply[apply: solve joints, explode]
+  apply --> view[Viewport: preview frame]
+  view -->|capture| enc{Encoder}
+  enc --> gif[GIF]
+  enc --> webm[WebM]
+```
 - `core/io/fileSystem.ts` uses the File System Access API for a working folder on disk.
 - `core/io/apiClient.ts` talks to the server same-origin under `/api` (the Vite dev server or Nginx proxies it),
   so no CORS setup is needed. `core/io/backend.ts` turns the server features off when the app is built with

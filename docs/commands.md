@@ -88,6 +88,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`IMAGE`](reference/insert.md#image) | `IM` | Load the files of the pictures the drawing uses (a DXF stores only their path) |
 | [`ASSEMBLY`](reference/insert.md#assembly) | `ASM` | Assembly browser: the component tree with quantities, the parts list (CSV) and select, isolate or hide a component |
 | [`JOINT`](reference/insert.md#joint) | `MATE` | Joint two assembly components (rigid, revolute, slider, cylindrical, coincident, concentric, distance or angle); edit, flip, ground, delete, update or list joints |
+| [`ANIMATE`](reference/insert.md#animate) | `ANIM` | Animation panel: animate assembly joints, the camera and an exploded view; play, keep a frame and export video (WebM or GIF) |
 | [`BCOUNT`](reference/insert.md#bcount) | — | Count the block references by name, nested ones included, in the selection or the whole drawing |
 | [`LAYOUT`](reference/insert.md#layout) | `LO` | Manage layouts [Copy/Delete/New/Template/Rename/SAveas/Set/?] |
 | [`VIEWBASE`](reference/insert.md#viewbase) | — | Create a base view of the model in a layout, then its projected views |
@@ -274,6 +275,7 @@ Dash versions run without dialogs, for scripts and power users.
 | --- | --- | --- |
 | [`-SOLIDHISTORY`](reference/modify.md#-solidhistory) | — | Show a solid's history (operations, paths, errors), suppress or unsuppress an operation, roll back to one or forward |
 | [`-GROUP`](reference/command-line.md#-group) | `-G` | Groups from the command line [?/Add/Remove/Explode/REName/Selectable/Create] |
+| [`-ANIMATE`](reference/insert.md#-animate) | `-ANIM` | Animations from the command line: new, track, edit, delete, list, play, show a time, stop (restore or keep the frame), export video |
 | [`-TOOLBAR`](reference/command-line.md#-toolbar) | `-TO` | Show, hide, dock or float a toolbar from the command line (or ALL toolbars) |
 | [`-PLOT`](reference/command-line.md#-plot) | `-PRINT` | Plot to PDF right away with the last PLOT settings (no dialog) |
 | [`-DIMSTYLE`](reference/command-line.md#-dimstyle) | — | Dimension styles from the command line [ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] (LOad adds the standard IRAM/ISO styles missing from the drawing) |

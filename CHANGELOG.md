@@ -4,6 +4,22 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.62.0] — 2026-12-08
+
+### Added
+- **Animations** (`ANIMATE`, alias `ANIM`, Insert › Assemblies): a panel to create animations with tracks for the
+  angle or offset of a joint, a camera orbit around Z, a path through saved views and an exploded view. Each track has
+  keyframes (`t:value`), linear or smooth easing, and once, loop or ping-pong repeat. Play, pause and scrub the
+  preview without undo steps; **Stop** puts the parts and camera back and **Keep frame** leaves the frame in the
+  drawing as one undo step. A joint that cannot be met in a frame is reported once and the animation goes on.
+- **Export video** as **GIF** or **WebM**, at the size of the view, 640×480, 1280×720, 1920×1080 or a custom size,
+  drawn frame by frame in the visual style of the view, with progress and Cancel. If the browser cannot record WebM,
+  Cota offers GIF.
+- `-ANIMATE`: `New`, `Track`, `Edit`, `DElete`, `List`, `Play`, `Time`, `Stop` and `eXport` for scripts and the keyboard.
+- Animations are saved in the drawing; `EXPORT` (DXF, DWG, STEP, OBJ) says they are not exported.
+- Docs: `ANIMATE` and `-ANIMATE` reference, *Animations and video* in the 3D modeling guide, architecture, ROADMAP
+  and README.
+
 ## [2.61.0] — 2026-12-08
 
 ### Added

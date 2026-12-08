@@ -8,7 +8,7 @@ import { modelToPaperEntity, parseProxyId } from '../layout/transspatial'
 import { setModelAnnoScale } from '../dimension/dimGeometry'
 import { annoScaleOf, paperPerModel } from '../layout/scale'
 import { refreshBreaks } from '../dimension/breaks'
-import type { AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef, JointDef } from './types'
+import type { AnimationDef, AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef, JointDef } from './types'
 import { loopsSignature, rebuildHatchLoops, sourceSignature } from '../hatch/assoc'
 import { BYBLOCK, BYLAYER, CONTINUOUS, CONTINUOUS_DEF, isSpecialLinetype, libraryLinetype, type LinetypeContext } from '../linetype/linetypes'
 import { defaultPageSetup } from '../layout/paper'
@@ -495,6 +495,16 @@ export class DocumentModel {
     const next = [...kept, ...structuredClone(list)]
     if (next.length) this.data.joints = next
     else delete this.data.joints
+    this._rev++
+  }
+  /** Animaciones del dibujo. Copias: se cambian con `setAnimations`. */
+  get animations(): AnimationDef[] {
+    return structuredClone(this.data.animations ?? [])
+  }
+  /** Reemplaza las animaciones del dibujo. */
+  setAnimations(list: AnimationDef[]): void {
+    if (list.length) this.data.animations = structuredClone(list)
+    else delete this.data.animations
     this._rev++
   }
   /** Componentes fijos del ensamble que existen todavía. */
