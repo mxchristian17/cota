@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { retryDelayOf } from '../../src/agent/providers'
+import { createScheduler } from '../../src/agent/scheduler'
 
 /**
  * Cuotas de los niveles gratuitos para la corrida en vivo de la eval del agente: espaciado de pedidos según RPM/TPM,
@@ -115,6 +116,11 @@ export interface Throttle {
 export class QuotaTracker {
   private last = 0
   private window: Array<{ at: number; tokens: number }> = []
+  /**
+   * Los sub-agentes llaman al modelo en paralelo: los pedidos que llegan juntos esperan turno de a uno,
+   * así comparten la cuota (cada uno espaciado del anterior) en vez de salir todos a la vez.
+   */
+  private readonly turns = createScheduler()
 
   constructor(
     readonly key: string,
@@ -163,7 +169,11 @@ export class QuotaTracker {
   }
 
   /** Pide turno para un pedido: espera lo que haga falta o dice por qué hay que cortar. */
-  async acquire(tokens = 0): Promise<Acquire> {
+  acquire(tokens = 0): Promise<Acquire> {
+    return this.turns.run(() => this.take(tokens))
+  }
+
+  private async take(tokens: number): Promise<Acquire> {
     const u = this.today()
     if (this.exhausted(u)) return { ok: false, reason: 'daily', resumeAt: Date.parse(u.exhaustedUntil!) }
     if ((this.limits.rpd && u.requests >= this.limits.rpd) || (this.limits.tpd && u.tokens + tokens > this.limits.tpd)) return { ok: false, reason: 'daily', resumeAt: this.nextReset() }

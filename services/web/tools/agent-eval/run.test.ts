@@ -211,7 +211,8 @@ describe('Comandos del runner', () => {
 
   it('--dry-run estima los pedidos contra la cuota de hoy (sin key, sin navegador)', async () => {
     expect(await main(['live', '--provider', 'gemini', '--model', 'gemini-3.5-flash', '--dry-run', '--out', dir], {}, log)).toBe(0)
-    expect(lines[0]).toBe(`Pending: ${CASES.length} case run(s).`)
+    // Los casos de sub-agentes van en días aparte: sólo corren si se piden por id.
+    expect(lines[0]).toBe(`Pending: ${CASES.filter((c) => c.category !== 'subagents').length} case run(s).`)
     expect(lines[2]).toMatch(/Quota gemini\/gemini-3\.5-flash: 20 of 20 requests left today; resets at /)
     expect(lines.join('\n')).not.toContain(KEY)
   })

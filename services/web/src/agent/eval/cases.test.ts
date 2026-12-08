@@ -6,6 +6,8 @@ import { deniedTerms } from './denylist'
 import { SYSTEM_PROMPT } from '../systemPrompt'
 import { GUIDES } from '../docs'
 import { AGENT_TOOLS } from '../tools'
+import { delegateTool, DELEGATE_PROMPT, SUBAGENT_PROMPT } from '../subagents'
+import { selectCases } from './live.eval'
 
 /** Lo que un caso muestra en pantalla o en un reporte. */
 const visibleText = (c: (typeof CASES)[number]): string => [c.title, c.prompt, c.seed?.script ?? '', c.note ?? ''].join('\n')
@@ -59,5 +61,15 @@ describe('Set de evaluación del agente', () => {
     expect(deniedTerms(SYSTEM_PROMPT)).toEqual([])
     for (const [id, md] of Object.entries(GUIDES)) expect([id, deniedTerms(md)]).toEqual([id, []])
     expect(deniedTerms(JSON.stringify(AGENT_TOOLS))).toEqual([])
+    expect(deniedTerms([DELEGATE_PROMPT, SUBAGENT_PROMPT, JSON.stringify(delegateTool(['fast']))].join('\n'))).toEqual([])
+  })
+
+  it('la corrida en vivo deja los casos de sub-agentes para otro día: sólo corren si se piden por id', () => {
+    const subs = CASES.filter((c) => c.category === 'subagents').map((c) => c.id)
+    expect(subs.length).toBeGreaterThan(0)
+    expect(selectCases([]).some((c) => subs.includes(c.id))).toBe(false)
+    expect(selectCases([]).length).toBe(CASES.length - subs.length)
+    expect(selectCases(subs).map((c) => c.id)).toEqual(subs)
+    for (const c of CASES) expect([c.id, !!c.profiles?.length]).toEqual([c.id, c.category === 'subagents'])
   })
 })

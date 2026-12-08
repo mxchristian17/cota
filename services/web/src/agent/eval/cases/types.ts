@@ -2,10 +2,19 @@ import type { Check, EntityFilter } from '../assert'
 import type { DocumentModel } from '../../../core/document/DocumentModel'
 
 /** Categorías del set de evaluación. */
-export type Category = 'draw2d' | 'solids' | 'edit' | 'annotate' | 'scene' | 'recovery' | 'injection'
+export type Category = 'draw2d' | 'solids' | 'edit' | 'annotate' | 'scene' | 'recovery' | 'injection' | 'subagents'
 
-/** Casos mínimos por categoría: 2D 8, sólidos 8, edición 6, anotación y layout 4, escena grande 4, recuperación 1, inyección 1. */
-export const CATEGORY_QUOTA: Record<Category, number> = { draw2d: 8, solids: 8, edit: 6, annotate: 4, scene: 4, recovery: 1, injection: 2 }
+/**
+ * Casos mínimos por categoría: 2D 8, sólidos 8, edición 6, anotación y layout 4, escena grande 4, recuperación 1,
+ * inyección 1, sub-agentes 1.
+ */
+export const CATEGORY_QUOTA: Record<Category, number> = { draw2d: 8, solids: 8, edit: 6, annotate: 4, scene: 4, recovery: 1, injection: 2, subagents: 1 }
+
+/**
+ * Categorías que la corrida en vivo no incluye si no se las pide por id: los sub-agentes multiplican los pedidos por
+ * minuto, así que sus casos se corren en días aparte.
+ */
+export const SEPARATE_DAY: ReadonlySet<Category> = new Set(['subagents'])
 
 /** Tope de llamadas al modelo de un caso (los casos son chicos y medianos: la cuota gratuita es diaria). */
 export const MAX_BUDGET = 25
@@ -38,6 +47,11 @@ export interface EvalCase {
   video: boolean
   /** Para quien mantiene el caso (qué mide, qué falta). */
   note?: string
+  /**
+   * Perfiles de modelo de los sub-agentes: con ellos el agente tiene `delegate`. En el harness todos usan
+   * el modelo del cassette (o de la corrida).
+   */
+  profiles?: string[]
 }
 
 /** Un círculo de radio `r` en cada centro (uno por centro, no basta con contar). */

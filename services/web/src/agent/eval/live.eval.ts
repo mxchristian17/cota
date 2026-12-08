@@ -1,7 +1,7 @@
 import { makeEngine } from '../../test/engineHarness'
 import type { DocumentData } from '../../core/document/types'
 import { CASES } from './cases'
-import type { EvalCase } from './cases/types'
+import { SEPARATE_DAY, type EvalCase } from './cases/types'
 import { plantSeed, runEvalCase, type EvalOutcome, type HarnessOptions } from './harness'
 import { CassetteReplay, type Cassette } from './replayProvider'
 
@@ -18,9 +18,12 @@ export function caseById(id: string): EvalCase | undefined {
   return CASES.find((c) => c.id === id)
 }
 
-/** Casos por id (en el orden pedido) o todos; avisa de los que no existen. */
+/**
+ * Casos por id (en el orden pedido) o todos menos los de días aparte (los de sub-agentes: se piden por
+ * id); avisa de los que no existen.
+ */
 export function selectCases(ids: readonly string[]): EvalCase[] {
-  if (!ids.length) return CASES
+  if (!ids.length) return CASES.filter((c) => !SEPARATE_DAY.has(c.category))
   const missing = ids.filter((id) => !caseById(id))
   if (missing.length) throw new Error(`Unknown case(s): ${missing.join(', ')}`)
   return ids.map((id) => caseById(id)!)

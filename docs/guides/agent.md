@@ -174,6 +174,36 @@ of the drawing; they never limit what its commands do (ALL, W and C still reach 
 - AGENTBOX is yours only: the agent cannot run it. External agents connected through the bridge see the same boxes
   and get the same tools.
 
+## Sub-agents
+
+The agent can hand independent parts of the work (two separate parts, one side of a drawing each) to **sub-agents**
+that run at the same time, each with its own conversation and, if you want, its own model.
+
+- **Model profiles:** in the agent settings (⚙), **Sub-agent models** holds up to 3 profiles (name, provider, model
+  and, for *OpenAI-compatible* and OpenAI, a base URL). In the browser a profile uses the key saved for its provider;
+  with the optional server each profile has its own key, saved on the server with **Save profiles** (encrypted, never
+  sent back to the browser). Without profiles the agent works as before: it has no `delegate` tool and its requests
+  do not grow.
+- **How the agent uses them:** `delegate` gives a sub-agent a task, optionally a profile (otherwise it uses the main
+  agent's model), its own [context boxes](#context-boxes) (by default a copy of the conversation's) and a shorter
+  tool list. Up to 3 run at once; a fourth in the same answer comes back with an error. Sub-agents are one level deep:
+  they cannot delegate or undo (they fix things with commands) and they do not see your conversation.
+- **Caps:** each sub-agent stops after 12 model calls or 150,000 tokens. It returns its summary, the ids it created
+  or changed and its geometry warnings; what it touched counts in the turn card («· 2 sub-agents»), **Show** and the
+  end-of-turn checks.
+- **In the panel** each sub-agent is a collapsible thread: closed, it shows which one it is (number, profile and
+  model), its task and how it is going («done · 1 step»); open, each step and what it returned.
+- **Approvals and the drawing:** the model calls run in parallel, but every step on the drawing (with its approval and
+  preview) waits its turn, one at a time. In *Ask before running* the card says which sub-agent asks and how many
+  steps are waiting. **Stop** stops all of them and nothing left in the queue runs; **Undo turn** also undoes what the
+  sub-agents did.
+- **Cost:** every sub-agent call counts in your provider's limits and, with the optional server, in its per-minute
+  limit, so parallel work uses free quotas faster.
+- **Limits:** sub-agents share the drawing but do not see each other (two that draw in the same place overlap; the
+  main agent checks the ids they return). Their conversations are not saved: the summary stays in the main
+  conversation, and after a reload a thread shows as a tool line. External agents connected through the bridge do not
+  get `delegate`; they have their own sub-agents.
+
 ## Context window
 
 The panel's context bar shows how much of the model's context is used. Cota knows the window of common
@@ -182,4 +212,4 @@ conversation reaches 85 % of the window, the next message compacts it first.
 
 **See also:** [External agents](../external-agents.md) · [AGENT](../reference/tools.md#agent) ·
 [AGENTBOX](../reference/tools.md#agentbox) ·
-[SOLIDPARAM](../reference/modify.md#solidparam)
+[SOLIDPARAM](../reference/modify.md#solidparam) · [Sub-agents](#sub-agents)

@@ -15,6 +15,8 @@ export interface ProviderConfig {
   apiKey: string
   /** Sólo `compatible` (y opcional en `openai`): p. ej. https://api.deepseek.com/v1 */
   baseUrl?: string
+  /** Modo servidor: el perfil de modelo de un sub-agente, que el backend resuelve con su key. */
+  profile?: string
 }
 
 export interface ProviderPreset {
@@ -163,7 +165,7 @@ export function retryDelayOf(json: Record<string, unknown>): number {
 
 /** Una llamada al modelo con las herramientas; devuelve texto y pedidos de herramientas. */
 export async function callModel(cfg: ProviderConfig, system: string, messages: ChatMessage[], tools: ToolDef[], signal?: AbortSignal): Promise<ModelReply> {
-  if (cfg.provider === 'server') return server(system, messages, tools)
+  if (cfg.provider === 'server') return server(system, messages, tools, cfg.profile)
   if (cfg.provider === 'anthropic') return anthropic(cfg, system, messages, tools, signal)
   if (cfg.provider === 'gemini') return gemini(cfg, system, messages, tools, signal)
   return openaiCompatible(cfg, system, messages, tools, signal)
@@ -214,9 +216,9 @@ export const usesBaseUrl = (p: ProviderId): boolean => p === 'compatible' || p =
 const textOnly = (cfg: ProviderConfig): boolean => cfg.provider === 'deepseek' || !modelInfo(cfg.model).vision
 
 /** Modo servidor (Docker): el backend llama al modelo con pydantic-ai y la key guardada del usuario. */
-async function server(system: string, messages: ChatMessage[], tools: ToolDef[]): Promise<ModelReply> {
+async function server(system: string, messages: ChatMessage[], tools: ToolDef[], profile?: string): Promise<ModelReply> {
   try {
-    const r = await api.agentStep({ system, messages, tools })
+    const r = await api.agentStep({ system, messages, tools, ...(profile ? { profile } : {}) })
     return { text: r.text, toolCalls: r.tool_calls, usage: r.usage, raw: r.raw }
   } catch (err) {
     // El servidor ya clasificó la falla (estado, `Retry-After` y `X-Agent-Error`): se conserva para `errors.ts`.

@@ -387,6 +387,9 @@ agent draws it with commands you can see and undo.
   `set_params` changes one value with [SOLIDPARAM](modify.md#solidparam) (approved, previewed and undone like any
   batch; fillets and chamfers follow their edges) and `pick_edges` lists edges with the point to type at FILLETEDGE
   or CHAMFEREDGE. See [editing solids by parameters](../guides/agent.md#editing-solids-by-parameters).
+- With at least one profile under **Sub-agent models** in the agent settings, the agent can hand independent parts
+  of the work to sub-agents with `delegate`: up to 3 at once, one level deep, at most 12 model calls and 150,000
+  tokens each. See [sub-agents](../guides/agent.md#sub-agents).
 
 ## COMPACT
 

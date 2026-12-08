@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CASES } from '../../src/agent/eval/cases'
 import { judgeCassette, seedDocument } from '../../src/agent/eval/live.eval'
-import { CassetteCapture, serverSent, serverStepToOpenAi, usageOf } from './capture'
+import { CassetteCapture, serverSent, serverStepToOpenAi, serverThread, usageOf } from './capture'
 import { containsSecret } from './screenGuards'
 
 const KEY = 'live-key-0123456789abcdef'
@@ -39,6 +39,17 @@ describe('Grabación de cassettes en vivo', () => {
     const text = JSON.stringify(cap.toCassette())
     expect(text).toContain('[redacted]')
     expect(containsSecret(text, [KEY])).toBe(false)
+  })
+
+  it('con sub-agentes, cada llamada guarda su hilo', () => {
+    const cap = new CassetteCapture(meta)
+    const task = 'Task from the main agent:\nDraw the plate.'
+    cap.addProvider(JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'two parts' }] }] }), 200, geminiReply('', [['delegate', { task: 'Draw the plate.' }]]))
+    cap.addProvider(JSON.stringify({ contents: [{ role: 'user', parts: [{ text: task }] }] }), 200, geminiReply('Plate done.'))
+    expect(cap.toCassette().interactions.map((i) => i.thread)).toEqual([undefined, 'Draw the plate.'])
+    expect(serverThread(JSON.stringify({ messages: [{ role: 'user', text: task }] }))).toBe('Draw the plate.')
+    expect(serverThread(JSON.stringify({ messages: [{ role: 'user', text: 'two parts' }] }))).toBeUndefined()
+    expect(serverThread('not json')).toBeUndefined()
   })
 
   it('modo servidor: /api/agent/step se guarda como chat.completions', () => {

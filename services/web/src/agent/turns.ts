@@ -20,6 +20,8 @@ export interface TurnSummary {
   calls: number
   tokens: { input: number; output: number }
   ms: number
+  /** Sub-agentes que corrieron en el turno; sus llamadas y tokens están en `calls` y `tokens`. */
+  subagents?: number
 }
 
 /** Lo que gastó un turno: llamadas al modelo que respondieron y sus tokens. */
@@ -27,6 +29,7 @@ export interface TurnUsage {
   calls: number
   input: number
   output: number
+  subagents?: number
 }
 
 /** Ids y tipos del espacio actual al empezar el turno (sin copiar objetos). */
@@ -43,7 +46,7 @@ export function summarizeTurn(doc: DocumentModel, before: Map<string, string>, t
   for (const id of alive) bump(before.has(id) ? changed : created, now.get(id)!)
   const deleted = [...before.keys()].filter((id) => !now.has(id)).length
   const tokens = { input: usage.input, output: usage.output }
-  return { created, changed, deleted, touched: alive, warnings: warningLines(warnings, 5), calls: usage.calls, tokens, ms }
+  return { created, changed, deleted, touched: alive, warnings: warningLines(warnings, 5), calls: usage.calls, tokens, ms, ...(usage.subagents ? { subagents: usage.subagents } : {}) }
 }
 
 const byType = (rec: Record<string, number>) =>
@@ -64,10 +67,11 @@ export function summaryLines(t: TurnSummary): string[] {
 
 const count = (n: number) => n.toLocaleString('en-US')
 
-/** «2 calls · 1.2 s · 3,456 tokens» (llamadas al modelo, duración y entrada + salida del turno). */
+/** «2 calls · 1.2 s · 3,456 tokens» (llamadas al modelo, duración y entrada + salida del turno), y los sub-agentes. */
 export function usageLine(t: TurnSummary): string {
   const s = t.ms < 10000 ? (t.ms / 1000).toFixed(1) : String(Math.round(t.ms / 1000))
-  return `${count(t.calls)} ${t.calls === 1 ? 'call' : 'calls'} · ${s} s · ${count(t.tokens.input + t.tokens.output)} tokens`
+  const subs = t.subagents ? ` · ${t.subagents} ${t.subagents === 1 ? 'sub-agent' : 'sub-agents'}` : ''
+  return `${count(t.calls)} ${t.calls === 1 ? 'call' : 'calls'} · ${s} s · ${count(t.tokens.input + t.tokens.output)} tokens${subs}`
 }
 
 /** El detalle de `usageLine` (título de la tarjeta): tokens de entrada y de salida por separado. */
