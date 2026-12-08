@@ -157,6 +157,15 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
   with its paper space and VIEWPORTs. DWG is written from that DXF in the browser (`dxfTextToDwg` in
   `core/io/dwg.ts`), with the LibreDWG conversion on the server as a fallback. The store picks native blocks and
   layouts or the expanded drawing with `BLOCKEXPORT`.
+- STEP is read and written by the exact kernel (OpenCascade in WebAssembly) in a worker (`core/io/step.worker.ts`).
+  `stepRead.ts` turns the XCAF document into blocks, block references and exact solids. For export,
+  `core/io/stepTree.ts` (pure, no kernel) builds the assembly from the drawing: one definition per block with 3D
+  content, bottom-up, with its own solids and its components (rigid placements; a block reference with scale or
+  mirror is expanded in place), plus the loose solids, each with the color seen in Cota. `stepWrite.ts` writes one
+  XCAF part or assembly per definition, shared by its instances, under a root named after the drawing.
+- `core/assembly/structure.ts` (pure) gives the component tree, the block counts with nested references multiplied
+  (`BCOUNT`) and the parts list with its CSV; `ui/AssemblyDialog.tsx` (`ASSEMBLY`) selects, isolates or hides the
+  top-level block references through `core/editing/isolation.ts`.
 - `core/io/fileSystem.ts` uses the File System Access API for a working folder on disk.
 - `core/io/apiClient.ts` talks to the server same-origin under `/api` (the Vite dev server or Nginx proxies it),
   so no CORS setup is needed. `core/io/backend.ts` turns the server features off when the app is built with

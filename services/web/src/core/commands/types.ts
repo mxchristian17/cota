@@ -195,6 +195,8 @@ export interface AppHooks {
   exportPdf(): void
   /** QSELECT: abre el diálogo de selección rápida. */
   qselect?(): void
+  /** ASSEMBLY: abre el diálogo de la estructura del ensamble. */
+  assembly?(): void
   /** Malla de un sólido o de una malla 3D (para LIST, AREA y MASSPROP). */
   solidMesh?(e: Entity): import('../document/types').MeshProps | null
   /** Volumen exacto de un sólido (primitiva o resultado del núcleo exacto); null si sólo se conoce el de la malla. */

@@ -9,6 +9,7 @@ import { canInstall, enterFullscreen, isPhone, isStandalone, mobileActive, onIns
 import { FlatshotDialog } from './ui/FlatshotDialog'
 import { PlotDialog } from './ui/PlotDialog'
 import { QSelectDialog } from './ui/QSelectDialog'
+import { AssemblyDialog } from './ui/AssemblyDialog'
 import { ScriptDialog } from './ui/ScriptDialog'
 import { AgentPanel } from './ui/AgentPanel'
 import { MobileApp } from './ui/mobile/MobileApp'
@@ -514,6 +515,7 @@ export default function App() {
       <FlatshotDialog />
       <PlotDialog />
       <QSelectDialog />
+      <AssemblyDialog />
       <ScriptDialog />
       <ViewGenDialog />
       <Tooltip />
