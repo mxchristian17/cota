@@ -125,6 +125,12 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
 - **Visual styles:** wireframe 2D/3D, hidden, shaded and shaded with edges, per viewport.
 - **Snapping** (`core/snap/`) is measured in screen pixels through the camera projection, so it works on 3D
   geometry in any view.
+- **Large drawings:** lines, arcs, text strokes and dimensions without a TrueType font are merged into a few batched
+  buffers per color and draw order, so a drawing of 500,000 objects is a handful of draw calls; selected objects are
+  drawn on top as an overlay without rebuilding the batches. `DocumentModel` keeps a lazy id → entity index (rebuilt
+  when the spaces being searched change), so a command on 10,000 objects no longer scans every list per object.
+  Opening adopts the freshly parsed file without copying it, saving serializes without a deep copy, and the scene is
+  emptied in linear time (`render/sceneClear.ts`).
 
 ## Annotation and drawing production
 
@@ -252,3 +258,4 @@ fails to start with default secrets, SQLite or no host allowlist. See [self-host
 | Agent eval (replay) | Part of `npm test`; alone, `npx vitest run src/agent/eval` | The modeling agent on 38 cases, from recorded answers, without network or keys |
 | Agent eval (live) | `npm run agent:eval:live` in `services/web` (local, Linux) | The same cases in the browser with free-tier models, recorded on video; see [the runner](../services/web/tools/agent-eval/README.md) |
 | Server | `.venv/bin/pytest` in `services/api` | Endpoints and services |
+| Performance (opt-in) | `npx playwright test -c playwright.perf.config.ts` in `services/web` | Generated large models (2D up to 500,000 objects, blocks, DXF/DWG, solids, STEP): open, pan/zoom/orbit latency, selection, MOVE/COPY/UNDO, save and memory; see [CONTRIBUTING](../CONTRIBUTING.md#performance) |
