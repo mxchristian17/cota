@@ -89,6 +89,20 @@ parts, `BLOCK` and `INSERT`). [`JOINT`](../reference/insert.md#joint) joins two 
 4. A `redundant` joint adds nothing to the others; a `conflict` cannot be met together with them: delete it or change
    its value. After moving a part with `MOVE`, `JOINT` › `Update` places it again.
 
+## Animations and video
+
+[`ANIMATE`](../reference/insert.md#animate) plays an assembly through its motion and exports it as a video. With the
+hinge above:
+
+1. `ANIMATE` › **New**: `Animation1`, 4 s at 24 frames per second. Change **Duration (s)** to `2`.
+2. **Add track** › `Revolute1 angle`: the track goes from the current angle to +90°. Edit its **keys** (seconds and
+   degrees, for example `0:0, 1:120, 2:90`) or the easing if needed.
+3. Optional: **Add track** › `Camera orbit` (one turn around Z) or `Exploded view`.
+4. **Play**: the lid opens; the slider shows any instant. **Stop** puts the lid and the camera back; **Keep frame**
+   leaves the lid open (Ctrl+Z closes it).
+5. **Video** `GIF`, **Size** `1280×720` › **Export video**: the frames are drawn one by one and
+   `drawing1-Animation1.gif` downloads. `WebM` gives a smaller file when the browser can record it.
+
 ## Looking at the model
 
 - **Views:** the **unfolded view cube** (top-right corner) or `VIEW` with `TOP`, `BOTTOM`, `FRONT`, `BACK`, `LEFT`,

@@ -100,7 +100,7 @@ export interface SolveReport {
 }
 
 /** Pone una matriz rígida (o semejanza) en una inserción, conservando el resto de sus datos. */
-function placeInsert(e: Entity & { type: 'INSERT' }, m: Affine): boolean {
+export function placeInsert(e: Entity & { type: 'INSERT' }, m: Affine): boolean {
   const ins = insertOfMatrix(m)
   if (!ins) return false
   const next: InsertProps = {

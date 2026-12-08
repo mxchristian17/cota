@@ -1645,6 +1645,68 @@ export class Viewport {
     return c.toDataURL('image/png')
   }
 
+  /** Captura de video en curso: tamaño, lo que se cambió para dibujar a ese tamaño y el lienzo con el cuadro. */
+  private capture: { ratio: number; grid: boolean; fit: number; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null
+
+  /** Tamaño de la vista en píxeles de pantalla (el de un video «del tamaño de la vista»). */
+  viewSize(): { width: number; height: number } {
+    return { width: this.width, height: this.height }
+  }
+
+  /**
+   * Empieza a capturar cuadros de video: la vista se dibuja a `width × height` píxeles (sin la densidad de la
+   * pantalla, sin grilla ni marcas de la selección) sólo cuando se pide un cuadro; el ciclo de dibujo queda en pausa y
+   * el canvas en pantalla muestra el cuadro sin deformarlo. Un video más angosto que la vista se aleja lo justo para que
+   * entre lo que se ve de lado a lado. Devuelve el lienzo donde queda cada cuadro.
+   */
+  beginCapture(width: number, height: number): HTMLCanvasElement {
+    this.endCapture()
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) throw new Error('no 2D canvas for the video frames')
+    const fit = Math.max(1, this.width / this.height / (width / height))
+    this.capture = { ratio: this.renderer.getPixelRatio(), grid: this.grid.visible, fit, canvas, ctx }
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(width, height, false)
+    this.renderer.domElement.style.objectFit = 'contain'
+    this.width = width
+    this.height = height
+    this.controller.setSize(width, height)
+    this.lineweightZoom = -1
+    this.grid.visible = false
+    return canvas
+  }
+
+  /** Dibuja el cuadro de ahora (dibujo y cámara como están) y lo copia al lienzo de la captura. */
+  captureFrame(): void {
+    const cap = this.capture
+    if (!cap) return
+    const d = this.provider?.() ?? this.data
+    this.data = d ? { ...d, selection: [] } : d
+    if (this.data) this.syncScene(this.data)
+    const cam = cap.fit > 1 ? this.getCamera() : null
+    if (cam) this.setCamera({ ...cam, radius: cam.radius * cap.fit })
+    this.draw()
+    // Sin preserveDrawingBuffer el cuadro se lee en el mismo paso en que se dibujó.
+    cap.ctx.drawImage(this.renderer.domElement, 0, 0)
+    if (cam) this.setCamera(cam)
+  }
+
+  /** Termina la captura: tamaño, densidad, grilla y selección como estaban. */
+  endCapture(): void {
+    const cap = this.capture
+    if (!cap) return
+    this.capture = null
+    this.renderer.setPixelRatio(cap.ratio)
+    this.renderer.domElement.style.objectFit = ''
+    this.grid.visible = cap.grid
+    this.forceRebuild()
+    this.resize()
+    this.invalidate()
+  }
+
   /** Posiciones de mundo (x, y, z seguidas) relativas al origen de lo dibujado. */
   private shifted(arr: ArrayLike<number>): Float32Array {
     const { x, y, z } = this.origin
@@ -1832,6 +1894,7 @@ export class Viewport {
   }
 
   private resize(): void {
+    if (this.capture) return // el tamaño del video manda hasta `endCapture`
     this.width = Math.max(1, this.container.clientWidth)
     this.height = Math.max(1, this.container.clientHeight)
     this.renderer.setSize(this.width, this.height, false)
@@ -4047,6 +4110,8 @@ export class Viewport {
     try {
       // La vista previa del agente corre un lote sobre una copia del dibujo: la vista sigue con el original.
       if (viewportsHeld()) return
+      // Exportando un video la vista se dibuja sólo cuando la captura pide un cuadro.
+      if (this.capture) return
       this.data = this.provider?.() ?? null
       if (this.spin && !this.dragging) {
         this.orbitView(this.spin.dx, this.spin.dy)
