@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { Vec3 } from '../math'
+import type { ArcProps } from '../document/types'
 import {
   TAU,
+  arcPointAtAngle,
   arcBounds,
   arcContainsAngle,
   arcEndpoints,
@@ -163,5 +165,28 @@ describe('constructores de arco', () => {
   it('detecta el barrido completo (que debe guardarse como círculo)', () => {
     expect(arcIsFullTurn({ center: [0, 0, 0], radius: 5, startAngle: 1, endAngle: 1, normal: [0, 0, 1] })).toBe(true)
     expect(arcIsFullTurn({ center: [0, 0, 0], radius: 5, startAngle: 0, endAngle: 1, normal: [0, 0, 1] })).toBe(false)
+  })
+})
+
+describe('tessellateArc', () => {
+  const arcs: ArcProps[] = [
+    { center: [1, 2, 0], radius: 5, startAngle: 0.3, endAngle: 2.1, normal: [0, 0, 1] },
+    { center: [-4, 0, 3], radius: 2.5, startAngle: 5, endAngle: 1, normal: [0, 0, -1] },
+    { center: [0, 7, -1], radius: 1e-3, startAngle: 0, endAngle: 0, normal: [0.3, -0.5, 0.8] },
+  ]
+  it('da los mismos puntos que arcPointAtAngle, bit a bit', () => {
+    for (const a of arcs)
+      for (const seg of [undefined, 96, 3]) {
+        const pts = tessellateArc(a, seg)
+        const n = pts.length - 1
+        const sweep = sweepOf(a)
+        expect(pts).toEqual(Array.from({ length: n + 1 }, (_, i) => arcPointAtAngle(a, a.startAngle + (i / n) * sweep)))
+      }
+  })
+  it('calcula la base del plano una vez por arco, no por punto', () => {
+    const spy = vi.spyOn(Math, 'hypot')
+    tessellateArc(arcs[2], 96)
+    expect(spy.mock.calls.length).toBeLessThan(10) // antes: 2 por punto (97 puntos)
+    spy.mockRestore()
   })
 })

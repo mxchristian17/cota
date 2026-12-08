@@ -8,7 +8,7 @@ import { modelToPaperEntity, parseProxyId } from '../layout/transspatial'
 import { setModelAnnoScale } from '../dimension/dimGeometry'
 import { annoScaleOf, paperPerModel } from '../layout/scale'
 import { refreshBreaks } from '../dimension/breaks'
-import type { AnimationDef, AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef, JointDef } from './types'
+import type { AnimationDef, AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, HatchEntity, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef, JointDef } from './types'
 import { loopsSignature, rebuildHatchLoops, sourceSignature } from '../hatch/assoc'
 import { BYBLOCK, BYLAYER, CONTINUOUS, CONTINUOUS_DEF, isSpecialLinetype, libraryLinetype, type LinetypeContext } from '../linetype/linetypes'
 import { defaultPageSetup } from '../layout/paper'
@@ -67,6 +67,14 @@ export class DocumentModel {
   /** Firmas de los sombreados asociativos (contorno y lazos) desde la última actualización. */
   private hatchSigs = new Map<string, { src: string; self: string }>()
   private ltMemo = new Map<string, LinetypeContext>()
+  /**
+   * Índice id → entidad (y su lista) de los espacios donde busca `locate`. Buscar por id recorría las listas
+   * enteras: un MOVE de 10 mil objetos en un dibujo de 500 mil hacía miles de millones de comparaciones. Se arma al
+   * primer uso y se rehace si cambian las listas (otra pestaña, BEDIT, deshacer); agregar y quitar lo mantienen al día.
+   * Lo que no encuentra se sigue buscando como antes, recorriendo las listas.
+   */
+  private idIndex: Map<string, [Entity, Entity[]]> | null = null
+  private idLists: Entity[][] = []
 
   constructor(data: DocumentData) {
     this.data = data
@@ -614,13 +622,18 @@ export class DocumentModel {
    */
   updateAssociativeHatches(): boolean {
     let changed = false
+    // Corre en cada cambio: sin sombreados asociativos (ni firmas viejas) no arma el índice de todo el dibujo.
+    const lists = [this.entities, ...this.allLists()]
+    const hatches: HatchEntity[] = []
+    for (const list of lists) for (const e of list) if (e.type === 'HATCH' && e.props.assoc) hatches.push(e)
+    if (!hatches.length && !this.hatchSigs.size) return false
     const byId = new Map<string, Entity>()
-    for (const list of [this.entities, ...this.allLists()]) for (const e of list) if (!byId.has(e.id)) byId.set(e.id, e)
+    for (const list of lists) for (const e of list) if (!byId.has(e.id)) byId.set(e.id, e)
     const get = (id: string) => byId.get(id)
     const alive = new Set<string>()
-    for (const list of [this.entities, ...this.allLists()]) {
-      for (const e of list) {
-        if (e.type !== 'HATCH' || !e.props.assoc) continue
+    {
+      for (const e of hatches) {
+        if (!e.props.assoc) continue
         alive.add(e.id)
         const src = sourceSignature(e, get)
         const self = loopsSignature(e)
@@ -1031,6 +1044,7 @@ export class DocumentModel {
     // En una hoja, una cota sobre una vista de dibujo mide la pieza (factor 1/escala de la vista).
     if (entity.type === 'DIMENSION') entity.props = this.viewDimProps(entity.props)
     this.entities.push(entity)
+    this.indexAdd(entity)
     this._rev++
     return entity
   }
@@ -1057,14 +1071,45 @@ export class DocumentModel {
   /** Vuelve a insertar una entidad conservando su id (deshacer dentro de un comando). */
   restoreEntity(entity: Entity): void {
     if (this.getEntity(entity.id)) return
-    this.entities.push(cloneEntity(entity))
+    const copy = cloneEntity(entity)
+    this.entities.push(copy)
+    this.indexAdd(copy)
     this._rev++
+  }
+
+  /** Listas donde se busca por id, en orden: el espacio de edición primero. */
+  private searchLists(): Entity[][] {
+    const own = this.entities
+    return [own, ...this.allLists().filter((l) => l !== own)]
+  }
+
+  /** La entidad `id` según el índice (rehecho si cambiaron las listas) y su lista; la primera de las listas en orden. */
+  private indexed(id: string): [Entity, Entity[]] | undefined {
+    const lists = this.searchLists()
+    if (!this.idIndex || lists.length !== this.idLists.length || lists.some((l, i) => l !== this.idLists[i])) {
+      const ix = new Map<string, [Entity, Entity[]]>()
+      for (const list of lists) for (const e of list) if (!ix.has(e.id)) ix.set(e.id, [e, list])
+      this.idIndex = ix
+      this.idLists = lists
+    }
+    const hit = this.idIndex.get(id)
+    return hit && hit[0].id === id ? hit : undefined
+  }
+
+  /** Anota en el índice (si está armado) una entidad recién agregada al espacio de edición. */
+  private indexAdd(e: Entity): void {
+    if (this.idIndex && this.idLists[0] === this.entities && !this.idIndex.has(e.id)) this.idIndex.set(e.id, [e, this.entities])
   }
 
   /** Lista y posición de una entidad en cualquier espacio (el de edición primero). */
   private locate(id: string): { list: Entity[]; i: number } | null {
-    const lists = [this.entities, ...this.allLists().filter((l) => l !== this.entities)]
-    for (const list of lists) {
+    const hit = this.indexed(id)
+    if (hit) {
+      const i = hit[1].indexOf(hit[0])
+      if (i >= 0) return { list: hit[1], i }
+      this.idIndex?.delete(id)
+    }
+    for (const list of this.searchLists()) {
       const i = list.findIndex((e) => e.id === id)
       if (i >= 0) return { list, i }
     }
@@ -1072,6 +1117,8 @@ export class DocumentModel {
   }
 
   getEntity(id: string): Entity | undefined {
+    const hit = this.indexed(id)
+    if (hit) return hit[0]
     const at = this.locate(id)
     return at ? at.list[at.i] : undefined
   }
@@ -1111,7 +1158,7 @@ export class DocumentModel {
   reorder(ids: string[], to: 'front' | 'back' | { above: string[] } | { below: string[] }): number {
     const move = new Set(ids)
     let moved = 0
-    for (const list of new Set(ids.map((id) => this.locate(id)?.list).filter((l): l is Entity[] => !!l))) {
+    for (const list of new Set(ids.map((id) => this.indexed(id)?.[1] ?? this.locate(id)?.list).filter((l): l is Entity[] => !!l))) {
       const picked = list.filter((e) => move.has(e.id))
       const rest = list.filter((e) => !move.has(e.id))
       let at: number
@@ -1136,6 +1183,8 @@ export class DocumentModel {
     const at = this.locate(id)
     if (!at) return
     at.list.splice(at.i, 1)
+    // Si el id se repite en otra lista (un bloque en edición), la próxima búsqueda la encuentra recorriendo.
+    this.idIndex?.delete(id)
     if (id === this.msVp) this.msVp = this.maxVp = null
     this._rev++
   }
@@ -1148,6 +1197,14 @@ export class DocumentModel {
   /** Lo que se guarda (archivo, servidor): el dibujo sin los modelos exactos que ya no usa ninguna entidad. */
   toFileJSON(): DocumentData {
     return withUsedBreps(this.toJSON())
+  }
+
+  /**
+   * El texto del archivo (lo de `toFileJSON`) sin copiar antes el dibujo: `JSON.stringify` no lo modifica y
+   * `withUsedBreps` arma un objeto nuevo. Mismo texto, sin la copia profunda (la mitad del tiempo de SAVE).
+   */
+  toFileText(): string {
+    return JSON.stringify(withUsedBreps(this.data))
   }
 
   /** Agrega el modelo exacto de un sólido importado (si no estaba) y devuelve su `ref` para la hoja `BREP`. */
@@ -1179,6 +1236,14 @@ export class DocumentModel {
   }
 
   /**
+   * Abre un dibujo recién leído de un archivo (`JSON.parse` de quien llama, que no lo vuelve a usar): como `load`, sin
+   * copiarlo (la copia de un dibujo de 500 mil objetos sumaba segundos y el doble de memoria al abrirlo).
+   */
+  adopt(data: DocumentData): void {
+    this.install(data, false)
+  }
+
+  /**
    * Deshacer/rehacer: el dibujo pasa a ser `data` tal cual, sin copiarlo, y devuelve el que había (que ya no se toca),
    * para la otra pila. `data` es una copia guardada que salió de su pila: nadie más la usa. Copiar los dos (el actual
    * para rehacer y el guardado al cargarlo) demoraba cada Ctrl+Z en un dibujo con decenas de miles de objetos.
@@ -1195,6 +1260,7 @@ export class DocumentModel {
     const ms = this.msVp
     const max = this.maxVp
     this.data = data
+    this.idIndex = null
     this.hatchSigs.clear()
     this.normalize()
     this.reseed()
