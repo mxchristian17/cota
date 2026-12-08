@@ -65,15 +65,15 @@ function printVars(ctx: CommandContext, title: string, vars: DimVars): void {
   for (const info of DIM_VAR_INFO) ctx.print(`  ${info.name.padEnd(10)} ${formatDimVar(info.name, vars[info.name]).padEnd(16)} ${info.label}`)
 }
 
-/** -DIMSTYLE: `[ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>`. */
+/** -DIMSTYLE: `[ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] <Restore>`. */
 export const dimStyleCmdlineCommand: Command = {
   name: '-DIMSTYLE',
   aliases: [],
-  description: 'Dimension styles from the command line [ANnotative/Save/Restore/STatus/Variables/Apply/?]',
+  description: 'Dimension styles from the command line [ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] (LOad adds the standard IRAM/ISO styles missing from the drawing)',
   async run(ctx) {
     const cur = ctx.doc.currentDimStyle
     ctx.print(`Current dimension style: ${cur}${Object.keys(ctx.doc.dimOverrides).length ? ' (with overrides)' : ''}`)
-    const opt = await askKeyword(ctx, 'Enter a dimension style option [ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>: ', ['ANnotative', 'Save', 'Restore', 'STatus', 'Variables', 'Apply', '?'], 'Restore')
+    const opt = await askKeyword(ctx, 'Enter a dimension style option [ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] <Restore>: ', ['ANnotative', 'Save', 'Restore', 'STatus', 'Variables', 'Apply', 'LOad', '?'], 'Restore')
     if (!opt) return
     switch (opt) {
       case '?':
@@ -115,6 +115,11 @@ export const dimStyleCmdlineCommand: Command = {
           n++
         }
         ctx.print(`${n} dimension(s) updated to "${cur}".`)
+        return
+      }
+      case 'LOad': {
+        const added = ctx.doc.loadStandardDimStyles()
+        ctx.print(added.length ? `Dimension styles loaded: ${added.join(', ')}.` : 'All standard dimension styles are already in the drawing.')
         return
       }
       case 'ANnotative': {

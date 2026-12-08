@@ -17,6 +17,7 @@ import { sanitizeNote } from '../geom/note'
 import { orderShade } from '../projection/shade'
 import {
   builtinDimStyles,
+  missingBuiltinDimStyles,
   BUILTIN_DIM_VARS,
   DEFAULT_DIM_STYLE_NAME,
   isLegacyStyle,
@@ -384,6 +385,15 @@ export class DocumentModel {
     if (i >= 0) styles[i] = { name: styles[i].name, vars: { ...def.vars } }
     else styles.push({ name: def.name, vars: { ...def.vars } })
     this.restyleDimensions()
+  }
+
+  /** Agrega los estilos incluidos (IRAM 4513, ISO-35…) que le faltan al dibujo, sin tocar los existentes. */
+  loadStandardDimStyles(): string[] {
+    const missing = missingBuiltinDimStyles(this.dimStyles.map((s) => s.name))
+    if (!missing.length) return []
+    ;(this.data.dimStyles ??= []).push(...missing)
+    this._rev++
+    return missing.map((s) => s.name)
   }
 
   /** Renombra un estilo (y sus cotas). Error si el nombre nuevo ya existe. */

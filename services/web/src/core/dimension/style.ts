@@ -311,11 +311,28 @@ const ISO25: DimVars = {
   ANNOTATIVE: false,
 }
 
-/** IRAM 4513 (dibujo mecánico): flecha cerrada rellena 4:1, texto encima y alineado, referencias separadas 1 mm. */
-const IRAM4513: DimVars = { ...ISO25, DIMBLK1: '_IRAM', DIMBLK2: '_IRAM', DIMLDRBLK: '_IRAM', DIMEXO: 1, DIMEXE: 2, DIMGAP: 1, DIMDLI: 7, DIMCEN: 2.5 }
+/**
+ * IRAM 4513 (dibujo mecánico): flecha cerrada rellena 4:1 (unos 15° de abertura), texto encima y alineado, referencias
+ * separadas 1 mm del objeto y 2 mm más allá de la línea de cota. `DIMTZIN 0`: las dos desviaciones de una
+ * tolerancia salen con los mismos decimales («+0,10 / −0,05»), como pide la práctica IRAM 4513 / ISO 129-1.
+ */
+const IRAM4513: DimVars = { ...ISO25, DIMBLK1: '_IRAM', DIMBLK2: '_IRAM', DIMLDRBLK: '_IRAM', DIMEXO: 1, DIMEXE: 2, DIMGAP: 1, DIMDLI: 7, DIMCEN: 2.5, DIMTZIN: 0 }
 
 /** IRAM 4511 (construcciones): trazos oblicuos, línea de cota prolongada, cifras encima. */
-const IRAM4511: DimVars = { ...ISO25, DIMBLK1: '_OBLIQUE', DIMBLK2: '_OBLIQUE', DIMLDRBLK: '_DOT', DIMASZ: 2, DIMDLE: 2, DIMEXO: 2, DIMEXE: 2, DIMGAP: 1, DIMDLI: 7, DIMCEN: 0 }
+const IRAM4511: DimVars = { ...ISO25, DIMBLK1: '_OBLIQUE', DIMBLK2: '_OBLIQUE', DIMLDRBLK: '_DOT', DIMASZ: 2, DIMDLE: 2, DIMEXO: 2, DIMEXE: 2, DIMGAP: 1, DIMDLI: 7, DIMCEN: 0, DIMTZIN: 0 }
+
+/** Variables de tamaño (mm de papel) que escalan juntas al pasar de una altura de cifra ISO 3098 a otra. */
+export const DIM_SIZE_VARS = ['DIMDLE', 'DIMDLI', 'DIMEXE', 'DIMEXO', 'DIMFXL', 'DIMASZ', 'DIMCEN', 'BREAKSIZE', 'DIMTXT', 'DIMGAP'] as const
+
+/** Copia de `v` con los tamaños multiplicados por `k` (redondeados a 0,001 mm). */
+export function scaleDimSizes(v: DimVars, k: number): DimVars {
+  const out: DimVars = { ...v }
+  for (const n of DIM_SIZE_VARS) out[n] = Math.round(v[n] * k * 1000) / 1000
+  return out
+}
+
+/** ISO-35: ISO-25 con cifra y flecha de 3,5 mm (serie ISO 3098: 2,5 → 3,5 = × 1,4) y desviaciones con iguales decimales. */
+const ISO35: DimVars = { ...scaleDimSizes(ISO25, 1.4), DIMTZIN: 0 }
 
 /**
  * `Standard`: el aspecto de las cotas anteriores a (texto horizontal encima, punto decimal, ceros
@@ -341,17 +358,24 @@ const STANDARD: DimVars = {
 
 export const DEFAULT_DIM_STYLE_NAME = 'IRAM 4513'
 
-/** Estilos incluidos en un dibujo nuevo (D5: IRAM 4513 por defecto). */
+/** Estilos incluidos en un dibujo nuevo (IRAM 4513 por defecto, más ISO-35). */
 export function builtinDimStyles(): DimStyleDef[] {
   return [
     { name: 'IRAM 4513', vars: { ...IRAM4513 } },
     { name: 'IRAM 4511', vars: { ...IRAM4511 } },
     { name: 'ISO-25', vars: { ...ISO25 } },
+    { name: 'ISO-35', vars: { ...ISO35 } },
     { name: 'Standard', vars: { ...STANDARD } },
   ]
 }
 
-export const BUILTIN_DIM_VARS: Record<string, DimVars> = { 'IRAM 4513': IRAM4513, 'IRAM 4511': IRAM4511, 'ISO-25': ISO25, Standard: STANDARD }
+export const BUILTIN_DIM_VARS: Record<string, DimVars> = { 'IRAM 4513': IRAM4513, 'IRAM 4511': IRAM4511, 'ISO-25': ISO25, 'ISO-35': ISO35, Standard: STANDARD }
+
+/** Estilos incluidos que no están entre `names` (sin distinguir mayúsculas), para agregarlos a un dibujo existente. */
+export function missingBuiltinDimStyles(names: string[]): DimStyleDef[] {
+  const have = new Set(names.map((n) => n.toLowerCase()))
+  return builtinDimStyles().filter((s) => !have.has(s.name.toLowerCase()))
+}
 
 /** Variables completas de un estilo + overrides (sólo se aplican los que existen). */
 export function resolveDimVars(base: DimVars | undefined, overrides?: Partial<DimVars> | null): DimVars {

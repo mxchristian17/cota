@@ -9,7 +9,7 @@ const dimOf = (h: ReturnType<typeof makeEngine>, i = 0) => h.ofType('DIMENSION')
 describe('estilos de cota (/E4)', () => {
   it('un dibujo nuevo trae los estilos incluidos e IRAM 4513 como actual', () => {
     const doc = DocumentModel.createDefault()
-    expect(doc.dimStyles.map((s) => s.name)).toEqual(['IRAM 4513', 'IRAM 4511', 'ISO-25', 'Standard'])
+    expect(doc.dimStyles.map((s) => s.name)).toEqual(['IRAM 4513', 'IRAM 4511', 'ISO-25', 'ISO-35', 'Standard'])
     expect(doc.currentDimStyle).toBe(DEFAULT_DIM_STYLE_NAME)
   })
 
