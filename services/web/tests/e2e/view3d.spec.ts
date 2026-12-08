@@ -73,7 +73,7 @@ test.describe('Cota 3D: view cube + EXTRUDE', () => {
     if (!box) throw new Error('no canvas')
     const s = box.height / 200
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 - 20 * s)
-    await expect(page.getByTestId('properties')).toContainText('RECTANGLE')
+    await expect(page.getByTestId('prop-type-filter')).toContainText('Rectangle')
     await typeCmd(page, 'EXTRUDE', '30') // pre-selección (noun-verb) + altura
     await expect(page.locator('.cmd-output')).toContainText('Extruded')
   })

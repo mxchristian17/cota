@@ -144,6 +144,13 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
   buttons are transparent overrides, combos for layer, linetype and dimension style). `core/ui/toolbar.ts` holds the
   pure docking logic (several toolbars per edge, order, floating position) and `ui/Toolbar.tsx` renders the docks,
   floating toolbars, the context menu and the TOOLBAR dialog. Icons are hand-drawn SVG in `ui/icons.ts`.
+- **Properties palette:** `core/editing/propertyGrid.ts` (pure) builds, for the selection and the chosen type, the
+  type selector with counts and the categories (General, Geometry, Text, Pattern, Attributes, Misc) with `*VARIES*`;
+  the fields of each type come from `entityFields` (`core/editing/props.ts`). An editable row always changes
+  something: derived values, the linetype of objects that do not draw one and anything on a locked layer are
+  read-only, and `fieldError` rejects invalid values. The store applies an edit to every object with
+  `setEntitiesField` / `setEntitiesCommon`, which try it on copies first: no change adds no undo step, a change adds
+  one. `ui/PropertiesPanel.tsx` only draws the grid.
 - **Preferences:** `core/ui/prefs.ts` stores the interface and display setup in `localStorage` with a timestamp;
   with a session, the same object goes to `PUT /config`, and at sign-in the most recent copy wins.
 - **Documentation site:** `tools/docsSite.ts` is a Vite plugin that turns the Markdown of `docs/` into static pages
