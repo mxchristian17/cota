@@ -105,6 +105,12 @@ describe('bloques nativos en DXF y DWG', () => {
     expectSameBlocks(importDxf(await dwgToDxfText(await dxfTextToDwg(dxf))))
   })
 
+  it('un bloque con el nombre de una capa: sus inserciones (del modelo y anidadas) vuelven del DWG con su bloque', async () => {
+    // acad-ts buscaba el nombre en todas las tablas (capas primero): la inserción quedaba sin bloque y no se escribía.
+    const same = [...layers, layer('l3', 'PERNO'), layer('l4', 'PLACA')]
+    expectSameBlocks(importDxf(await dwgToDxfText(await dxfTextToDwg(exportDxf(model, same, 'l0', undefined, { blocks })))))
+  })
+
   it('sin las definiciones todo sale como antes (sin INSERT ni ATTDEF nativos)', () => {
     const flat = exportDxf([{ id: 't', type: 'ATTDEF', layer: 'l2', props: (blocks[0].entities[2] as Extract<Entity, { type: 'ATTDEF' }>).props } as Entity], layers)
     expect(flat).toMatch(/\n0\nTEXT\n/)
