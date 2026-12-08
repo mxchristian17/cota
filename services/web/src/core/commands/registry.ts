@@ -74,6 +74,7 @@ import { attdefCommand, attdispCommand, atteditCommand, attsyncCommand, eattedit
 import { distCommand } from './impl/dist'
 import { groupCliCommand, groupCommand, hideObjectsCommand, isolateObjectsCommand, pickstyleCommand, qselectCommand, ungroupCommand, unisolateObjectsCommand } from './impl/group'
 import { assemblyCommand, bcountCommand } from './impl/assembly'
+import { jointCommand } from './impl/joint'
 import { purgeCommand } from './impl/purge'
 import { threadCommand } from './impl/thread'
 import { scriptCommand } from './impl/script'
@@ -177,7 +178,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   registerVariable(engine, polarAngCommand)
   for (const c of [groupCommand, ungroupCommand, groupCliCommand, qselectCommand, isolateObjectsCommand, hideObjectsCommand, unisolateObjectsCommand]) engine.register(c)
   // Ensambles.
-  for (const c of [assemblyCommand, bcountCommand]) engine.register(c)
+  for (const c of [assemblyCommand, bcountCommand, jointCommand]) engine.register(c)
   registerVariable(engine, pickstyleCommand)
   engine.register(purgeCommand)
   engine.register(threadCommand)

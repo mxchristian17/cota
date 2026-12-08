@@ -84,8 +84,8 @@ discussion.
 | Status | Item |
 |---|---|
 | done | **Assembly browser**: `ASSEMBLY` shows the component tree of the blocks with solids, with quantities, selects, isolates or hides a component, and lists the parts with a CSV download; `BCOUNT` counts block references, nested ones included (2.57.0). |
-| planned | **Joints between parts**: revolute (a bearing turning on a shaft), prismatic (a slider), cylindrical, planar, fixed. |
-| planned | **Motion constraints between parts**: mates that position parts against each other (coincident, concentric, parallel, tangent, distance, angle) and limit how they can move, with travel and angle limits on each joint. |
+| done | **Joints between parts**: `JOINT` joins two components with a rigid, revolute, slider or cylindrical joint, or a coincident, concentric, distance or angle constraint; the `ASSEMBLY` dialog changes the angle or offset and the parts move, with grounded parts and redundant or conflicting joints reported (2.61.0). |
+| planned | **More joints and limits**: planar joints, parallel and tangent constraints, and travel and angle limits on each joint. |
 | planned | **Mechanisms**: crank–slider, four-bar linkages, cams; drive a joint and watch the assembly move. |
 | planned | **Gear contact**: a gear rolling against another gear or a rack, with the correct ratio. |
 | planned | **Animations**: play a mechanism through its motion, animate the camera (orbits, fly-throughs) and exploded views, and export the result as a video or GIF. |

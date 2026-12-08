@@ -24,7 +24,7 @@ export const CATEGORIES: { label: string; names: string[] }[] = [
       '§Visual styles', 'VSCURRENT', 'SHADEMODE', '§Display', 'FULLSCREEN', 'CLEANSCREENON', 'CLEANSCREENOFF', 'COMMANDLINE', 'COMMANDLINEHIDE', 'NAVVCUBE', 'UCSICON', 'ATTDISP', 'MOBILEVIEW',
     ],
   },
-  { label: 'Insert', names: ['INSERT', 'BEDIT', 'BSAVE', 'BCLOSE', 'NOTE', 'IMAGE', '§Assemblies', 'ASSEMBLY', 'BCOUNT', '§Layout', 'LAYOUT', '§Drawing views', 'VIEWBASE', 'VIEWGEN', 'VIEWPROJ', 'VIEWEDIT', 'VIEWUPDATE', 'VIEWSTD', '§Fields', 'FIELD', 'UPDATEFIELD'] },
+  { label: 'Insert', names: ['INSERT', 'BEDIT', 'BSAVE', 'BCLOSE', 'NOTE', 'IMAGE', '§Assemblies', 'ASSEMBLY', 'JOINT', 'BCOUNT', '§Layout', 'LAYOUT', '§Drawing views', 'VIEWBASE', 'VIEWGEN', 'VIEWPROJ', 'VIEWEDIT', 'VIEWUPDATE', 'VIEWSTD', '§Fields', 'FIELD', 'UPDATEFIELD'] },
   {
     label: 'Format',
     names: [
