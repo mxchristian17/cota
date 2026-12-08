@@ -1,4 +1,4 @@
-import { CadDictionary, DimensionArc, DwgHeaderReader, DwgReader, Field, FieldList, Hatch, DxfReader, DxfWriter, GraphicsType, Insert, ProxyGeometryReader, Line, Mesh, ModelerGeometry, MText, MultiLeader, Polyline3D, ProxyEntity, Solid, UnknownEntity, XYZ, type CadDocument, type Entity, type IProxyGeometry, type ModelerGeometryWire } from '@node-projects/acad-ts'
+import { CadDictionary, CadTemplate, DimensionArc, DwgHeaderReader, DwgReader, Field, FieldList, Hatch, DxfReader, DxfWriter, GraphicsType, Insert, ProxyGeometryReader, Line, Mesh, ModelerGeometry, MText, MultiLeader, Polyline3D, ProxyEntity, Solid, UnknownEntity, XYZ, type CadDocument, type Entity, type IProxyGeometry, type ModelerGeometryWire } from '@node-projects/acad-ts'
 
 import { acisEdges, acisIsEmpty } from './acis'
 import { SOLID_MESH_REF } from './acisMesh'
@@ -71,9 +71,44 @@ export function withAttributesInPlace<R>(read: () => R): R {
   }
 }
 
+type TableLike = { tryGetValue(name: string): unknown }
+type EntryType = abstract new (...args: never[]) => unknown
+type TableReference = (builder: unknown, handle: unknown, name: string, type: EntryType) => unknown
+
+/**
+ * acad-ts 3.6 busca por nombre una capa, un tipo de línea, un estilo o un bloque en todas las tablas a la vez, con las
+ * capas primero (`CadDocumentBuilder.tryGetTableEntry`), y descarta lo que encuentra si no es del tipo pedido: con una
+ * capa y un bloque del mismo nombre (una capa «7» y un bloque «7»), las inserciones de ese bloque quedaban sin bloque y
+ * no se escribían en el DWG; lo mismo un tipo de línea con el nombre de una capa. Mientras se lee, la búsqueda por
+ * nombre toma la entrada del tipo pedido; sin ninguna, sigue como antes (con su aviso).
+ */
+export function withTypedTableLookups<R>(read: () => R): R {
+  const proto = CadTemplate.prototype as unknown as { getTableReference: TableReference }
+  const own = proto.getTableReference
+  proto.getTableReference = function (this: unknown, builder, handle, name, type) {
+    const b = builder as Record<string, TableLike | undefined> & { tryGetCadObject(h: unknown): unknown }
+    const byHandle = b.tryGetCadObject(handle)
+    if (byHandle instanceof type) return byHandle
+    if (name)
+      for (const k of ['blockRecords', 'layers', 'lineTypesTable', 'textStyles', 'dimensionStyles', 'appIds', 'ucSs', 'views', 'vPorts']) {
+        const e = b[k]?.tryGetValue(name)
+        if (e instanceof type) return e
+      }
+    return own.call(this, builder, handle, name, type)
+  }
+  try {
+    return read()
+  } finally {
+    proto.getTableReference = own
+  }
+}
+
+/** Una lectura de acad-ts con sus arreglos: atributos en su lugar y referencias por nombre del tipo pedido. */
+export const readCadWithFixes = <R>(read: () => R): R => withAttributesInPlace(() => withTypedTableLookups(read))
+
 export function convertDwgToDxfBytes(data: ArrayBuffer, light = false): CadConversion {
   readLwDisplayFlag()
-  const doc = withAttributesInPlace(() => DwgReader.readFromStream(data, null))
+  const doc = readCadWithFixes(() => DwgReader.readFromStream(data, null))
   const solids: ImportedSolids = { refs: [], breps: {} }
   const empty: Record<string, number> = {}
   const wireSolids = solidsAsWires(doc, solids, light, empty)
@@ -88,7 +123,7 @@ export const isBinaryDxf = (b: Uint8Array): boolean => b.length > 18 && new Text
 
 /** DXF binario → DXF de texto (lo lee acad-ts y lo vuelve a escribir). */
 export function binaryDxfToDxfBytes(data: ArrayBuffer, light = false): CadConversion {
-  const doc = withAttributesInPlace(() => DxfReader.readFromStream(new Uint8Array(data)))
+  const doc = readCadWithFixes(() => DxfReader.readFromStream(new Uint8Array(data)))
   const solids: ImportedSolids = { refs: [], breps: {} }
   const empty: Record<string, number> = {}
   const wireSolids = solidsAsWires(doc, solids, light, empty)
