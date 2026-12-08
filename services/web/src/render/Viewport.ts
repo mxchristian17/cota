@@ -51,6 +51,7 @@ import { imageClip, imageFileName, imagePoint, imageRing, imageUv } from '../cor
 import { isDoubleTap, isTap, pinchStep, touchConfig, TOUCH_AIM_OFFSET, type TouchPt } from './touchGesture'
 import { NOTE_COLORS, fitNoteText, notePoint, noteRing } from '../core/geom/note'
 import { shadeTriangleCount, shadeTriangles } from '../core/projection/shade'
+import { clearChildren } from './sceneClear'
 
 /** Distancia máxima (px) del cursor a una línea para tomarla con un clic. */
 const PICK_LINE_PX = 10
@@ -2273,7 +2274,7 @@ export class Viewport {
         else this.releaseMaterial(any.material)
       }
     })
-    group.clear()
+    clearChildren(group)
   }
 
   /**
@@ -2357,14 +2358,39 @@ export class Viewport {
    * así escala con el zoom igual que el resto del dibujo (sin overlay HTML ni tamaño mínimo).
    */
   private buildDimension(e: DimensionEntity, color: THREE.Color): THREE.Object3D {
+    const { pts, tri, text } = this.dimensionParts(e)
+    if (text) this.buildText(text, color, false)
+    // Object3D y no Group: un Group reinicia el `groupOrder` de three y rompería el orden de capas.
+    const group = new THREE.Object3D()
+    group.userData.entityId = e.id
+    if (pts.length > 0) {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', this.local(pts))
+      const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }))
+      lines.userData.entityId = e.id
+      group.add(lines)
+    }
+    if (tri.length > 0) {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', this.local(tri))
+      const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }))
+      mesh.userData.entityId = e.id
+      group.add(mesh)
+    }
+    return group
+  }
+
+  /**
+   * Trazos (pares de puntos), triángulos (flechas) y, con fuente TrueType, el texto de una cota (va como etiqueta). Las
+   * cotas sin fuente van a los lotes del dibujo: una por objeto eran dos draw calls por cota.
+   */
+  private dimensionParts(e: DimensionEntity): { pts: number[]; tri: number[]; text: import('../core/document/types').TextEntity | null } {
     const fields = this.data?.fields
     const t = e.props.textOverride
     const props = fields && t && hasFields(t) ? { ...e.props, textOverride: evaluateFields(t, fields) } : e.props
     const d = dimDisplay(props, { annoScale: this.data?.annoScale })
-    // Object3D y no Group: un Group reinicia el `groupOrder` de three y rompería el orden de capas.
-    const group = new THREE.Object3D()
-    group.userData.entityId = e.id
     const pts: number[] = []
+    let text: import('../core/document/types').TextEntity | null = null
     for (const [s, en] of d.lines) pts.push(s[0], s[1], s[2], en[0], en[1], en[2])
     // Con fuente TrueType (la de su estilo de texto en el plano) el texto va con esa fuente; con tolerancias o unidades
     // alternativas, en trazos (se arman con ellos).
@@ -2378,25 +2404,11 @@ export class Viewport {
       const h = d.text.height
       // El centro del texto en `pos`: arriba de la caja, 0.6 alto más arriba (línea base a 1.1, mayúsculas de 1).
       const position: Vec3 = [0, 1, 2].map((i) => d.text.pos[i] + d.text.up[i] * h * 0.6) as Vec3
-      this.buildText({ id: e.id, type: 'TEXT', layer: e.layer, props: { position, text: d.text.value, height: h, rotation, justify: 'center', normal: n, kind: 'mtext', font: props.textFont } }, color, false)
+      text = { id: e.id, type: 'TEXT', layer: e.layer, props: { position, text: d.text.value, height: h, rotation, justify: 'center', normal: n, kind: 'mtext', font: props.textFont } }
     } else for (const s2 of d.textStrokes) for (let i = 0; i + 1 < s2.length; i++) pts.push(...s2[i], ...s2[i + 1])
-    if (pts.length > 0) {
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', this.local(pts))
-      const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }))
-      lines.userData.entityId = e.id
-      group.add(lines)
-    }
     const tri: number[] = []
     for (const poly of d.fills) for (let i = 1; i + 1 < poly.length; i++) tri.push(...poly[0], ...poly[i], ...poly[i + 1])
-    if (tri.length > 0) {
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', this.local(tri))
-      const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }))
-      mesh.userData.entityId = e.id
-      group.add(mesh)
-    }
-    return group
+    return { pts, tri, text }
   }
 
   /** Construye una entidad TEXT: overlay HTML (texto visible que escala con el zoom) + un plano
@@ -2686,11 +2698,13 @@ export class Viewport {
     // encima de todo (como los de fuente, que son HTML) y lo seleccionado arriba de todo. En 3D manda la profundidad.
     const n = entities.length
     // Los cuerpos 3D (sólidos y mallas) no entran en el orden: ni en planta una pieza de abajo debe tapar a una de arriba.
-    const rank = new Map(entities.map((e, i) => [e.id, isBody(e) ? 0 : (e.type === 'TEXT' || e.type === 'ATTDEF' ? n : 0) + i + 1]))
+    // Un solo índice por id para el orden de dibujo y el del pick (eran dos mapas de todo el dibujo por redibujo).
+    const order = new Map<string, { o: number; i: number }>()
+    entities.forEach((e, i) => order.set(e.id, { o: isBody(e) ? 0 : (e.type === 'TEXT' || e.type === 'ATTDEF' ? n : 0) + i + 1, i }))
     const top = 2 * n + 2
-    this.rankOf = (id) => rank.get(id) ?? 0
+    this.rankOf = (id) => order.get(id)?.o ?? 0
     this.rankK = rankStep(top)
-    this.pickOrder = new Map(entities.map((e, i) => [e.id, { o: rank.get(e.id)!, i }]))
+    this.pickOrder = order
     /** Asigna el orden a lo que `buildEntity` acaba de agregar. */
     const individual = (e: Entity): void => {
       const from = this.entityGroup.children.length
@@ -2721,6 +2735,8 @@ export class Viewport {
     const fillB = new Map<string, MeshBatch>()
     /** Cajas de selección de los textos. */
     const textPickB = new Map<string, MeshBatch>()
+    /** Flechas de las cotas en lotes. */
+    const dimFillB = new Map<string, MeshBatch>()
     const ltCtx = this.data?.linetypes
     const layerOf = (id: string) => layerMap.get(id)
     const getMesh = (k: string): FaceBatch => { let b = meshB.get(k); if (!b) { b = { parts: [], ranges: [], n: 0, verts: 0 }; meshB.set(k, b) } return b }
@@ -2761,6 +2777,26 @@ export class Viewport {
           // Con la fuente de un trazo, sus trazos van a un lote de líneas encima del dibujo (como los textos con fuente,
           // que se ven por encima de todo) y de las máscaras.
           this.buildText(t, new THREE.Color(colorHex), false, b, getLine(lineB, `${TEXT_ORDER}|${colorHex}`))
+          continue
+        }
+        if (!selected && e.type === 'DIMENSION' && !e.props.textFont) {
+          // Cota sin fuente TrueType (todo en trazos): a los lotes, como las líneas. Las flechas, en un lote de
+          // rellenos que se elige como la cota suelta (no queda detrás de las líneas para el pick).
+          const { pts, tri } = this.dimensionParts(e)
+          if (pts.length) {
+            const b = getLine(lineB, `0|${colorHex}`)
+            b.ranges.push({ s: b.n, id: e.id })
+            for (let i = 0; i < pts.length; i++) b.pos.push(pts[i])
+            b.n += pts.length / 3
+          }
+          if (tri.length) {
+            const k = `0|${colorHex}|solid`
+            let b = dimFillB.get(k)
+            if (!b) dimFillB.set(k, (b = { pos: [], nor: [], ranges: [], n: 0 }))
+            b.ranges.push({ s: b.n, id: e.id })
+            for (let i = 0; i < tri.length; i++) b.pos.push(tri[i])
+            b.n += tri.length / 3
+          }
           continue
         }
         // Individuales: seleccionadas (resaltado), anotaciones y polilíneas anchas.
@@ -2975,6 +3011,7 @@ export class Viewport {
     for (const [k, b] of pickB) this.addLineBatch(b, k, true)
     for (const [k, b] of fillB) this.addFillBatch(b, k)
     for (const [k, b] of textPickB) this.addFillBatch(b, k, false)
+    for (const [k, b] of dimFillB) this.addFillBatch(b, k, false)
     for (const [k, b] of lodB) this.addLodPoints(b, k)
     for (const [k, b] of markB) this.addPointMarks(b, k)
   }
@@ -4101,7 +4138,8 @@ export class Viewport {
   /** ¿Se puede resaltar sin rehacer los lotes? Los textos y las cotas llevan etiquetas propias: con ellos, no. */
   private overlayable(ids: string[]): boolean {
     const want = new Set(ids)
-    return !(this.expanded ?? []).some((e) => want.has(e.id) && (e.type === 'TEXT' || e.type === 'ATTDEF' || e.type === 'DIMENSION'))
+    // Las cotas en trazos van en los lotes y se resaltan encima como una línea; con fuente llevan etiqueta.
+    return !(this.expanded ?? []).some((e) => want.has(e.id) && (e.type === 'TEXT' || e.type === 'ATTDEF' || (e.type === 'DIMENSION' && !!e.props.textFont)))
   }
 
   private tick = (): void => {
