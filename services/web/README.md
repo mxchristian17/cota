@@ -48,6 +48,13 @@ subfolder: `COTA_BASE=/cota/ npm run build`.
   one level deep (no `delegate` or `undo`), capped at 12 model calls and 150,000 tokens each. Their model calls run in
   parallel; every tool, approval and preview goes through the turn's queue (`scheduler.ts`), one at a time. Each one
   shows as a collapsible thread (`ui/AgentThread.tsx`).
+  The scripting API (`scriptingApi.ts`) publishes `window.cota` from `main.tsx` (`installScriptingApi`: a frozen,
+  read-only property). `createScriptingApi(deps)` is pure (tests build it on the engine with
+  `src/test/scriptingHarness.ts`); `scriptingDeps()` in `agentStore.ts` connects it to the app: the drawing without
+  context boxes (`browserHost(false)`), the panel's mode and its approval card (`askOutside`, shared with the
+  bridge), and `change`/`selection` events from the store (`watchDrawing`, silent during the *Ask* preview). Calls
+  run one at a time, never during an agent turn or a pending approval, and go to TRACEBACK with `source: "script"`.
+  The guide's examples run in `scriptingGuide.test.ts`.
 - `src/agent/eval/` — the AI agent evaluation set: 38 cases with automatic checks, replayed by `npm test` from
   recorded answers (no network, no keys).
 - `tools/agent-eval/` — the live runner and recorder for that set.

@@ -5,11 +5,15 @@ import { startAnalytics } from './analytics'
 import { ErrorBanner, ErrorGuard } from './ui/ErrorBanner'
 import { NoteEditor } from './ui/NoteEditor'
 import { TextEditor } from './ui/TextEditor'
+import { scriptingDeps } from './agent/agentStore'
+import { createScriptingApi, installScriptingApi } from './agent/scriptingApi'
 import './styles.css'
 
 const container = document.getElementById('root')
 if (!container) throw new Error('Root element #root not found')
 installGlobalErrorHandlers()
+// API de scripting: `window.cota` maneja el dibujo con las herramientas y la aprobación del agente.
+installScriptingApi(window, createScriptingApi(scriptingDeps()))
 createRoot(container).render(
   <>
     <ErrorGuard>

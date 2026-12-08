@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
-import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { makeEngine } from '../test/engineHarness'
+import { BRIDGE, browserFetch, http } from '../test/bridgeHarness'
 import { parseScript } from '../core/commands/script'
 import { runTool, type AgentHost } from './tools'
 import { connectExternal, EXTERNAL_INSTRUCTIONS, externalTools, type BridgeInfo, type BridgeTokens, type ExternalStatus } from './external'
@@ -13,8 +12,6 @@ import { connectExternal, EXTERNAL_INSTRUCTIONS, externalTools, type BridgeInfo,
  * El puente (`public/cota-mcp.mjs`) lleva una copia del catálogo de herramientas: este test la mantiene al día
  * (`UPDATE_DOCS=1 npx vitest run external` la regenera) y lo prueba de punta a punta como lo usa un agente externo.
  */
-const BRIDGE = fileURLToPath(new URL('../../public/cota-mcp.mjs', import.meta.url))
-
 function generatedBlock(): string {
   return [
     '// <generated> Tool catalog and instructions, copied from Cota (services/web/src/agent). Cota sends its own when it',
@@ -51,29 +48,6 @@ function startBridge(port: number, ...extra: string[]) {
     })
   const ready = new Promise<void>((resolve) => child.stderr.on('data', (d) => String(d).includes('listening') && resolve()))
   return { child, rpc, notes, ready }
-}
-
-/** Un pedido HTTP con el origen que manda un navegador (fetch de Node no lo deja poner). */
-function http(port: number, method: string, path: string, origin: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const data = body === undefined ? undefined : JSON.stringify(body)
-    const req = request({ host: '127.0.0.1', port, method, path, headers: { origin, ...headers, ...(data ? { 'content-type': 'application/json' } : {}) } }, (res) => {
-      let b = ''
-      res.on('data', (c) => (b += c))
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: b }))
-    })
-    req.on('error', reject)
-    req.end(data)
-  })
-}
-
-/** `fetch` del navegador en el puerto del puente: con el origen de la página. */
-function browserFetch(origin: string) {
-  return async (url: string, init: RequestInit = {}): Promise<Response> => {
-    const u = new URL(url)
-    const r = await http(Number(u.port), init.method ?? 'GET', u.pathname, origin, init.body ? JSON.parse(String(init.body)) : undefined, (init.headers ?? {}) as Record<string, string>)
-    return new Response(r.status === 204 ? null : r.body, { status: r.status })
-  }
 }
 
 let children: ChildProcessWithoutNullStreams[] = []

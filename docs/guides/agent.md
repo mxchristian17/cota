@@ -212,4 +212,5 @@ conversation reaches 85 % of the window, the next message compacts it first.
 
 **See also:** [External agents](../external-agents.md) · [AGENT](../reference/tools.md#agent) ·
 [AGENTBOX](../reference/tools.md#agentbox) ·
-[SOLIDPARAM](../reference/modify.md#solidparam) · [Sub-agents](#sub-agents)
+[SOLIDPARAM](../reference/modify.md#solidparam) · [Sub-agents](#sub-agents) ·
+[Scripting Cota](scripting.md)

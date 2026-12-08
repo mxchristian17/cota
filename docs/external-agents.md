@@ -90,6 +90,9 @@ agent reads Cota's guide first (`read_doc` "intro") and works with scripts of co
 - The bridge does not offer `delegate` ([sub-agents](guides/agent.md#sub-agents) of the panel's agent): your agent
   has its own.
 
+To drive Cota from your own program instead of an agent, see [Scripting Cota](guides/scripting.md): a Node script
+that starts the bridge and calls the same tools, and `window.cota` for scripts on the Cota page.
+
 ## Options
 
 | Option | What it does |
