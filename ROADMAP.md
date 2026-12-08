@@ -38,7 +38,7 @@ discussion.
 
 | Status | Item |
 |---|---|
-| done | **IRAM and ISO dimensioning**: an `ISO-35` style (3.5 mm text), tolerances with the same decimals in the IRAM styles, *Load standard styles* for older drawings, the standard symbols (⌀, SR, □, ⌴, ⌵, ↧, `4×`, `× 45°`, reference) with `DIMSYMBOL` or the dimension's right-click menu, and ISO 286 fit classes (`H7`, `g6`, `H7/g6`) as checked text. |
+| done | **IRAM and ISO dimensioning**: an `ISO-35` style (3.5 mm text), tolerances with the same decimals in the IRAM styles, *Load standard styles* for older drawings, the standard symbols (⌀, SR, □, ⌴, ⌵, ↧, `4×`, `× 45°`, reference) with `DIMSYMBOL` or the dimension's right-click menu, and ISO 286 fit classes (`H7`, `g6`, `H7/g6`) as checked text (2.60.0). |
 | planned | **Geometric tolerances**: feature control frames (`TOLERANCE`) and datum symbols, saved to DXF and DWG. |
 | planned | Surface texture, welding and edge symbols. |
 | idea | Deviations computed from an ISO 286 fit class, instead of typing them with `DIMTP` and `DIMTM`. |
