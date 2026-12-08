@@ -18,6 +18,12 @@ export interface BrepDisplay {
   /** Aristas del modelo: cantidad de puntos de cada polilínea y sus puntos seguidos. */
   wireCounts: Uint32Array
   wirePts: Float64Array
+  /**
+   * Normal exacta de la superficie en cada vértice (x, y, z), hacia afuera: el sombreado y las siluetas de una malla
+   * gruesa (un cilindro chico en 12 lados) salen de la superficie y no del promedio de los triángulos. Sin ella (lo
+   * guardado antes), se promedian.
+   */
+  nor?: Float32Array
 }
 
 /** Un modelo leído del archivo: sus bytes (sin comprimir), su caja y lo que se dibuja. */
@@ -80,9 +86,14 @@ export function boxOf(edges: Vec3[][], verts: ArrayLike<Vec3> | Float64Array): [
 }
 
 /** Malla y aristas ya empaquetadas. */
-export function packDisplay(mesh: Pick<AcisMesh, 'vertices' | 'faces' | 'faceOf'>, edges: Vec3[][]): BrepDisplay {
+export function packDisplay(mesh: Pick<AcisMesh, 'vertices' | 'faces' | 'faceOf'> & Partial<Pick<AcisMesh, 'normals'>>, edges: Vec3[][]): BrepDisplay {
   const pos = new Float64Array(mesh.vertices.length * 3)
   for (let i = 0; i < mesh.vertices.length; i++) pos.set(mesh.vertices[i], i * 3)
+  let nor: Float32Array | undefined
+  if (mesh.normals?.length === mesh.vertices.length) {
+    nor = new Float32Array(mesh.vertices.length * 3)
+    for (let i = 0; i < mesh.normals.length; i++) nor.set(mesh.normals[i], i * 3)
+  }
   let nt = 0
   for (const f of mesh.faces) nt += Math.max(0, f.length - 2)
   const tri = new Uint32Array(nt * 3)
@@ -105,7 +116,7 @@ export function packDisplay(mesh: Pick<AcisMesh, 'vertices' | 'faces' | 'faceOf'
   const wirePts = new Float64Array(np * 3)
   let o = 0
   for (const pl of edges) for (const v of pl) wirePts.set(v, o++ * 3)
-  return { pos, tri, faceOf, wireCounts, wirePts }
+  return nor ? { pos, tri, faceOf, wireCounts, wirePts, nor } : { pos, tri, faceOf, wireCounts, wirePts }
 }
 
 /** Polilíneas de las aristas de lo que se dibuja. */
@@ -121,7 +132,7 @@ export function displayWire(d: BrepDisplay): Vec3[][] {
 }
 
 /** Buffers de lo que se dibuja (para transferirlos de hilo sin copiarlos). */
-export const displayBuffers = (d: BrepDisplay): ArrayBuffer[] => [d.pos, d.tri, d.faceOf, d.wireCounts, d.wirePts].map((a) => a.buffer as ArrayBuffer)
+export const displayBuffers = (d: BrepDisplay): ArrayBuffer[] => [d.pos, d.tri, d.faceOf, d.wireCounts, d.wirePts, ...(d.nor ? [d.nor] : [])].map((a) => a.buffer as ArrayBuffer)
 
 /**
  * Lo que se dibuja de un modelo ACIS y su caja; null si no tiene caras legibles (sin caras, el sólido entra como sus

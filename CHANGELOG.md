@@ -4,6 +4,17 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.60.1] — 2026-12-08
+
+### Fixed
+- **Contours of cylindrical parts** in 2D Wireframe, 3D Wireframe and Hidden: on solids imported from DWG, DXF and
+  STEP with a coarse mesh (a small cylinder in 12 sides), one side of the contour was missing, broken or crossing the
+  part. Imported solids now carry the exact surface normal of each vertex, so shading and contours follow the real
+  surface, and the contour is drawn on the surface instead of on the mesh chord (Hidden no longer covers it).
+- Solids from a STEP file saved in a drawing and opened again now show their edges in every visual style.
+- Orbiting a large model no longer leaves the previous view's contours across the parts: they hide while orbiting
+  and are recomputed when you release.
+
 ## [2.60.0] — 2026-12-08
 
 ### Added

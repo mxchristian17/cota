@@ -110,7 +110,10 @@ function displayOf(k: OcctKernel, shape: ShapeHandle, diag: number, light: boole
     counts.push(count / 3)
     for (let j = start; j < start + count; j++) pts.push(wf.points[j])
   }
-  return { pos, tri, faceOf, wireCounts: Uint32Array.from(counts), wirePts: Float64Array.from(pts) }
+  const display: BrepDisplay = { pos, tri, faceOf, wireCounts: Uint32Array.from(counts), wirePts: Float64Array.from(pts) }
+  // Las normales exactas de OpenCascade (por vértice de cada cara), si las dio.
+  if (m.normals?.length === m.positions.length) display.nor = Float32Array.from(m.normals)
+  return display
 }
 
 /**
