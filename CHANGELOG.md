@@ -4,6 +4,27 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.63.0] — 2026-12-08
+
+### Performance
+- **Large drawings are much faster.** In the new benchmark, on a 500,000-object 2D drawing: input-to-frame latency
+  while panning drops from about 785 ms to 4 ms (zoom 373 → 5 ms, orbit 736 → 11 ms), a click selection from 15.4 s to
+  0.3 s, a window selection from about 9 minutes to 12 s, and opening from 17.5 s to 11 s with half the memory
+  (1,362 → 691 MB). MOVE, COPY and UNDO of 10,000 objects are 1.4–3.4× faster on large drawings, and a 200,000-object DXF
+  opens in about half the time and memory.
+- Dimensions without a TrueType font are drawn in the shared batches instead of two scene objects each; a selected
+  dimension is still highlighted on top.
+- Finding an object by id uses an index instead of scanning every list, so commands on thousands of objects no longer
+  slow down with the size of the drawing.
+- Opening a `.cota` file no longer copies the parsed drawing, and saving no longer deep-copies it before writing.
+- The scene is emptied in linear time, and arcs and circles compute their plane once per arc instead of per point.
+- Associative hatch updates are skipped when the drawing has none.
+
+### Added
+- An opt-in performance benchmark with generated large models (`tests/perf`, `playwright.perf.config.ts`); see
+  *Performance* in CONTRIBUTING.
+- Docs: *Large drawings* in the architecture, the benchmark in the testing table, ROADMAP.
+
 ## [2.62.0] — 2026-12-08
 
 ### Added

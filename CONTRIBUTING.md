@@ -67,6 +67,28 @@ and, if you touched the server, `.venv/bin/pytest` and `.venv/bin/ruff check .` 
 - **Commits:** short imperative subject, for example `feat: add DIMSPACE equal spacing` or
   `fix: TRIM with crossing window`.
 
+## Performance
+
+`tests/perf/` holds an opt-in benchmark that is not part of `npm run test:e2e`. It generates large models in the
+browser (2D drawings of 50,000 to 500,000 objects, blocks, DXF and DWG files, solids and a STEP assembly; no files are
+needed) and measures opening time, memory, input-to-frame latency while panning, zooming and orbiting, selection by
+click and by window, MOVE, COPY and UNDO of thousands of objects, and saving:
+
+```bash
+cd services/web
+npx playwright test -c playwright.perf.config.ts
+```
+
+- `PERF_MODELS=2d-50k,csg-300` runs only some models and `PERF_SCALE=0.05` makes them smaller for a quick check.
+- `PERF_OUT` is the results file (default `test-results/perf/results.json`); each run is added under `PERF_LABEL`, so
+  two labels compare a branch with `main`.
+- `PERF_PROFILE=1` also keeps the heaviest functions of each measurement (Chrome CPU profiler), and
+  `PERF_FOCUS=<regex>` the total time of the functions whose names match.
+- `PERF_SKIP=nav,select` skips navigation or selection; `PERF_PORT` and `PERF_REUSE=1` choose the dev server.
+
+Solid models vary a lot between runs while the exact kernel works in its threads: compare the median of several
+interleaved runs.
+
 ## License of contributions
 
 Cota is licensed under the [Apache License 2.0](LICENSE). By submitting a contribution you agree that it is

@@ -3656,7 +3656,7 @@ export const useStore = create<AppState>((set, get) => {
         if (isDrawingFile(lower)) {
           const data = JSON.parse(await file.text()) as DocumentData
           pushSnapshot('open')
-          doc.load(data)
+          doc.adopt(data) // recién leído: sin copiarlo
           currentFile = null
           set({ ...detached, currentLayerId: doc.currentLayer, viewportLayout: doc.viewportLayout })
           restoreModelUcs()
@@ -4092,7 +4092,7 @@ export const useStore = create<AppState>((set, get) => {
           print('Permission to write in the folder was denied.')
           return false
         }
-        const text = JSON.stringify(doc.toFileJSON())
+        const text = doc.toFileText()
         // Con otro nombre o carpeta (SAVE con un nombre nuevo, o el nombre cambiado arriba) es otro archivo: el que estaba
         // abierto queda como estaba.
         const path = get().fsFilePath
@@ -4218,7 +4218,7 @@ export const useStore = create<AppState>((set, get) => {
       try {
         const h = await fileHandleAt(workspaceDir, docFolder, drawingFileName(docName, '.sv$'), { create: true })
         if (!h) return
-        await writeTextFile(h, JSON.stringify(doc.toFileJSON()))
+        await writeTextFile(h, doc.toFileText())
         print(`<Automatic save to "${joinPath(docFolder, drawingFileName(docName, '.sv$'))}">`)
       } catch {
         /* la copia de recuperación no es imprescindible */
@@ -4254,7 +4254,7 @@ export const useStore = create<AppState>((set, get) => {
         } else {
           const text = await readTextFile(handle)
           pushSnapshot('open')
-          doc.load(JSON.parse(text) as DocumentData)
+          doc.adopt(JSON.parse(text) as DocumentData) // recién leído: sin copiarlo
           restoreModelUcs()
           applyViews()
           // Una copia `.bak`/`.sv$` se abre como el dibujo sin guardar: SAVE la escribe como `nombre.cota`.
