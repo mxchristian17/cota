@@ -59,7 +59,9 @@ Cada exemplo vem com seu arquivo `.cota` e os comandos usados: veja os [exemplos
 
 ## O que o Cota ainda não faz
 
-- **Sem histórico paramétrico nem restrições de esboço** por enquanto: os sólidos são editados diretamente.
+- **Sem restrições de esboço** por enquanto: os perfis são editados redesenhando-os. O
+  [histórico do sólido](docs/guides/3d-modeling.md#solid-history) edita parâmetros, suprime e retrocede operações,
+  mas não as reordena.
 - **Sem montagens com juntas ou movimento** ainda (planejado).
 - **O painel de agentes de IA está em beta.** Confira a geometria que ele propõe.
 

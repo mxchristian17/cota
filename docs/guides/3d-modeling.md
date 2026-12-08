@@ -1,6 +1,7 @@
 # 3D modeling
 
-Solids from primitives and profiles, regions, booleans, edge fillets, moving in 3D and looking at the model.
+Solids from primitives and profiles, their history, regions, booleans, edge fillets, moving in 3D and looking at
+the model.
 
 ## Creating solids
 
@@ -18,6 +19,27 @@ Primitives and extrusions stay parametric: select one and change its dimensions 
 
 Object snaps work on the real edges of solids: endpoints at the corners, midpoints of the edges, and the center
 and quadrants of round edges, also after booleans and fillets. Profiles with arcs keep them when extruded.
+
+## Solid history
+
+Every solid keeps the operations it was made with: the base primitive or profile, then each union, subtraction,
+intersection, shell, fillet and chamfer. `SOLIDHISTORY` (alias `SHISTORY`, Modify › Solid editing) opens a panel
+with that list for the selected solid, the base at the top and the last operation at the bottom; the solids
+subtracted or added by each boolean are nested below it.
+
+- **Edit a parameter:** click an operation, type the new value (a radius, a size, a position) and press
+  <kbd>Enter</kbd>. Fillets and chamfers above it find their edges again.
+- **Suppress:** clear the check box of an operation and the solid is rebuilt without it; check it again to bring it
+  back exactly as it was. The base cannot be suppressed.
+- **Roll back:** **Roll back to here** shows the solid as it was at that operation; **Roll forward** builds the rest
+  again. A new operation on a rolled-back solid goes on top.
+- **Errors:** a fillet or chamfer whose edge is gone (for example, the edge of a suppressed hole) or an operation
+  the exact kernel cannot build is shown in red on its row.
+
+Each change is one undo step and is saved in the `.cota` file. Operations are not reordered, and the profiles of
+extrusions and revolutions are edited by redrawing them. `-SOLIDHISTORY` does the same in the command line and in
+scripts. See [SOLIDHISTORY](../reference/modify.md#solidhistory) and
+[-SOLIDHISTORY](../reference/modify.md#-solidhistory).
 
 ## Regions
 

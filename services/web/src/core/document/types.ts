@@ -438,7 +438,13 @@ export interface ChamferEdgeProps {
 export type EdgeBlendProps = FilletEdgeProps | ChamferEdgeProps
 
 /** Árbol paramétrico de un sólido: hojas (extrusión/primitivas) combinadas por booleanas, vaciado (SHELL) o redondeo/chaflán de aristas. */
-export type SolidProps = (SolidLeaf | BooleanProps | ShellProps | EdgeBlendProps) & { threads?: SolidThread[] }
+export type SolidProps = (SolidLeaf | BooleanProps | ShellProps | EdgeBlendProps) & {
+  threads?: SolidThread[]
+  /** Operación suprimida desde el historial: no se evalúa (ver `activeSolid`), pero queda en el árbol. */
+  suppressed?: boolean
+  /** Operación posterior al punto de retroceso del historial: no se evalúa hasta avanzar. */
+  rolledBack?: boolean
+}
 
 /**
  * Rosca de una cara cilíndrica (THREAD): eje de `a` a `b` (el tramo roscado) y `rim`, un punto de la cara

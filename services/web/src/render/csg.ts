@@ -10,6 +10,7 @@ import { positiveLeaf } from '../core/editing/solidLeaf'
 import { buildTopology, forgetAllSolidTopologies, forgetSolidTopology, registerSolidMesher, registerSolidPending, solidTopology, type SurfShape, type Topology } from '../core/editing/topology'
 import { kernelAvailable, kernelResult, onKernelResults, requestKernel, wasBackground, type KernelResult } from './occtKernel'
 import { blendTools } from '../core/editing/edgeBlend'
+import { activeSolid } from '../core/editing/solidActive'
 import { dropStrayTriangles, type BoolOp } from './csgClean'
 import { closeTJunctions } from './tjunctions'
 import { LruCache } from '../core/lru'
@@ -648,6 +649,7 @@ function meshSolidGeometry(props: SolidProps, key = JSON.stringify(props)): THRE
  * La geometría devuelta es compartida: NO debe liberarse mientras esté en caché.
  */
 export function solidGeometry(props: SolidProps): THREE.BufferGeometry {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   syncKernel()
   const key = JSON.stringify(props)
   const hit = cache.get(key)
@@ -896,6 +898,7 @@ function pendingExact(props: SolidProps, key: string): boolean {
  * `solidGeometry`, que nunca devuelve el boceto.
  */
 export function displaySolidGeometry(props: SolidProps): THREE.BufferGeometry {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   syncKernel()
   const key = JSON.stringify(props)
   return pendingExact(props, key) ? rough(props, key).geom : solidGeometry(props)
@@ -903,6 +906,7 @@ export function displaySolidGeometry(props: SolidProps): THREE.BufferGeometry {
 
 /** Aristas que se dibujan de un sólido (las del boceto mientras el núcleo exacto lo calcula). */
 export function displaySolidEdges(props: SolidProps): Float32Array {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   syncKernel()
   const key = JSON.stringify(props)
   return pendingExact(props, key) ? rough(props, key).edges : solidEdgePositions(props)
@@ -936,6 +940,7 @@ function withSmoothing(geom: THREE.BufferGeometry): THREE.BufferGeometry {
  * no debe desalojar los sólidos del dibujo de la caché). Quien la pide la libera; null si no se puede evaluar.
  */
 export function previewSolidGeometry(props: SolidProps): THREE.BufferGeometry | null {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   try {
     const g = evalTree(props)
     return hasFinitePositions(g) ? g : null
@@ -954,6 +959,7 @@ const edgeCache = new LruCache<string, Float32Array>(4000)
  * triangulación: ahí se usan las aristas de la topología, que las empareja.
  */
 export function solidEdgePositions(props: SolidProps): Float32Array {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   syncKernel()
   const key = JSON.stringify(props)
   const hit = edgeCache.get(key)
@@ -994,6 +1000,7 @@ export function solidEdgePositions(props: SolidProps): Float32Array {
  * MASSPROP no deben informar ese volumen (R43).
  */
 export function exactSolidVolume(props: SolidProps): number | null {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   switch (props.op) {
     case 'BOX':
       return Math.abs(props.width * props.depth * props.height)
@@ -1014,6 +1021,7 @@ export function exactSolidVolume(props: SolidProps): number | null {
 
 /** Masa exacta de un sólido (densidad 1) del resultado del núcleo: volumen, centroide e inercia respecto de él. */
 export function exactSolidMass(props: SolidProps): { volume: number; centroid: Vec3; inertia: number[] } | null {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   const r = kernelResult(JSON.stringify(props))
   if (!r?.ok || !(r.stats.volume > 0) || !r.stats.centroid || r.stats.inertia?.length !== 9) return null
   return { volume: r.stats.volume, centroid: r.stats.centroid, inertia: r.stats.inertia }
@@ -1021,12 +1029,13 @@ export function exactSolidMass(props: SolidProps): { volume: number; centroid: V
 
 /** Evalúa un sólido a malla de triángulos (vértices + caras) para exportar a OBJ. */
 export function solidMesh(props: SolidProps): MeshProps {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   const { vertices, faces } = solidMeshWithSurfaces(props)
   return { vertices, faces }
 }
 
 /** Clave del resultado con teselado fino de una pieza importada sola (para proyectarla en una vista). */
-export const viewKernelKey = (props: SolidProps): string => `${JSON.stringify(props)}#fine`
+export const viewKernelKey = (props: SolidProps): string => `${JSON.stringify(activeSolid(props))}#fine`
 
 /**
  * Qué resultado del núcleo hay que esperar antes de usar un sólido en una vista (`'view'`: VIEWBASE, FLATSHOT, SOLPROF…)
@@ -1036,6 +1045,7 @@ export const viewKernelKey = (props: SolidProps): string => `${JSON.stringify(pr
  * resultado salía de la malla de la CSG: con sus astillas faltaban aristas y otras salían cortadas.
  */
 export function exactWait(props: SolidProps, purpose: 'view' | 'mass'): { key: string; fine: boolean } | null {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   const fine = purpose === 'view' && props.op === 'BREP'
   if (purpose === 'view' && !fine && !wantsKernel(props)) return null
   return { key: fine ? viewKernelKey(props) : JSON.stringify(props), fine }
@@ -1048,6 +1058,7 @@ const viewGeomCache = new LruCache<string, THREE.BufferGeometry>(500)
  * un 3 % adentro, fuera de lo que corrige `snapSilhouettes`).
  */
 export function solidViewMesh(props: SolidProps): ReturnType<typeof solidMeshWithSurfaces> & { sheet?: boolean } {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   if (props.op === 'BREP' && sysvars.SOLIDKERNEL === 'OCCT') {
     const key = viewKernelKey(props)
     const r = kernelResult(key)
@@ -1078,6 +1089,7 @@ export function plotMesh(e: Entity): Mesh | null {
 
 /** Como `solidMesh`, más la superficie de origen de cada cara (para separar las aristas tangentes). */
 export function solidMeshWithSurfaces(props: SolidProps): MeshProps & { surf?: Float32Array | null; topo?: ReturnType<typeof solidTopology>; separateFaces?: boolean } {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   const g = solidGeometry(props)
   const pos = g.getAttribute('position')
   if (!pos) return { vertices: [], faces: [], surf: null }
@@ -1130,6 +1142,7 @@ registerSolidPending((p) => {
 
 /** Topología para elegir el sólido bajo el cursor: la de su boceto mientras el núcleo exacto lo calcula. */
 export function displaySolidTopology(props: SolidProps): Topology | null {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   syncKernel()
   const key = JSON.stringify(props)
   if (!pendingExact(props, key)) return solidTopology(props)

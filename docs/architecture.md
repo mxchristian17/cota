@@ -117,6 +117,11 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
 - **Booleans** (`render/csg.ts`): the solid tree is evaluated with three-bvh-csg and cached by content.
   Fillets and chamfers of edges derive the topology from the mesh (`core/editing/topology.ts`) and add or
   subtract swept tools.
+- **Solid history** (`core/editing/solidHistory.ts`): the solid tree read as ordered operations. The `suppressed`
+  and `rolledBack` flags live inside the tree, so every transform keeps them; `activeSolid`
+  (`core/editing/solidActive.ts`) gives the tree that is evaluated by the mesh, the topology and the exact kernel
+  (the same object when nothing is flagged, so cache keys do not change). A kernel failure carries the path of the
+  node that failed.
 - **Visual styles:** wireframe 2D/3D, hidden, shaded and shaded with edges, per viewport.
 - **Snapping** (`core/snap/`) is measured in screen pixels through the camera projection, so it works on 3D
   geometry in any view.

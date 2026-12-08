@@ -14,7 +14,7 @@ function listLines(s: Solid): string[] {
 }
 
 /** El sólido por su handle (el de LIST) o, con Enter, por selección. null = cancelado o no es un sólido editable. */
-async function pickSolid(ctx: CommandContext): Promise<Solid | null> {
+export async function pickSolid(ctx: CommandContext): Promise<Solid | null> {
   const h = await ctx.getString('Solid handle or <Select>: ', { default: '', word: true })
   if (h === null) return null
   const ok = (e: Entity | undefined): e is Solid => e?.type === 'SOLID3D'

@@ -93,6 +93,23 @@ describe('núcleo exacto (OCCT): esfera menos caja', () => {
     expect(err).toBeInstanceOf(OcctEvalError)
     expect((err as OcctEvalError).op).toBe('FILLETEDGE')
     expect((err as OcctEvalError).size).toBe(3)
+    expect((err as OcctEvalError).path).toBe('0')
+  })
+
+  it('el fallo de un empalme anidado lleva la ruta de su nodo; las operaciones suprimidas no se evalúan', () => {
+    const box: SolidProps = { op: 'BOX', origin: [0, 0, 0], width: 4, depth: 4, height: 4 }
+    const bad: SolidProps = { op: 'FILLETEDGE', solid: box, edges: [{ at: [2, 0, 0] }, { at: [2, 4, 0] }], radius: 3 }
+    const tree: SolidProps = { op: 'UNION', operands: [{ op: 'BOX', origin: [10, 0, 0], width: 2, depth: 2, height: 2 }, bad] }
+    let err: unknown = null
+    try {
+      evalSolid(k, tree, { maxAttempts: 1 })
+    } catch (e) {
+      err = e
+    }
+    expect((err as OcctEvalError).path).toBe('0.1')
+    // Con el empalme suprimido, la unión de las dos cajas se construye (volumen 8 + 64).
+    const off = run({ ...tree, operands: [tree.operands[0], { ...bad, suppressed: true }] } as SolidProps)
+    expect(off.stats.volume).toBeCloseTo(72, 3)
   })
 })
 
