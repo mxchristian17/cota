@@ -213,6 +213,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`DIMEDIT`](reference/dimension.md#dimedit) | `DED`, `DIMED` | Edit dimension text and extension lines: Home, New text, Rotate text, Oblique extension lines |
 | [`DIMTEDIT`](reference/dimension.md#dimtedit) | `DIMTED` | Move or rotate dimension text: new location, Left, Right, Center, Home or Angle |
 | [`DIMOVERRIDE`](reference/dimension.md#dimoverride) | `DOV`, `DIMOVER` | Override dimension variables on selected dimensions, or Clear their overrides |
+| [`DIMSYMBOL`](reference/dimension.md#dimsymbol) | `DIMSYM` | Standard dimension symbols (ISO 129-1 / IRAM 4513): diameter, spherical (SR/S⌀), square □, reference (), count 4×, chamfer × 45°, depth ↧, counterbore ⌴, countersink ⌵, ISO 286 class (H7, g6) [Diameter/Spherical/sQuare/Reference/Count/CHamfer/DEpth/CBore/CSink/Fit/None] |
 | [`DIMREASSOCIATE`](reference/dimension.md#dimreassociate) | `DRE` | Associate the definition points of dimensions with geometry (pick a point on an object; Enter skips) |
 | [`DIMDISASSOCIATE`](reference/dimension.md#dimdisassociate) | `DDA` | Remove the associativity of the selected dimensions |
 | [`DIMREGEN`](reference/dimension.md#dimregen) | — | Update all associative dimensions |
@@ -274,7 +275,7 @@ Dash versions run without dialogs, for scripts and power users.
 | [`-GROUP`](reference/command-line.md#-group) | `-G` | Groups from the command line [?/Add/Remove/Explode/REName/Selectable/Create] |
 | [`-TOOLBAR`](reference/command-line.md#-toolbar) | `-TO` | Show, hide, dock or float a toolbar from the command line (or ALL toolbars) |
 | [`-PLOT`](reference/command-line.md#-plot) | `-PRINT` | Plot to PDF right away with the last PLOT settings (no dialog) |
-| [`-DIMSTYLE`](reference/command-line.md#-dimstyle) | — | Dimension styles from the command line [ANnotative/Save/Restore/STatus/Variables/Apply/?] |
+| [`-DIMSTYLE`](reference/command-line.md#-dimstyle) | — | Dimension styles from the command line [ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] (LOad adds the standard IRAM/ISO styles missing from the drawing) |
 | [`-LAYER`](reference/command-line.md#-layer) | `-LA` | Layers from the command line: ?/Make/Set/New/Rename/ON/OFF/Color/Ltype/LWeight/Plot/Freeze/Thaw/LOck/Unlock |
 | [`-LINETYPE`](reference/command-line.md#-linetype) | `-LT` | Linetypes from the command line: ?, Create, Load, Set |
 | [`-HATCH`](reference/command-line.md#-hatch) | `-H`, `-BHATCH` | Hatch from the command line (Properties, Select objects, Advanced, Origin) |

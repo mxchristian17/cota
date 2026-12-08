@@ -54,15 +54,15 @@ describe('Tolerancias y overrides de cotas sobre vistas a escala', () => {
     const { h, a } = await sheet()
     expect(formatDim(a)).toBe('100')
     await h.run('DIMOVERRIDE', 'DIMTOL', '1', 'DIMTP', '0.1', 'DIMTM', '0.05', '', '#100,130', '')
-    expect(formatDim(a)).toBe('100 +0,1/-0,05')
+    expect(formatDim(a)).toBe('100 +0,10/-0,05')
     await h.run('DIMOVERRIDE', 'DIMTP', '0.1', 'DIMTM', '0.1', '', '#100,130', '')
-    expect(formatDim(a)).toBe('100 ±0,1')
+    expect(formatDim(a)).toBe('100 ±0,10')
   })
 
   it('DIMOVERRIDE Clear quita la tolerancia pero la cota sigue midiendo la pieza (no el papel)', async () => {
     const { h, a } = await sheet()
     await h.run('DIMOVERRIDE', 'DIMTOL', '1', 'DIMTP', '0.1', 'DIMTM', '0.1', '', '#100,130', '')
-    expect(formatDim(a)).toBe('100 ±0,1')
+    expect(formatDim(a)).toBe('100 ±0,10')
     await h.run('DIMOVERRIDE', 'C', '#100,130', '')
     expect(formatDim(a)).toBe('100')
     expect(a.overrides).toEqual({ DIMLFAC: 2 })
@@ -75,8 +75,8 @@ describe('Tolerancias y overrides de cotas sobre vistas a escala', () => {
     await h.click(100, 130, ids[0])
     await h.click(300, 140, ids[1])
     await h.run('')
-    expect(formatDim(b)).toBe('100 ±0,2')
-    expect(formatDim(a)).toBe('100 ±0,2')
+    expect(formatDim(b)).toBe('100 ±0,20')
+    expect(formatDim(a)).toBe('100 ±0,20')
   })
 
   it('R15: DIMLINEAR a mano sobre una vista 1:2 informa y ofrece la medida de la pieza (no la del papel)', async () => {

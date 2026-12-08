@@ -579,6 +579,57 @@ DIMLINEAR 0,0 100,0 50,-10
 DIMOVERRIDE DIMTXT 5 "" L ""
 ```
 
+## DIMSYMBOL
+
+Adds a standard dimensioning symbol (the set of ISO 129-1 and IRAM 4513) or an ISO 286 tolerance class to the text of
+selected dimensions.
+
+**Aliases** `DIMSYM` · **Menu** Dimension › Edit
+
+**Steps**
+
+1. `Select dimensions:` leaders are skipped.
+2. `Enter symbol [Diameter/Spherical/sQuare/Reference/Count/CHamfer/DEpth/CBore/CSink/Fit/None] <Diameter>:`
+3. Count, Depth and Fit ask for their value.
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `Diameter` | Puts ⌀ before the value. Diameter and radius dimensions already have their own ⌀ or R. |
+| `Spherical` | Puts S before R or ⌀ (`SR10`, `S⌀20`); on a linear dimension it adds `S⌀`. |
+| `sQuare` | Puts □ before the value (a square section). |
+| `Reference` | Puts the text in parentheses: an auxiliary (reference) dimension. |
+| `Count` | `Enter number of features <2>:` puts `4×` at the start, for repeated features. |
+| `CHamfer` | Adds `× 45°` after the value. |
+| `DEpth` | `Enter depth:` adds `↧` and the depth after the value. |
+| `CBore` / `CSink` | Puts the counterbore ⌴ or countersink ⌵ symbol before the value. |
+| `Fit` | `Enter ISO 286 tolerance class (H7, g6, H7/g6):` adds the class after the value; an invalid class is rejected. |
+| `None` | Removes the manual text: the dimension shows only its measurement again. |
+
+**Example**: a note for four holes with an H7 fit.
+
+```text
+DIMLINEAR 0,0 40,0 20,10
+DIMSYMBOL L "" Count 4
+DIMSYMBOL L "" Diameter
+DIMSYMBOL L "" Fit H7
+```
+
+The dimension reads `4× ⌀40 H7`.
+
+**Notes**
+
+- The symbols go into the manual dimension text around `<>` (the measurement), so the dimension stays associative
+  and the text travels to DXF and DWG as it is. You can also type them in the text, or use `\U+XXXX` codes
+  (`\U+2334` is ⌴).
+- The count always stays first and the other prefixes go after it (`4× ⌴⌀20 ↧5`), whatever order you add them in.
+  A new depth or fit class replaces the previous one.
+- The ISO 286 class is text only: Cota does not compute the deviations from it. To show them, set the tolerance in
+  the dimension style or with `DIMOVERRIDE` (`DIMTOL`, `DIMTP`, `DIMTM`).
+- Right-click a dimension › **Symbol** applies the symbols that need no value; **More (count, depth, ISO 286
+  class)…** runs DIMSYMBOL.
+
 ## DIMREASSOCIATE
 
 Attaches the points of dimensions to geometry, so they follow it when it changes.

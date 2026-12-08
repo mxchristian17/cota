@@ -128,8 +128,9 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
 
 ## Annotation and drawing production
 
-- `core/dimension/`: dimension geometry, formatting, styles (`DIM*` variables and overrides),
-  associativity and automatic dimensioning (`autodim.ts`).
+- `core/dimension/`: dimension geometry, formatting, styles (`DIM*` variables and overrides, the included IRAM and
+  ISO styles), standard symbols and ISO 286 classes in the dimension text (`symbols.ts`), associativity and automatic
+  dimensioning (`autodim.ts`).
 - `core/hatch/`: boundary detection with islands, pattern library and fills.
 - `core/text/`: single-line and multiline text with a stroke font for exact output.
 - `core/layout/`: paper sizes, page setup, viewport scaling and clipping, templates and the title block.
