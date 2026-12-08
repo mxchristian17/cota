@@ -20,6 +20,7 @@ side navigation; each link below it is a page, in reading order.
 - [Files](guides/files.md)
 - [Modeling agent](guides/agent.md)
 - [External agents](external-agents.md)
+- [Scripting Cota](guides/scripting.md)
 - [Mobile view](guides/mobile.md)
 - [Interface and shortcuts](guides/interface.md)
 

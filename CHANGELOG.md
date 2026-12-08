@@ -23,6 +23,18 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   `profile` and counts every sub-agent step in the same per-minute limit.
 - A parallel sub-agent case in the agent evaluation set (38 in all), with one cassette thread per sub-agent and a new
   `used` check.
+- **Scripting API `window.cota`**: a script on the Cota page (the browser console, a bookmarklet, an extension) drives
+  the open drawing with the modeling agent's tools: `run`, `query`, `describe`, `setParams`, `undo`, `call` for any
+  other tool, `tools()`, `version` and `apiVersion`, and `call`, `change` and `selection` events. Every call resolves
+  with `{ ok, text, ids, warnings, image? }`; a failure comes back with `ok: false` instead of throwing. Each call
+  that changes the drawing is one undo step. Scripts follow the agent's rules: arguments are copied as JSON and
+  checked against the tool's schema, *Ask before running* shows the approval card («A script on this page
+  (window.cota) asks») before each batch, sensitive commands always ask and blocked ones never run. Calls run one at a
+  time and are refused while the agent runs a turn or a batch waits for approval. Scripts work on the whole drawing
+  (not the agent's context boxes) and never reach the agent's conversations or API keys; `window.cota` is frozen and
+  read-only.
+- **Scripting guide** (`docs/guides/scripting.md`): methods, results, undo, approval, events and examples, plus a Node
+  script that drives Cota through the MCP bridge. Every example runs in the test suite.
 
 ### Changed
 - The live agent evaluation leaves the sub-agent cases out unless they are asked for with `--cases`, and requests
