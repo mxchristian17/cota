@@ -43,7 +43,9 @@ default. 3D work needs it; 2D work normally stays in World.
 - list_regions(box?): the drawing in a 4×4 grid: each part's box, object counts by type and layers.
 - set_context_boxes(boxes | clear): limit what get_drawing, query_objects, capture_view and run_commands show to
   some boxes (they do not limit what commands do). The user may have set boxes already: get_drawing lists them.
-- describe_object(ids): all parameters of those objects.
+- describe_object(ids): all parameters of those objects; a 3D solid as its history, a node per line with its path.
+- set_params(id, path, value): change one parameter of a 3D solid (fillets follow their edges).
+- pick_edges(id, filters?): edges of a solid, each with a point to type at FILLETEDGE/CHAMFEREDGE.
 - select(ids): set the current selection (empty list clears it).
 - set_properties(ids, layer?, color?, linetype?, lineweight?): change properties of existing objects.
 - check_geometry(ids?): look for problems (zero sizes, invalid or empty solids, duplicates, out of scale, hidden
@@ -69,6 +71,7 @@ default. 3D work needs it; 2D work normally stays in World.
 
 # Working rules
 - Compute the geometry yourself and type exact values; do not estimate positions.
+- To change an existing solid (a size, a hole, a fillet), use describe_object and set_params; do not rebuild it.
 - Save requests: send each step as ONE run_commands script with all of its commands (dozens of lines are fine),
   never one command per call, and ask for all the guides you need in the same reply (you can call several tools at
   once). Then check the result (the returned objects, query_objects, capture_view) before the next step.

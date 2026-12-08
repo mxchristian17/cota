@@ -2,6 +2,11 @@ import { circlesAt, onlyTypes, OUTLINE, type EvalCase } from './types'
 
 const PLATE_WITH_HOLES = ['RECTANGLE 0,0 @120,80', 'CIRCLE 20,20 5', 'CIRCLE 100,20 5', 'CIRCLE 100,60 5', 'CIRCLE 20,60 5', 'CIRCLE 60,40 15'].join('\n')
 
+/** Placa 100 × 60 × 20 con un agujero Ø20 pasante y la arista superior delantera redondeada con R5. */
+const FILLETED_PLATE = ['BOX 0,0,0 100,60,0 20', 'CYLINDER 50,30,0 10 20', 'SUBTRACT 1,1,1 "" L ""', 'FILLETEDGE R 5 50,0,20 "" ""'].join('\n')
+/** Material que quita un empalme de radio r a lo largo de L en una arista recta a 90°. */
+const filletLoss = (r: number, len: number): number => r * r * (1 - Math.PI / 4) * len
+
 /** Edición de un dibujo existente: el agente tiene que encontrar los objetos y no tocar los demás. */
 export const EDIT: EvalCase[] = [
   {
@@ -92,5 +97,56 @@ export const EDIT: EvalCase[] = [
     ],
     budget: 6,
     video: true,
+  },
+  {
+    id: 'edit-param-plate',
+    category: 'edit',
+    title: 'Resize the hole and the thickness of a filleted plate',
+    prompt: 'Make the hole in the plate 16 mm in diameter and the plate 25 mm thick, with the hole still going through. Keep the rounded edge.',
+    seed: { script: FILLETED_PLATE },
+    checks: [
+      { kind: 'count', where: { type: 'SOLID3D' }, eq: 1 },
+      { kind: 'extents', min: [0, 0, 0], max: [100, 60, 25] },
+      { kind: 'volume', value: 100 * 60 * 25 - Math.PI * 8 * 8 * 25 - filletLoss(5, 100), rel: 0.001 },
+      { kind: 'scripts', deny: 'ERASE|BOX|CYLINDER|SUBTRACT' },
+      { kind: 'toolErrors', max: 0 },
+      { kind: 'tokens', result: 300, turn: 12000 },
+      { kind: 'geometry' },
+    ],
+    budget: 6,
+    video: true,
+    note: 'Edición paramétrica: describe_object y set_params, sin reconstruir el sólido; el empalme sigue su arista.',
+  },
+  {
+    id: 'edit-param-fillet',
+    category: 'edit',
+    title: 'Change the radius of a rounded edge',
+    prompt: 'The rounded edge of the block is R2: make it R4.',
+    seed: { script: ['BOX 0,0,0 80,40,0 10', 'FILLETEDGE R 2 40,0,10 "" ""'].join('\n') },
+    checks: [
+      { kind: 'count', where: { type: 'SOLID3D' }, eq: 1 },
+      { kind: 'volume', value: 80 * 40 * 10 - filletLoss(4, 80), rel: 0.001 },
+      { kind: 'scripts', deny: 'ERASE|FILLETEDGE' },
+      { kind: 'tokens', result: 200, turn: 10000 },
+    ],
+    budget: 4,
+    video: false,
+    note: 'Un solo set_params sobre la raíz.',
+  },
+  {
+    id: 'edit-pick-edges',
+    category: 'edit',
+    title: 'Round the two long top edges of a block',
+    prompt: 'Round the two long top edges of the block with a 3 mm radius.',
+    seed: { script: 'BOX 0,0,0 80,40,0 10' },
+    checks: [
+      { kind: 'count', where: { type: 'SOLID3D' }, eq: 1 },
+      { kind: 'volume', value: 80 * 40 * 10 - 2 * filletLoss(3, 80), rel: 0.001 },
+      { kind: 'extents', min: [0, 0, 0], max: [80, 40, 10] },
+      { kind: 'tokens', result: 300, turn: 10000 },
+    ],
+    budget: 5,
+    video: false,
+    note: 'pick_edges da los puntos de referencia que se teclean en FILLETEDGE.',
   },
 ]

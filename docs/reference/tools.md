@@ -383,6 +383,10 @@ agent draws it with commands you can see and undo.
 - The agent can also call `check_geometry` (the same checks on some objects, or on the whole current space) and
   `measure` (bounding box, length, area, surface and volume of objects, and their totals) to verify what it built
   before it answers.
+- It edits 3D solids by their parameters: `describe_object` shows a solid as its history with a path per node,
+  `set_params` changes one value with [SOLIDPARAM](modify.md#solidparam) (approved, previewed and undone like any
+  batch; fillets and chamfers follow their edges) and `pick_edges` lists edges with the point to type at FILLETEDGE
+  or CHAMFEREDGE. See [editing solids by parameters](../guides/agent.md#editing-solids-by-parameters).
 
 ## COMPACT
 
