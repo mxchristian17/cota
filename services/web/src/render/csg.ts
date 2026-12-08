@@ -1039,13 +1039,15 @@ export const viewKernelKey = (props: SolidProps): string => `${JSON.stringify(ac
 
 /**
  * Qué resultado del núcleo hay que esperar antes de usar un sólido en una vista (`'view'`: VIEWBASE, FLATSHOT, SOLPROF…)
- * o en MASSPROP (`'mass'`): su clave y si va con el teselado fino. Una pieza importada sola, en una vista, pide el fino;
+ * o en MASSPROP (`'mass'`), o para dibujarlo como la pantalla (`'screen'`): su clave y si va con el teselado fino. Una pieza importada sola, en una vista, pide el fino;
  * un árbol, el mismo resultado que el dibujo (ya va con el teselado fino). En una vista no esperan las hojas que la
  * malla resuelve igual que el núcleo (BOX, CYLINDER…). Sin esperar a los árboles, una vista hecha antes de que llegara su
  * resultado salía de la malla de la CSG: con sus astillas faltaban aristas y otras salían cortadas.
  */
-export function exactWait(props: SolidProps, purpose: 'view' | 'mass'): { key: string; fine: boolean } | null {
+export function exactWait(props: SolidProps, purpose: 'view' | 'mass' | 'screen'): { key: string; fine: boolean } | null {
   props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
+  // Lo que dibuja la pantalla (cuadros de un video): el mismo resultado que el dibujo, de lo que va al núcleo.
+  if (purpose === 'screen') return wantsKernel(props) ? { key: JSON.stringify(props), fine: false } : null
   const fine = purpose === 'view' && props.op === 'BREP'
   if (purpose === 'view' && !fine && !wantsKernel(props)) return null
   return { key: fine ? viewKernelKey(props) : JSON.stringify(props), fine }

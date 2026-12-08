@@ -197,6 +197,14 @@ export interface AppHooks {
   qselect?(): void
   /** ASSEMBLY: abre el diálogo de la estructura del ensamble. */
   assembly?(): void
+  /** ANIMATE: abre el panel de animaciones. */
+  animatePanel?(): void
+  /** -ANIMATE Play/Time: abre el panel y reproduce (`t` null) o muestra un instante, después de terminar el comando. */
+  animatePreview?(id: string, t: number | null): void
+  /** Último cuadro mostrado en la vista previa de una animación (para `-ANIMATE Stop Keep`). */
+  animateLast?(): { id: string; t: number } | null
+  /** -ANIMATE Export: exporta el video (GIF o WebM; tamaño en píxeles o null = el de la vista) después del comando. */
+  animateExport?(id: string, opts: { format: 'gif' | 'webm'; size: { width: number; height: number } | null }): void
   /** Malla de un sólido o de una malla 3D (para LIST, AREA y MASSPROP). */
   solidMesh?(e: Entity): import('../document/types').MeshProps | null
   /** Volumen exacto de un sólido (primitiva o resultado del núcleo exacto); null si sólo se conoce el de la malla. */
