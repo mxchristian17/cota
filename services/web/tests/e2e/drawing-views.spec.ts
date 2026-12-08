@@ -475,7 +475,7 @@ test.describe('Cota units and default template', () => {
 })
 
 test.describe('Cota dimensions on scaled drawing views', () => {
-  test('a tolerance on a 1:2 view keeps the value the user typed (200 ±0,1, not ±0,2); Clear keeps measuring the part', async ({ page }) => {
+  test('a tolerance on a 1:2 view keeps the value the user typed (200 ±0,10, not ±0,20); Clear keeps measuring the part', async ({ page }) => {
     test.setTimeout(60_000)
     await page.goto('/')
     await expect(page.getByTestId('command-input')).toBeVisible()
@@ -485,9 +485,9 @@ test.describe('Cota dimensions on scaled drawing views', () => {
     await typeCmd(page, 'DIMLINEAR', '55,240', '155,240', '105,270')
     await typeCmd(page, 'DIMOVERRIDE', 'DIMTOL', '1', 'DIMTP', '0.1', 'DIMTM', '0.1', '', 'L', '')
     await typeCmd(page, 'LIST', 'L', '')
-    await expect(page.locator('.cmd-output')).toContainText('Text = "200 ±0,1"')
+    await expect(page.locator('.cmd-output')).toContainText('Text = "200 ±0,10"')
     await typeCmd(page, 'DIMOVERRIDE', 'DIMTM', '0.05', '', 'L', '', 'LIST', 'L', '')
-    await expect(page.locator('.cmd-output')).toContainText('Text = "200 +0,1/-0,05"')
+    await expect(page.locator('.cmd-output')).toContainText('Text = "200 +0,10/-0,05"')
     // Quitar los overrides saca la tolerancia, pero la cota sigue midiendo la pieza (no los 100 del papel).
     await typeCmd(page, 'DIMOVERRIDE', 'C', 'L', '', 'LIST', 'L', '')
     await expect(page.locator('.cmd-output')).toContainText('Text = "200"')
