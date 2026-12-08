@@ -170,7 +170,7 @@ test.describe('Cota paletas: LAYER modal + Properties', () => {
     const s = canvas.height / 200
     await page.mouse.dblclick(canvas.x + canvas.width / 2 + 30 * s, canvas.y + canvas.height / 2)
     await expect(page.getByTestId('properties-palette')).toBeVisible()
-    await expect(page.getByTestId('properties')).toContainText('CIRCLE')
+    await expect(page.getByTestId('prop-type-filter')).toContainText('Circle')
   })
 
   test('orden de dibujo: el clic sobre líneas superpuestas elige la de arriba (la última); DRAWORDER lo cambia', async ({ page }) => {

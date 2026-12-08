@@ -97,7 +97,7 @@ test.describe('Cota: entidad ARC', () => {
     await typeCmd(page, 'ARC', '#10,0', 'C', '#0,0', '#0,10')
     await selectAll(page)
     const props = page.getByTestId('properties')
-    await expect(props).toContainText('ARC')
+    await expect(props).toContainText('Arc')
     await expect(props).toContainText('Radius')
     await expect(props).toContainText('Total angle')
     await expect(props).toContainText('Arc length')

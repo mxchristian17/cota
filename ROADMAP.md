@@ -46,6 +46,7 @@ discussion.
 | done | **Zoom during a window selection keeps its first corner** where it was in the drawing, so you can zoom in to pick exactly what the box takes (2.40.0). |
 | done | **MTEXT edited in place**: a text window on the drawing itself, with the formatting toolbar, as in the classic CAD (2.42.0). |
 | done | **Sticky notes**: notes pasted on the drawing with the look of a sticky note (yellow, violet and the usual colors), a close button, a corner to resize them with the text fitting the note, double-click to edit the text. They lie on the working UCS like a rectangle, on the working plane or on the face of any solid. Dragging one of their end or mid grips draws a leader to where you point, with object snaps. Saved in `.cota` files; other formats leave them out. (2.41.0). |
+| done | **Properties palette like the classic CAD one**: a type selector with counts, collapsible categories on a name/value grid, `*VARIES*`, Layer and Transparency for any selection, and edits applied to every object of a type in one undo step. Derived values and the linetype of objects that do not draw one are read-only, and invalid values change nothing (2.59.0). |
 
 ## AI agents
 

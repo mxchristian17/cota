@@ -1107,6 +1107,52 @@ input.prop-value,
 select.prop-value {
   max-width: 130px;
 }
+/* Paleta de Propiedades como la del CAD clásico: selector de tipo, categorías y grilla nombre/valor. */
+.prop-type {
+  width: 100%;
+  margin-bottom: 4px;
+}
+.prop-cat {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 3px 4px;
+  background: var(--c-raised);
+  border-bottom: 1px solid var(--c-line);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-text-2);
+  cursor: pointer;
+  user-select: none;
+}
+.prop-cat:hover,
+.prop-cat:focus-visible {
+  color: var(--c-text);
+}
+.props-grid .prop-row {
+  display: grid;
+  grid-template-columns: minmax(84px, 44%) minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding-left: 14px;
+}
+.props-grid .prop-row > .prop-value {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  text-align: left;
+}
+.props-grid .prop-key {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prop-ro .prop-value {
+  color: var(--c-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .layer-name {
   flex: 1;
   text-align: left;

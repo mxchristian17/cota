@@ -30,14 +30,14 @@ test.describe('Cota: interacción de CAD clásica', () => {
     const { cx, cy, s } = await canvasRef(page)
     // click en el borde superior de cada rectángulo (world y = 10)
     await page.mouse.click(cx - 25 * s, cy - 10 * s)
-    await expect(page.getByTestId('properties')).toContainText('RECTANGLE')
+    await expect(page.getByTestId('prop-type-filter')).toContainText('Rectangle')
     await page.mouse.click(cx + 25 * s, cy - 10 * s)
-    await expect(page.getByText('2 objects selected.')).toBeVisible()
+    await expect(page.getByTestId('prop-type-filter')).toHaveText('Rectangle (2)')
     // Shift + click sobre el segundo → vuelve a quedar uno solo
     await page.keyboard.down('Shift')
     await page.mouse.click(cx + 25 * s, cy - 10 * s)
     await page.keyboard.up('Shift')
-    await expect(page.getByTestId('properties')).toContainText('RECTANGLE')
+    await expect(page.getByTestId('prop-type-filter')).toContainText('Rectangle')
     // ESC limpia todo
     await page.getByTestId('command-input').press('Escape')
     await expect(page.getByText('No selection.')).toBeVisible()
@@ -87,7 +87,7 @@ test.describe('Cota: interacción de CAD clásica', () => {
     // Con la máquina cargada el primer clic puede llegar antes de que el canvas termine de dibujar: se reintenta.
     await expect(async () => {
       await page.mouse.click(cx + 20 * s, cy) // borde derecho del círculo
-      await expect(page.getByTestId('properties')).toContainText('CIRCLE', { timeout: 1500 })
+      await expect(page.getByTestId('prop-type-filter')).toContainText('Circle', { timeout: 1500 })
     }).toPass({ timeout: 15_000 })
     const radius = page
       .getByTestId('properties')
@@ -109,7 +109,7 @@ test.describe('Cota: interacción de CAD clásica', () => {
     // Con la máquina cargada el primer clic puede llegar antes de que el canvas termine de dibujar: se reintenta.
     await expect(async () => {
       await page.mouse.click(cx, cy - 20 * s) // borde superior
-      await expect(page.getByTestId('properties')).toContainText('RECTANGLE', { timeout: 1500 })
+      await expect(page.getByTestId('prop-type-filter')).toContainText('Rectangle', { timeout: 1500 })
     }).toPass({ timeout: 15_000 })
     // crea la capa "Muros" en el modal de capas y la fija con el objeto seleccionado
     await typeCmd(page, 'LAYER')

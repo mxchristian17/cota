@@ -27,7 +27,9 @@ objects; `TEXTTOFRONT` brings texts and dimensions to the front. A new hatch goe
 files open in their own draw order, and plots follow it; texts are always shown on top.
 
 **Properties** (`PROPERTIES`, or the ▣ strip on the left) shows the properties of the selection: layer,
-color, linetype, lineweight and the geometry of the object (coordinates, radius, height…). Edit any value
-there. `MATCHPROP` copies properties from one object to others.
+color, linetype, lineweight, transparency and the geometry of the object (coordinates, radius, height…). Pick a
+type at the top (`Line (3)`) to edit a field of all the objects of that type at once; `*VARIES*` marks values that
+differ, and grey values are read-only. See [PROPERTIES](../reference/modify.md#properties). `MATCHPROP` copies
+properties from one object to others.
 
 **See also:** [Format commands](../reference/format.md)
