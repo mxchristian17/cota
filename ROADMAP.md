@@ -17,7 +17,7 @@ discussion.
 | done | **Blocks from DXF/DWG as Cota blocks**: named blocks open as block definitions and each `INSERT` as an insert, with its attribute values (invisible and constant ones included), nested blocks, scale, rotation and extrusion; anonymous blocks, external references and inserts whose attributes were moved are expanded as before (2.44.0). |
 | done | **DWG export: blocks and layouts**: `EXPORT DWG` and `EXPORT DXF` keep native blocks (nested and unused ones too) with their inserts and attribute values, and every layout with its paper, margins, title block and viewports, so the file opens in another CAD program with the same structure and comes back the same when reopened in Cota; `BLOCKEXPORT 1` explodes them as before. Full list in [DWG and DXF coverage](docs/dwg-coverage.md) (2.56.0). |
 | planned | STEP/IGES: test the import with real-world parts and assemblies. |
-| done | **STEP export with the assembly tree**: `EXPORT STEP` writes each block with solids as a part or subassembly shared by its block references, each block reference as a component with its placement, name and color, and the drawing as the root assembly; Cota reads it back as the same blocks and block references (not released yet). |
+| done | **STEP export with the assembly tree**: `EXPORT STEP` writes each block with solids as a part or subassembly shared by its block references, each block reference as a component with its placement, name and color, and the drawing as the root assembly; Cota reads it back as the same blocks and block references (2.57.0). |
 | done | **STEP with exact solids**: STEP files open as exact solids with their assembly tree, names and colors, and `EXPORT STEP` writes the solids of the drawing (2.52.0). |
 
 ## Modeling
@@ -72,7 +72,7 @@ discussion.
 
 | Status | Item |
 |---|---|
-| done | **Assembly browser**: `ASSEMBLY` shows the component tree of the blocks with solids, with quantities, selects, isolates or hides a component, and lists the parts with a CSV download; `BCOUNT` counts block references, nested ones included (not released yet). |
+| done | **Assembly browser**: `ASSEMBLY` shows the component tree of the blocks with solids, with quantities, selects, isolates or hides a component, and lists the parts with a CSV download; `BCOUNT` counts block references, nested ones included (2.57.0). |
 | planned | **Joints between parts**: revolute (a bearing turning on a shaft), prismatic (a slider), cylindrical, planar, fixed. |
 | planned | **Motion constraints between parts**: mates that position parts against each other (coincident, concentric, parallel, tangent, distance, angle) and limit how they can move, with travel and angle limits on each joint. |
 | planned | **Mechanisms**: crank–slider, four-bar linkages, cams; drive a joint and watch the assembly move. |
