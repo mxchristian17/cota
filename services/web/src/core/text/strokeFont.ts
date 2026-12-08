@@ -116,6 +116,11 @@ extra.set('⌒', { adv: 0.9, strokes: [arc(0.45, 0.62, 0.36, Math.PI * 0.1, Math
   const xs = u.strokes.flat().map(([x]) => x)
   extra.set('µ', { adv: u.adv, strokes: [...u.strokes, [[Math.min(...xs), 0.67], [Math.min(...xs), -0.33]]] })
 }
+// Símbolos de acotación ISO 129-1: cuadrado, refrentado, avellanado y profundidad, a la altura de las mayúsculas.
+extra.set('□', { adv: 0.9, strokes: [[[0.1, 0], [0.8, 0], [0.8, 0.7], [0.1, 0.7], [0.1, 0]]] })
+extra.set('⌴', { adv: 1, strokes: [[[0.1, 0.75], [0.1, 0.1], [0.9, 0.1], [0.9, 0.75]]] })
+extra.set('⌵', { adv: 1, strokes: [[[0.1, 0.75], [0.5, 0.05], [0.9, 0.75]]] })
+extra.set('↧', { adv: 0.8, strokes: [[[0.1, 0.05], [0.7, 0.05]], [[0.4, 0.85], [0.4, 0.05]], [[0.2, 0.3], [0.4, 0.05], [0.6, 0.3]]] })
 extra.set('–', g('-'))
 extra.set('—', { adv: 1.1, strokes: [[[0.1, 0.43], [1, 0.43]]] })
 extra.set('’', g("'"))

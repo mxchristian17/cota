@@ -4,6 +4,29 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+### Added
+- **IRAM and ISO dimensioning**: a new `ISO-35` dimension style, `ISO-25` with every size multiplied by 1.4 (3.5 mm
+  text and arrows, the next text height of ISO 3098). New drawings include it next to `IRAM 4513`, `IRAM 4511`,
+  `ISO-25` and `Standard`. A new guide, *Dimensioning to IRAM and ISO*, says which style to use.
+- **Load standard styles** in `DIMSTYLE` and `-DIMSTYLE LOad`: add the included styles a drawing is missing, without
+  changing the styles it has. One undo step.
+- **Standard dimension symbols** (`DIMSYMBOL`, alias `DIMSYM`, in Dimension › Edit): diameter ⌀, spherical `SR`/`S⌀`,
+  square □, reference `( )`, count `4×`, chamfer `× 45°`, depth ↧, counterbore ⌴ and countersink ⌵, the set of
+  ISO 129-1 and IRAM 4513. In a hole note the count stays first (`4× ⌴⌀20 ↧5`). The symbols go in the dimension text
+  around `<>`, so the value still follows the geometry and the text is saved as it is to DXF and DWG. The symbols
+  that need no value are also in the dimension's right-click menu › *Symbol*.
+- **ISO 286 fit classes** as dimension text: `DIMSYMBOL Fit` adds `H7`, `g6` or `H7/g6` after the value and rejects
+  invalid classes. The deviations are not computed from the class: set them with `DIMTP` and `DIMTM`.
+- The drawing font has the □, ⌴, ⌵ and ↧ characters.
+
+### Changed
+- In new drawings, the `IRAM 4513`, `IRAM 4511` and `ISO-35` styles show both deviations of a tolerance with the
+  same number of decimals (`+0,10/-0,05`, `DIMTZIN` 0). Existing drawings keep their styles; `ISO-25` does not change.
+
+### Fixed
+- `\U+XXXX` codes typed in texts and dimension text (for example `\U+2300` for ⌀) now show the character, as in
+  classic CAD, instead of the code.
+
 ## [2.59.0] — 2026-12-08
 
 ### Added

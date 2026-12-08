@@ -3,6 +3,7 @@ import { useStore } from '../store/store'
 import type { DimensionEntity, DimensionProps } from '../core/document/types'
 import { entityGrips } from '../core/editing/grips'
 import { flipArrowNear } from '../core/dimension/dimGeometry'
+import { applyDimSymbol, type DimSymbolKind } from '../core/dimension/symbols'
 import { focusCommandLine } from './focus'
 import { openGeneralMenu } from './ContextMenu'
 import type { Pt } from '../core/math'
@@ -44,6 +45,18 @@ export function openContextMenu(x: number, y: number, world: Pt): void {
  * Menú contextual de cotas: clic derecho con cotas seleccionadas. *Dim Text position*,
  * *Precision*, *Dim Style*, *Flip Arrow*, *Remove Style Overrides* y *Continue/Baseline Dimension*.
  */
+/** Símbolos normalizados sin valor; cantidad, profundidad y clase ISO 286 van por `DIMSYMBOL`. */
+const SYMBOL_ITEMS: Array<[DimSymbolKind, string]> = [
+  ['diameter', 'Diameter ⌀'],
+  ['spherical', 'Spherical SR / S⌀'],
+  ['square', 'Square □'],
+  ['reference', 'Reference (  )'],
+  ['chamfer', 'Chamfer × 45°'],
+  ['counterbore', 'Counterbore ⌴'],
+  ['countersink', 'Countersink ⌵'],
+  ['none', 'None (measurement only)'],
+]
+
 export function DimContextMenu() {
   const menu = useStore((s) => s.dimMenu)
   const close = useStore((s) => s.closeDimMenu)
@@ -140,6 +153,18 @@ function DimMenuBody({ x, y, world }: { x: number; y: number; world: [number, nu
             {d === 0 ? '0' : '0.' + '0'.repeat(d)}
           </button>
         ))}
+      </Sub>
+      <Sub label="Symbol" testId="dim-menu-symbol">
+        {SYMBOL_ITEMS.map(([kind, label]) => (
+          <button key={kind} data-testid={`dim-menu-sym-${kind}`} onClick={edit((p) => {
+              p.textOverride = applyDimSymbol(p.textOverride, kind, p.dimType)
+            })}>
+            {label}
+          </button>
+        ))}
+        <button onClick={act(() => s.submitCommand('DIMSYMBOL'))} data-testid="dim-menu-sym-more">
+          More (count, depth, ISO 286 class)…
+        </button>
       </Sub>
       <Sub label="Dim Style" testId="dim-menu-style">
         {doc.dimStyles.map((st) => (

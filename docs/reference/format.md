@@ -157,8 +157,23 @@ tolerances), override the current one and set which style is current.
 
 **Aliases** `D`, `DST`, `DDIM`, `DIMSTY` · **Menu** Format › Styles
 
+**Included styles**
+
+| Style | Use |
+| --- | --- |
+| `IRAM 4513` | Mechanical drawing (the default in new drawings): slender closed filled arrows, 2.5 mm text above and aligned with the dimension line, extension lines 1 mm from the object and 2 mm past the dimension line, decimal comma. |
+| `IRAM 4511` | Building drawings: oblique ticks, extended dimension line, text above. |
+| `ISO-25` | ISO dimensioning with 2.5 mm text and arrows, the same as the usual ISO template. |
+| `ISO-35` | `ISO-25` with every size multiplied by 1.4: 3.5 mm text and arrows, the next text height of ISO 3098. |
+| `Standard` | The look of dimensions in earlier Cota versions (horizontal text, decimal point, trailing zeros); older Cota files use it. |
+
 **Notes**
 
+- **Load standard styles** adds the included styles that the drawing is missing (for example `ISO-35` in a drawing
+  made with an older version), without changing styles the drawing already has. It is one undo step.
+- In `IRAM 4513`, `IRAM 4511` and `ISO-35`, `DIMTZIN` is 0: both deviations of a tolerance show the same number of
+  decimals (`+0,10/-0,05`). Drawings that already had these styles keep their own values. `ISO-25` keeps 8 (no
+  trailing zeros).
 - `-DIMSTYLE` works from the command line. Each dimension variable (`DIMTXT`, `DIMASZ`, `DIMDEC`…) can also be typed
   as a command to change it in the current style.
 - See also [DIMOVERRIDE](dimension.md#dimoverride).

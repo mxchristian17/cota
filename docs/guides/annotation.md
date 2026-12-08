@@ -27,10 +27,11 @@ The dimension commands are in the **Dimension** menu and on the dimension toolba
 | Automatic | `AUTODIM`: dimensions a whole part — overall sizes, steps, hole positions, diameters and radii — in baseline or chain style. In a layout it dimensions every drawing view without repeating what an aligned view already shows |
 | Leaders | `MLEADER`, `QLEADER`, `LEADER`, with `MLEADERSTYLE`, `MLEADEREDIT`, `MLEADERALIGN` |
 | Annotation | `DIMCENTER`, `CENTERLINE`, `THREAD`, `DIMINSPECT`, `DIMBREAK`, `DIMSPACE`, `DIMJOGLINE` |
-| Editing | `DIMEDIT`, `DIMTEDIT`, `DIMOVERRIDE`, `DIMREASSOCIATE`, `DIMDISASSOCIATE`, `DIMREGEN`, and right-click on a dimension |
+| Editing | `DIMEDIT`, `DIMTEDIT`, `DIMOVERRIDE`, `DIMSYMBOL` (standard symbols and ISO 286 classes), `DIMREASSOCIATE`, `DIMDISASSOCIATE`, `DIMREGEN`, and right-click on a dimension |
 
 `DIMSTYLE` manages dimension styles (text, arrows, lines, units, tolerances, fit). Dimensions are
 **associative**: they update when the geometry changes (`DIMASSOC`). Annotative dimensions keep their
-paper size at any annotation scale (`CANNOSCALE`).
+paper size at any annotation scale (`CANNOSCALE`). New drawings include the IRAM 4513, IRAM 4511, ISO-25 and ISO-35
+styles: see [Dimensioning to IRAM and ISO](drafting-standards.md).
 
 **See also:** [Dimension commands](../reference/dimension.md) · [Draw commands](../reference/draw.md#text) · [Dimension variables](../reference/variables.md#dimension-variables)

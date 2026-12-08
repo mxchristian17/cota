@@ -68,7 +68,7 @@ Dimension styles from the command line.
 
 **Steps**
 
-1. `Enter a dimension style option [ANnotative/Save/Restore/STatus/Variables/Apply/?] <Restore>:`
+1. `Enter a dimension style option [ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] <Restore>:`
 
 **Options**
 
@@ -80,7 +80,15 @@ Dimension styles from the command line.
 | `Variables` | Lists the variables of a style or of a selected dimension. |
 | `Apply` | `Select objects:` applies the current settings to existing dimensions. |
 | `ANnotative` | Makes the style annotative: its dimensions scale with the annotation scale. |
+| `LOad` | Adds the included IRAM and ISO styles that the drawing is missing, without changing the ones it has. |
 | `?` | Lists the styles. |
+
+**Example**: add the standard styles to an older drawing and make `ISO-35` current.
+
+```text
+-DIMSTYLE LOad
+-DIMSTYLE Restore ISO-35
+```
 
 ## -HATCH
 
