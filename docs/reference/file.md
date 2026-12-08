@@ -140,6 +140,14 @@ Exports the drawing to another format.
    each one with the name of the block it is inserted from (or «Solid n») and its color, in the drawing units. Meshes
    are left out of a STEP, and the command line says how many.
 
+**Notes**
+
+- DXF and DWG keep the structure of the drawing: blocks go as native blocks with their inserts and attribute values,
+  and every layout goes with its paper, margins, title block and viewports, so another CAD program opens editable
+  blocks and the same sheets. The whole drawing is exported even from a layout tab or the Block Editor, with the name
+  of the drawing. `BLOCKEXPORT 1` (*Explode blocks* in OPTIONS) exports as before: inserts expanded and, from a layout
+  tab, only that layout, flattened.
+
 ## PAGESETUP
 
 Page setup of the current layout: paper size, orientation, margins and plot style. Run it on a layout tab.

@@ -198,7 +198,9 @@ describe('round-trip DXF de arcos y polilíneas curvas', () => {
       layer: 'l0',
       props: { vertices: [[0, 0, 0], [1, 1, 0]], closed: false },
     }
-    expect(exportDxf([straight], layers)).not.toContain('\n42\n')
+    // En las entidades (los LAYOUT de OBJECTS usan el 42 para un margen).
+    const dxf = exportDxf([straight], layers)
+    expect(dxf.slice(dxf.indexOf('\nENTITIES\n'), dxf.indexOf('\nOBJECTS\n'))).not.toContain('\n42\n')
 
     const q = angleBulge(Math.PI / 2)
     const rounded: Entity = {

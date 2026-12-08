@@ -44,7 +44,8 @@ describe('sólidos ACIS en archivos', () => {
     const model = brepToAcis(k.toBREP(s))
     const e = solidEntity({ op: 'BOX' })
     const dxf = exportDxf([e], layers, 'l0', undefined, { acis: new Map([[e, { kind: model.kind, sat: writeSat(model.recs) }]]) })
-    expect(dxf).toContain('0\n3DSOLID\n100\nAcDbEntity\n8\n0\n100\nAcDbModelerGeometry\n70\n1\n1\n')
+    // Con su handle y su dueño (R2000) antes de la subclase.
+    expect(dxf).toMatch(/0\n3DSOLID\n5\n[0-9A-F]+\n330\n[0-9A-F]+\n100\nAcDbEntity\n8\n0\n100\nAcDbModelerGeometry\n70\n1\n1\n/)
     const [back] = solidsOf(readCad('dxf', new TextEncoder().encode(dxf).buffer as ArrayBuffer))
     expect(back.fmt).toBe('sat')
     expect(back.volume).toBeCloseTo(k.getVolume(s), 6)
