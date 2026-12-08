@@ -4,6 +4,28 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+### Added
+- **STEP export with the assembly tree**: `EXPORT STEP` writes each block with 3D solids as a part (or a subassembly
+  when it has block references inside) once, shared by all its block references; each block reference is a component
+  with its position, rotation, name and color, loose solids are parts named «Solid n», and the root is an assembly
+  named after the drawing. Other CAD programs open the same tree, and Cota reads it back as the same blocks and block
+  references. A block reference with a scale other than 1 or a mirror is written as plain parts in place (STEP only
+  moves and rotates parts), and the command line says how many. A drawing with loose solids only is written as before.
+- **Assembly browser** (`ASSEMBLY`, alias `ASM`, in Insert › Assemblies): the **Structure** tab shows the top-level
+  components and, below each one, its components grouped by block with their quantity and solids per unit; **Select**,
+  **Isolate** and **Hide** act on a component and **Show all** ends the isolation. The **Parts list** tab gives the
+  total quantity of each block with solids, nested ones multiplied, with **Download CSV**.
+- `BCOUNT`: counts the block references of each block in the selection or the whole drawing, nested ones included.
+
+### Changed
+- Opening a STEP: a component of an assembly that is a part with the assembly's own name, in its place, opens as the
+  block's own solids instead of a block of its own, so a block with solids and block references comes back the same
+  after `EXPORT STEP`.
+
+### Fixed
+- Opening a STEP: a part made of several solids lost its color when the file put it on each solid (as OpenCascade
+  writes it); each solid now takes its own color.
+
 ## [2.56.0] — 2026-12-08
 
 ### Added

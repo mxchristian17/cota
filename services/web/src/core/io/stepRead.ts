@@ -134,13 +134,31 @@ export function readStepExact(k: OcctKernel, text: string, opts: StepReadOptions
       used.add(name.toLowerCase())
       return name
     }
-    /** Sólidos de una pieza (sin su ubicación), como hojas `BREP`. */
-    const pieceSpecs = (shape: ShapeHandle, color: string | undefined): DxfEntitySpec[] => {
+    /**
+     * Colores de los sólidos de una pieza dados en sus etiquetas de subforma: así deja OpenCascade el color de una pieza
+     * de varios sólidos (y así lo traen otros CAD, por cuerpo).
+     */
+    const solidColors = (def: LabelTag | undefined): Array<{ shape: ShapeHandle; color: string }> => {
+      if (def === undefined) return []
+      const out: Array<{ shape: ShapeHandle; color: string }> = []
+      for (const t of doc.getSubShapes(def)) {
+        const i = info(t)
+        if (i.hasColor && i.shapeHandle && k.subShapeCount(i.shapeHandle, 'solid') === 1) out.push({ shape: i.shapeHandle, color: hex(i.color) })
+      }
+      return out
+    }
+    /**
+     * Sólidos de una pieza (sin su ubicación), como hojas `BREP`. `color`: el de la pieza (o «por bloque»); un sólido con
+     * color propio en su subforma (ver `solidColors`) lleva el suyo.
+     */
+    const pieceSpecs = (shape: ShapeHandle, color: string | undefined, def?: LabelTag): DxfEntitySpec[] => {
       const found = k.getSubShapes(shape, 'solid')
       // Sin sólidos, sus caras como una lámina (REGION o superficie).
       const list = found.length ? found : k.subShapeCount(shape, 'face') ? [shape] : []
+      const sub = found.length && (color === undefined || color === BYBLOCK) ? solidColors(def) : []
       const out: DxfEntitySpec[] = []
       for (const s of list) {
+        const own = sub.find((c) => k.isSame(c.shape, s))?.color ?? color
         const bytes = k.toBREPBinary(s)
         const ref = brepRef(bytes, 'brep')
         let brep = breps[ref]
@@ -153,7 +171,7 @@ export function readStepExact(k: OcctKernel, text: string, opts: StepReadOptions
           const diag = Math.hypot(bb.xmax - bb.xmin, bb.ymax - bb.ymin, bb.zmax - bb.zmin) || 1
           brep = breps[ref] = { fmt: 'brep', bytes, box, display: displayOf(k, s, diag, !!opts.light, found.length > 0) }
         }
-        out.push({ type: 'SOLID3D', layerName: layer, props: { op: 'BREP', ref, box: brep.box } as EntityProps, ...(color ? { color } : {}) })
+        out.push({ type: 'SOLID3D', layerName: layer, props: { op: 'BREP', ref, box: brep.box } as EntityProps, ...(own ? { color: own } : {}) })
       }
       return out
     }
@@ -170,12 +188,24 @@ export function readStepExact(k: OcctKernel, text: string, opts: StepReadOptions
      */
     const contents = (def: LabelTag): DxfEntitySpec[] => {
       const i = info(def)
-      if (i.isAssembly) return doc.getChildren(def).flatMap((c) => instance(c, IDENTITY, true))
+      if (i.isAssembly) return doc.getChildren(def).flatMap((c) => body(c, i.name) ?? instance(c, IDENTITY, true))
       if (!i.shapeHandle) return []
       const own = colorOf(def)
-      const specs = pieceSpecs(i.shapeHandle, own ?? BYBLOCK)
+      const specs = pieceSpecs(i.shapeHandle, own ?? BYBLOCK, def)
       if (!own) uncolored.set(def, { specs, colors: new Set() })
       return specs
+    }
+    /**
+     * El contenido propio de un ensamble: una pieza con su mismo nombre, en su lugar (así escribe Cota un bloque con
+     * sólidos y con inserciones; un ensamble de XCAF no lleva geometría propia). null si el componente no es eso.
+     */
+    const body = (comp: LabelTag, owner: string): DxfEntitySpec[] | null => {
+      const def = doc.getReferredLabel(comp)
+      if (def == null || genericName(owner) || !isIdentity(doc.getLocation(comp) as Affine)) return null
+      const i = info(def)
+      // El nombre del producto; uno genérico, el de la instancia.
+      if (i.isAssembly || (!genericName(i.name) ? i.name : info(comp).name) !== owner || !i.shapeHandle) return null
+      return pieceSpecs(i.shapeHandle, colorOf(def) ?? colorOf(comp) ?? BYBLOCK, def)
     }
     /** El bloque de una definición (se arma una vez; las instancias lo comparten). */
     const blockFor = (def: LabelTag, instanceName: string): string => {
@@ -228,7 +258,7 @@ export function readStepExact(k: OcctKernel, text: string, opts: StepReadOptions
         for (const c of doc.getChildren(r)) entities.push(...instance(c, m))
       } else if (roots.length === 1 && isIdentity(doc.getLocation(r) as Affine)) {
         // Un archivo de una sola pieza: la pieza suelta (con la escala de las unidades, si hace falta).
-        if (i.shapeHandle) for (const e of pieceSpecs(i.shapeHandle, colorOf(r))) entities.push(f === 1 ? e : { ...e, props: { ...(e.props as BrepProps), m: S } as EntityProps })
+        if (i.shapeHandle) for (const e of pieceSpecs(i.shapeHandle, colorOf(r), r)) entities.push(f === 1 ? e : { ...e, props: { ...(e.props as BrepProps), m: S } as EntityProps })
       } else {
         const place = insertOfMatrix(m)
         if (!place) continue
@@ -239,7 +269,7 @@ export function readStepExact(k: OcctKernel, text: string, opts: StepReadOptions
     // al explotarla); con colores distintos, quedan «por bloque».
     for (const { specs, colors } of uncolored.values()) {
       const [only] = colors
-      if (colors.size === 1 && only) for (const e of specs) e.color = only
+      if (colors.size === 1 && only) for (const e of specs) if (e.color === BYBLOCK) e.color = only
     }
     // Sólidos en el dibujo: los de cada bloque, tantas veces como se inserta.
     const inBlock = new Map<string, number>()

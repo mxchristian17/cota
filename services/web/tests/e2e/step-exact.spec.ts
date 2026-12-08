@@ -115,7 +115,7 @@ test('OPEN de un STEP: bloques con sus nombres y piezas exactas; una resta y EXP
   const download = page.waitForEvent('download', { timeout: 60_000 })
   await cmd(page, 'EXPORT', 'STEP')
   const file = readFileSync((await (await download).path())!)
-  await expect(out(page)).toContainText('<Exported "maquina.step">3 solid(s) written as exact STEP solids.')
+  await expect(out(page)).toContainText('<Exported "maquina.step">3 solid(s) written as exact STEP solids in an assembly of 3 part(s).')
   expect(file.toString('latin1')).toContain("PRODUCT('Caja'")
 
   await openFile(page, 'guardado.step', file)

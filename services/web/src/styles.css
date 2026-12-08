@@ -3876,3 +3876,18 @@ div.lt-row {
     grid-template-columns: 1fr;
   }
 }
+
+/* ASSEMBLY: árbol de componentes y lista de piezas. */
+.asm-modal { width: min(640px, 92vw); }
+.asm-body { height: min(55vh, 380px); overflow-y: auto; margin-top: 6px; }
+.asm-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: var(--r-1); cursor: pointer; font-size: 13px; }
+.asm-row:hover { background: var(--c-hover); }
+.asm-row.picked { background: var(--c-hover); box-shadow: inset 2px 0 0 var(--c-stake); }
+.asm-twisty { width: 18px; min-width: 18px; background: transparent; border: 0; color: var(--c-text-2); cursor: pointer; padding: 0; font: inherit; }
+.asm-twisty:disabled { cursor: default; }
+.asm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asm-qty { color: var(--c-text); font-variant-numeric: tabular-nums; }
+.asm-kind, .asm-solids { color: var(--c-text-2); font-size: 12px; white-space: nowrap; }
+.asm-solids { min-width: 64px; text-align: right; }
+.asm-note, .asm-empty { font-size: 12px; margin: 6px 0 0; }
+.asm-table td:nth-child(n + 4), .asm-table th:nth-child(n + 4) { text-align: right; font-variant-numeric: tabular-nums; }

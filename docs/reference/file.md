@@ -48,7 +48,10 @@ your drawings and has an **Open from device** button; otherwise the file picker 
 
 - You can choose a DXF or DWG together with the pictures it uses: they are loaded with it.
 - A STEP opens with its assembly tree and exact solids: a block with its name for each part and subassembly, a block
-  reference for each instance. A file with a single part opens the part on its own.
+  reference for each instance. A file with a single part opens the part on its own. A part made of several solids
+  keeps the color of each solid, and a part with the same name as its assembly, placed where the assembly is, opens
+  as the assembly's own content (that is how `EXPORT STEP` writes a block with solids and block references). See
+  [ASSEMBLY](insert.md#assembly) to browse the structure.
 - `-OPEN` works from the command line: `Open drawing from [Device/List] <List>:`.
 - `.bak` and `.sv$` copies open as an unsaved drawing; `SAVE` writes it as a normal `.cota` file.
 - DWG and DXF files are read in the browser; nothing is uploaded. See [DWG and DXF coverage](../dwg-coverage.md).
@@ -136,9 +139,8 @@ Exports the drawing to another format.
 **Steps**
 
 1. `Format [OBJ/DXF/DWG/STEP] <OBJ>:` OBJ is a 3D mesh of the solids; DXF and DWG carry the drawing, with 3D solids as
-   ACIS solids (see `SOLIDEXPORT`) and meshes as polyface meshes; STEP carries the 3D solids with their exact shapes,
-   each one with the name of the block it is inserted from (or «Solid n») and its color, in the drawing units. Meshes
-   are left out of a STEP, and the command line says how many.
+   ACIS solids (see `SOLIDEXPORT`) and meshes as polyface meshes; STEP carries the 3D solids with their exact shapes
+   and the assembly tree, in the drawing units. Meshes are left out of a STEP, and the command line says how many.
 
 **Notes**
 
@@ -147,6 +149,15 @@ Exports the drawing to another format.
   blocks and the same sheets. The whole drawing is exported even from a layout tab or the Block Editor, with the name
   of the drawing. `BLOCKEXPORT 1` (*Explode blocks* in OPTIONS) exports as before: inserts expanded and, from a layout
   tab, only that layout, flattened.
+- STEP keeps the assembly: each block with 3D solids is a part (or a subassembly when it has block references
+  inside), written once and shared by all its block references; each block reference is a component with its
+  position and rotation, its name (`BLOCK:n`) and its color; loose solids are parts named «Solid n». The root is an
+  assembly named after the drawing. Another CAD program opens the same tree, and Cota reads it back as the same blocks
+  and block references. A drawing with loose solids only is written as before, one part per solid.
+- STEP only places parts by moving and rotating them: a block reference with a scale other than 1 or a mirror is
+  written as plain parts where it is, and the command line says how many. Colors go per solid; colors per face are
+  not written.
+- The same structure is in [ASSEMBLY](insert.md#assembly), with a parts list.
 
 ## PAGESETUP
 
