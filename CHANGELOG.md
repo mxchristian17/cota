@@ -4,6 +4,27 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.58.0] — 2026-12-08
+
+### Added
+- **Solid history panel** (`SOLIDHISTORY`, alias `SHISTORY`, in Modify › Solid editing): the operations of the
+  selected 3D solid in the order they were made, the base at the top and the tools of each boolean nested below it.
+  Click an operation to edit its parameters (it runs `SOLIDPARAM`), clear its check box to suppress it, roll the solid
+  back to an operation and forward again. A fillet or chamfer that lost its edge, or the operation the exact kernel
+  could not build, is shown in red on its row. Each change is one undo step and is saved in the `.cota` file.
+- `-SOLIDHISTORY`: the same in the command line and in scripts, with `List`, `Suppress`, `Unsuppress`, `Rollback`
+  and `Forward` by node path (the paths of `SOLIDPARAM`).
+
+### Changed
+- Suppressed and rolled-back operations are left out of everything that evaluates a solid: the view, object snaps,
+  mass properties, drawing views, exports and the exact kernel. A file with them opened by an earlier version builds
+  the whole tree.
+- A failure of the exact kernel now carries the path of the node that failed, not only its operation.
+
+### Fixed
+- Scripts run from the script dialog, the agent or the history panel while another command was waiting lost their
+  first input to that command, and the rest ran as separate commands.
+
 ## [2.57.0] — 2026-12-08
 
 ### Added

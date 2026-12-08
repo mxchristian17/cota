@@ -25,7 +25,7 @@ export interface KernelRequest {
 export type KernelReply =
   | { id: number; ok: true; mesh: OcctMesh; stats: OcctStats & { initMs: number } }
   | { id: number; ok: true; acis: Uint8Array | string; kind: AcisModel['kind'] }
-  | { id: number; ok: false; op: string; message: string; size?: number; fatal?: boolean }
+  | { id: number; ok: false; op: string; message: string; size?: number; path?: string; fatal?: boolean }
 
 self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
   const { id, props, models, fine, acis } = ev.data
@@ -51,6 +51,6 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
   } catch (err) {
     const e = err instanceof OcctEvalError ? err : null
     const op = err instanceof BrepToAcisError ? 'ACIS' : (e?.op ?? props.op)
-    self.postMessage({ id, ok: false, op, message: err instanceof Error ? err.message : String(err), size: e?.size } satisfies KernelReply)
+    self.postMessage({ id, ok: false, op, message: err instanceof Error ? err.message : String(err), size: e?.size, path: e?.path } satisfies KernelReply)
   }
 }

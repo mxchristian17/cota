@@ -16,8 +16,9 @@ import type { OcctMesh, OcctStats } from '../core/occt/occtEval'
 import type { KernelReply, KernelRequest } from '../core/occt/occt.worker'
 import { LruCache } from '../core/lru'
 import { loadResults, persistentCacheAvailable, saveResult } from './kernelCache'
+import { activeSolid } from '../core/editing/solidActive'
 
-export type KernelResult = { ok: true; mesh: OcctMesh; stats: OcctStats & { initMs: number } } | { ok: false; op: string; message: string; size?: number }
+export type KernelResult = { ok: true; mesh: OcctMesh; stats: OcctStats & { initMs: number } } | { ok: false; op: string; message: string; size?: number; path?: string }
 
 export const KERNEL_TIMEOUT_MS = 20_000
 const TIMEOUT_MESSAGE = `no answer in ${KERNEL_TIMEOUT_MS / 1000} s`
@@ -125,7 +126,7 @@ export type KernelVerdict = { ok: true; volume: number } | { ok: false; message:
  * todavía no lo evaluó o no llegó a hacerlo (arranque fallido, tiempo agotado): eso no dice nada del sólido.
  */
 export function kernelVerdict(props: SolidProps): KernelVerdict | null {
-  return unavailable ? null : verdictOf(results.get(JSON.stringify(props)))
+  return unavailable ? null : verdictOf(results.get(JSON.stringify(activeSolid(props))))
 }
 
 /** Un resultado del núcleo como veredicto (ver `kernelVerdict`). */
@@ -145,6 +146,7 @@ const navigatorMemory = (): number | undefined => (typeof navigator !== 'undefin
 
 /** Pide el árbol al núcleo (si no está ya pedido o resuelto). Primero lo busca en el caché persistente. */
 export function requestKernel(key: string, props: SolidProps, urgent = false, fine = false): void {
+  props = activeSolid(props)
   dropped.delete(key) // se vuelve a pedir después de cancelar
   if (bgQueued.has(key)) {
     // Lo pide el usuario: sale de la cola de baja prioridad y va a la normal.
@@ -176,6 +178,7 @@ export function requestKernel(key: string, props: SolidProps, urgent = false, fi
  * cola normal (es lo que el usuario pidió) y no se guarda en el caché.
  */
 export function requestAcis(key: string, props: SolidProps, format: 'sab' | 'sat'): Promise<AcisResult> {
+  props = activeSolid(props)
   if (unavailable) return Promise.resolve({ ok: false, message: 'exact kernel unavailable' })
   const jobKey = `acis:${format}:${key}`
   return new Promise((resolve) => {
@@ -187,6 +190,7 @@ export function requestAcis(key: string, props: SolidProps, format: 'sab' | 'sat
 }
 
 export function requestKernelBackground(key: string, props: SolidProps): void {
+  props = activeSolid(props)
   if (unavailable || results.get(key) || queued.has(key) || bgQueued.has(key) || looking.has(key) || slots.some((s) => s.inflight.some((j) => j.key === key))) return
   if (!persistentCacheAvailable()) {
     bgQueue.push({ key, props, bg: true })
@@ -430,7 +434,7 @@ function finish(slot: Slot, r: KernelReply): void {
 
 function settle(job: Job, r: KernelReply): void {
   if (r.ok && 'acis' in r) return
-  const res: KernelResult = r.ok ? { ok: true, mesh: r.mesh, stats: r.stats } : { ok: false, op: r.op, message: r.message, size: r.size }
+  const res: KernelResult = r.ok ? { ok: true, mesh: r.mesh, stats: r.stats } : { ok: false, op: r.op, message: r.message, size: r.size, path: r.path }
   results.set(job.key, res)
   if (job.bg) bgDone.add(job.key)
   // Lo de los ratos libres no se avisa en la línea de comandos (queda la malla, como estaba).

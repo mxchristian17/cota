@@ -712,6 +712,75 @@ SOLIDPARAM "" L "" depth 80
   carried with the solid's box. When no similar edge is left the reference is reported as lost: pick that edge again
   with [FILLETEDGE](#filletedge). With two edges alike, the one closest to where it was wins.
 - The modeling agent's `set_params` tool runs this command (see [Modeling agent](../guides/agent.md#editing-solids-by-parameters)).
+- The [SOLIDHISTORY](#solidhistory) panel shows the same paths and runs this command when you edit a parameter.
+
+## SOLIDHISTORY
+
+Opens the history panel of the selected 3D solid: its operations in the order they were made, with their
+parameters, a switch to suppress each one, roll back to an operation and forward again, and rebuild errors.
+
+**Aliases** `SHISTORY` · **Menu** Modify › Solid editing
+
+**Steps**
+
+1. Select one 3D solid (before or after opening the panel). The panel floats at the top right of the drawing area
+   and follows the selection; with nothing selected it keeps the last solid.
+2. Read the list from top to bottom: the base (the first primitive or profile) is step 1 and the last operation is
+   at the bottom. The tools of each union, subtraction or intersection are nested below it, with their own steps.
+3. Click an operation to show its parameters as number fields; <kbd>Enter</kbd> applies the new value (it runs
+   [SOLIDPARAM](#solidparam)).
+4. Clear the check box of an operation to suppress it, check it again to make it active.
+5. Click **Roll back to here** on an operation of the main chain: the operations after it are not built until you
+   click **Roll forward** at the top of the panel.
+
+**Notes**
+
+- Each change (a parameter, suppress, roll back, roll forward) is one undo step and is saved in the `.cota` file.
+- Suppressing an operation replaces it with the solid below it; suppressing a tool takes it out of its boolean. The
+  base of the solid cannot be suppressed. A suppressed or rolled-back operation stays in the history, and moving,
+  copying, rotating, mirroring or scaling the solid keeps it.
+- Suppressing and unsuppressing does not move fillet and chamfer edges: if a fillet above loses its edge while an
+  operation is suppressed, its row shows the error (`1 of 1 edge(s) not found`) and it comes back when you make the
+  operation active again. A failure of the exact kernel is shown on the row of the operation that failed.
+- A new operation on a rolled-back solid goes on top of the rolled-back ones.
+- Operations are not reordered: two subtractions or two unions in a row give the same solid in any order, and
+  other swaps change the result and lose the edges of the fillets and chamfers above.
+- Profiles of EXTRUDE, REVOLVE and SWEEP are not editable from the history: change their height or angle, or
+  rebuild them. Imported solids have no history.
+- A file with suppressed or rolled-back operations opened by an earlier version of Cota builds the whole tree; no
+  data is lost.
+
+## -SOLIDHISTORY
+
+The solid history in the command line, for scripts and the keyboard. It is what the history panel runs.
+
+**Aliases** none · **Command line only**
+
+**Steps**
+
+1. `Solid handle or <Select>:` type the solid's handle (as `LIST` shows it), or press <kbd>Enter</kbd> to pick it
+   (with one solid already selected it takes it without asking).
+2. `Enter an option [List/Suppress/Unsuppress/Rollback/Forward] <List>:` the prompt repeats after `List`; any other
+   option ends the command.
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `List` | Prints each operation with its step, path (the one of [SOLIDPARAM](#solidparam)), state and errors: `1. Box 100 × 60 × 10 — path 0.0`, `2. Subtract 1 tool — path 0 (suppressed)`, with the tools nested below. |
+| `Suppress` / `Unsuppress` | `Node path:` suppresses or activates the operation at that path. |
+| `Rollback` | `Roll back to node path:` keeps active only the operations of the main chain up to that one (the main chain is `""`, `0`, `0.0`…). |
+| `Forward` | Makes the rolled-back operations active again. A suppression made by hand is kept. |
+
+**Example**: drill a hole in a plate, round one edge, list the history and suppress the hole.
+
+```text
+BOX 0,0,0 @100,60 10
+CYLINDER 50,30,-1 10 12
+SUBTRACT 1,1,10 "" L ""
+FILLETEDGE R 2 50,0,10 "" ""
+-SOLIDHISTORY "" L "" List Suppress 0
+```
 
 ## EXPLODE
 

@@ -2,6 +2,7 @@ import type { Vec3 } from '../math'
 import type { EdgeRef, SolidProps } from '../document/types'
 import { closestOnSegment, vadd, vcross, vdist, vdot, vlen, vnorm, vscale, vsub } from '../geom/vec3'
 import { LruCache } from '../lru'
+import { activeSolid } from './solidActive'
 
 /**
  * Topología B-rep **derivada de la malla** de un sólido (Vía A): caras suaves y aristas
@@ -1079,6 +1080,7 @@ export function forgetAllSolidTopologies(): void {
 /** Topología del sólido (cacheada por contenido); `null` si no hay mallador registrado. */
 export function solidTopology(p: SolidProps): Topology | null {
   if (!mesher) return null
+  p = activeSolid(p) // la topología es la del árbol que se evalúa
   const key = JSON.stringify(p)
   const hit = cache.get(key)
   if (hit) return hit
