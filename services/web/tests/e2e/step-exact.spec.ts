@@ -21,6 +21,7 @@ async function cmd(page: Page, ...steps: string[]) {
 const out = (page: Page) => page.locator('.cmd-output')
 
 let step = ''
+let cil = ''
 test.beforeAll(async () => {
   const k = await OcctKernel.init()
   const doc = k.createXCAFDocument()
@@ -31,7 +32,48 @@ test.beforeAll(async () => {
   doc.addChild(root, k.makeCylinder(3, 40), { name: 'Eje', location: { tx: 50, ty: 10 } })
   step = doc.exportSTEP()
   doc.close()
+  // Un cilindro r=10, h=40.
+  const doc2 = k.createXCAFDocument()
+  doc2.addChild(doc2.addShape(k.makeCompound([]), { name: 'Cil' }), k.makeCylinder(10, 40), { name: 'Cilindro' })
+  cil = doc2.exportSTEP()
+  doc2.close()
 })
+
+/**
+ * Largo de las siluetas del viewport activo (`silhouetteGroup`, en mundo) paralelas al eje Z y a distancia `r` del eje
+ * (x, y) = (0, 0): las generatrices de un cilindro vertical en el origen.
+ */
+const generatrices = (page: Page, r: number) =>
+  page.evaluate((r) => {
+    const vp = (window as any).__cotaStore.getState().activeViewport
+    const g = vp.silhouetteGroup
+    g.updateMatrixWorld(true)
+    let len = 0
+    g.traverse((o: any) => {
+      if (!o.isLineSegments) return
+      const p = o.geometry.getAttribute('position')
+      const e = o.matrixWorld.elements
+      const w = (i: number) => {
+        const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)]
+        return [e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]]
+      }
+      for (let i = 0; i + 1 < p.count; i += 2) {
+        const [a, b] = [w(i), w(i + 1)]
+        const l = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+        const onSide = [a, b].every((q) => Math.abs(Math.hypot(q[0], q[1]) - r) < 0.05 * r)
+        if (onSide && Math.abs(a[2] - b[2]) > 0.9 * l) len += l
+      }
+    })
+    return len
+  }, r)
+
+/** Espera que las siluetas del cilindro sumen dos generatrices de largo `h` (±2 %). */
+async function expectTwoGeneratrices(page: Page, r: number, h: number, what: string) {
+  await expect(async () => {
+    const len = await generatrices(page, r)
+    expect(Math.abs(len - 2 * h), `${what}: ${len.toFixed(2)}`).toBeLessThanOrEqual(0.02 * 2 * h)
+  }).toPass({ timeout: 15_000 })
+}
 
 async function openFile(page: Page, name: string, buffer: Buffer) {
   const chooser = page.waitForEvent('filechooser')
@@ -124,4 +166,37 @@ test('IMPORT de un STEP: como objetos en la capa actual (con sus bloques) o todo
     3,
     4,
   ])
+})
+
+test('siluetas de un cilindro importado: de frente e iso, en todos los estilos (también SHADEMODE 2D), explotado y editado', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('command-input')).toBeVisible()
+  await cmd(page, 'SOLIDIDLE', '0')
+  await openFile(page, 'cil.step', Buffer.from(cil))
+  await expect(out(page)).toContainText('Opened "cil.step" from the device (1 exact solid(s)', { timeout: 60_000 })
+  for (const view of ['FRONT', 'SEISO']) {
+    await cmd(page, '-VIEW', view)
+    await cmd(page, 'ZOOM', 'E')
+    for (const mode of ['Hidden', 'fLat+edges', 'Gouraud', '3Dwireframe', '2D']) {
+      await cmd(page, 'SHADEMODE', mode)
+      await expectTwoGeneratrices(page, 10, 40, `${view} ${mode}`)
+    }
+  }
+  // De frente y a lo largo del eje no hay generatrices (la pared queda de canto).
+  await cmd(page, '-VIEW', 'TOP')
+  await expect.poll(() => generatrices(page, 10)).toBe(0)
+
+  // Explotado: una pieza suelta (`BREP`), dibujada en lote como antes.
+  await cmd(page, '-VIEW', 'FRONT')
+  await cmd(page, 'SHADEMODE', 'Hidden')
+  await cmd(page, 'UCS', 'W') // -VIEW FRONT activa la UCS Front: los puntos de abajo van en coordenadas del mundo
+  await cmd(page, 'EXPLODE', '#0,0,20', '')
+  expect(await st<number>(page, `return s.doc.entities.filter((e) => e.type === 'SOLID3D' && e.props.op === 'BREP').length`)).toBe(1)
+  await expectTwoGeneratrices(page, 10, 40, 'explotado')
+
+  // Editado: una resta en el centro de la tapa (lejos de las generatrices) la pasa al camino de los sólidos.
+  await cmd(page, 'BOX', '#-3,-3,35', '#3,3,35', '10')
+  await cmd(page, 'SUBTRACT', '#0,0,20', '', '#0,0,44', '')
+  await expect(out(page)).toContainText('Subtracted 1 from 1.')
+  await expectTwoGeneratrices(page, 10, 40, 'editado')
 })

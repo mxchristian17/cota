@@ -158,3 +158,30 @@ describe('malla importada: caras invertidas (opción orient) y medias aristas su
     expect(buildTopology(boxSoup(false)).open).toBeUndefined()
   })
 })
+
+describe('superficie de cada triángulo después de descartar astillas', () => {
+  it('con una astilla en el triángulo 0, `triSurf` sigue a los triángulos que quedan', () => {
+    // Triángulo 0: astilla (superficie 9). Después, un cuadrado de superficie 1 y otro, al lado y doblado, de superficie 2.
+    const tri = (a: number[], b: number[], c: number[]) => [...a, ...b, ...c]
+    const pos = [
+      ...tri([0, 0, 0], [10, 0, 0], [5, 1e-12, 0]),
+      ...tri([0, 0, 0], [10, 0, 0], [10, 10, 0]),
+      ...tri([0, 0, 0], [10, 10, 0], [0, 10, 0]),
+      ...tri([10, 0, 0], [20, 0, 5], [20, 10, 5]),
+      ...tri([10, 0, 0], [20, 10, 5], [10, 10, 0]),
+    ]
+    const surf = [9, 1, 1, 2, 2]
+    const t = buildTopology(pos, surf)
+    expect(t.tris).toHaveLength(4)
+    expect(t.triSurf).toHaveLength(4)
+    // Cada triángulo de la topología tiene la superficie del triángulo de la malla con sus mismos vértices.
+    const key = (p: number[]) => p.map((x) => x.toFixed(6)).join(',')
+    const surfOf = new Map<string, number>()
+    for (let i = 0; i < surf.length; i++) {
+      const vs = [0, 1, 2].map((k) => key(pos.slice(i * 9 + k * 3, i * 9 + k * 3 + 3)))
+      surfOf.set(vs.sort().join('|'), surf[i])
+    }
+    t.tris.forEach((tr, i) => expect(t.triSurf![i]).toBe(surfOf.get(tr.map((v) => key(t.verts[v])).sort().join('|'))))
+    expect(buildTopology(pos).triSurf).toBeUndefined()
+  })
+})
