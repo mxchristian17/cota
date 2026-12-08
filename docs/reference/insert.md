@@ -119,6 +119,68 @@ component, and a block with block references inside is a subassembly.
   parts list; `BCOUNT` counts them.
 - In the Block Editor, the dialog shows the block being edited.
 - `EXPORT STEP` writes this same structure: see [EXPORT](file.md#export).
+- With [joints](#joint), the **Structure** tab has a **Joints** row with each joint (type, parts and state). Pick a
+  joint to edit its **Angle (°)** (number or slider) and its **Offset** or **Distance**: the parts move as you type
+  or drag, and each change is one undo step. **Flip**, **Suppress** and **Delete** act on the joint. With a
+  component picked, **Ground** or **Unground** fixes it in place; **Update** solves the assembly again.
+
+## JOINT
+
+Joins two components of an assembly (block references with 3D solids, like the ones a STEP file opens with) by a
+face, edge or point on each one. The component that moves is placed on the other one, and the joint stays in the
+drawing: changing its angle or offset moves the parts.
+
+**Aliases** `MATE` · **Menu** Insert › Assemblies
+
+**Steps**
+
+1. Choose the type at `Joint type [RIgid/Revolute/Slider/Cylindrical/cOincident/coNcentric/DIstance/Angle] or
+   [Value/Flip/Ground/DElete/Update/List] <Revolute>:`.
+2. Pick a face, edge or point **on the component that moves**, then one **on the component it attaches to**. Click
+   it, or type `x,y,z` on its surface.
+3. For `DIstance` and `Angle`, type the value. The other types measure the current position, so the part moves as
+   little as possible.
+
+| Picked | Gives |
+| --- | --- |
+| Planar face | A plane |
+| Cylindrical face | Its axis, with the origin at the center of its nearest end |
+| Straight edge | An axis |
+| Circular edge | Its center and normal |
+| Near the end of an edge | A point |
+
+| Type | What it does |
+| --- | --- |
+| `RIgid` | Locks the two parts together, face to face. |
+| `Revolute` | A hinge: the parts face each other and turn about the normal through the picked points. Keeps an **angle**. |
+| `Slider` | The parts slide along the axis without turning. Keeps an **offset**. |
+| `Cylindrical` | Turns and slides on the axis. Keeps an angle and an offset. |
+| `cOincident` | Plane on plane (facing each other), point on plane, point on point, axis on axis or point on axis. |
+| `coNcentric` | Two axes on the same line. |
+| `DIstance` | Two planes or points at a given distance. |
+| `Angle` | Two planes or axes at a given angle. |
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `Value` | Changes the angle or offset of a joint, by name. |
+| `Flip` | Reverses the direction of a joint. |
+| `Ground` | Fixes or frees components: a grounded component never moves when the assembly is solved. |
+| `DElete` | Deletes a joint, by name. |
+| `Update` | Finds the joint faces again (after a part changed) and solves the assembly. |
+| `List` | Lists each joint with its state: `ok`, `redundant` (it adds nothing to the others) or `conflict` (it cannot be met together with the others). |
+
+**Notes**
+
+- Without a grounded component, the component that the first joint of each group attaches to stays still.
+- Chains and trees of joints are placed one after the other; loops and several constraints on one part are solved
+  together.
+- A component with uniform scale or a mirror keeps its shape. A block reference with non-uniform scale cannot be
+  joined.
+- Moving a component with `MOVE` does not solve the assembly again: `JOINT` › `Update` does.
+- Each `JOINT` is one undo step. Joints are saved in the `.cota` drawing. `EXPORT` (DXF, DWG, STEP, OBJ) writes the
+  positions of the parts, not the joints, and says so.
 
 ## BCOUNT
 

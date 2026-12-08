@@ -8,7 +8,7 @@ import { modelToPaperEntity, parseProxyId } from '../layout/transspatial'
 import { setModelAnnoScale } from '../dimension/dimGeometry'
 import { annoScaleOf, paperPerModel } from '../layout/scale'
 import { refreshBreaks } from '../dimension/breaks'
-import type { AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef } from './types'
+import type { AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef, JointDef } from './types'
 import { loopsSignature, rebuildHatchLoops, sourceSignature } from '../hatch/assoc'
 import { BYBLOCK, BYLAYER, CONTINUOUS, CONTINUOUS_DEF, isSpecialLinetype, libraryLinetype, type LinetypeContext } from '../linetype/linetypes'
 import { defaultPageSetup } from '../layout/paper'
@@ -481,6 +481,33 @@ export class DocumentModel {
   /** Grupos del dibujo (sin los ids de objetos que ya no existen). */
   get groups(): GroupDef[] {
     return (this.data.groups ?? []).map((g) => ({ ...g, ids: g.ids.filter((id) => this.getEntity(id)) }))
+  }
+  /**
+   * Uniones del ensamble cuyos dos componentes existen todavía (las demás quedan guardadas, como los ids de un
+   * grupo: al deshacer el borrado de una pieza vuelven). Copias: se cambian con `setJoints`.
+   */
+  get joints(): JointDef[] {
+    return (this.data.joints ?? []).filter((j) => this.getEntity(j.a.id) && this.getEntity(j.b.id)).map((j) => structuredClone(j))
+  }
+  /** Reemplaza las uniones vigentes; las de componentes borrados (que no devuelve `joints`) se conservan. */
+  setJoints(list: JointDef[]): void {
+    const kept = (this.data.joints ?? []).filter((j) => !(this.getEntity(j.a.id) && this.getEntity(j.b.id)))
+    const next = [...kept, ...structuredClone(list)]
+    if (next.length) this.data.joints = next
+    else delete this.data.joints
+    this._rev++
+  }
+  /** Componentes fijos del ensamble que existen todavía. */
+  get grounded(): string[] {
+    return (this.data.grounded ?? []).filter((id) => this.getEntity(id))
+  }
+  /** Reemplaza los componentes fijos vigentes (los ids de objetos borrados se conservan). */
+  setGrounded(ids: string[]): void {
+    const kept = (this.data.grounded ?? []).filter((id) => !this.getEntity(id))
+    const next = [...new Set([...kept, ...ids])]
+    if (next.length) this.data.grounded = next
+    else delete this.data.grounded
+    this._rev++
   }
   setGroups(g: GroupDef[]): void {
     if (g.length) this.data.groups = structuredClone(g)
