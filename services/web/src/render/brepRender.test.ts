@@ -61,6 +61,24 @@ describe('dibujo de las piezas importadas solas', () => {
     expect(cache.get({ ...leaf, ref: 'sab-0-x' }, [0, 0, 0], null)).toBeNull()
   })
 
+  it('las siluetas toman la malla dibujada aunque después llegue la del núcleo (el redibujo espera)', () => {
+    const r = new BrepRenders()
+    r.frame()
+    const drawn = r.get(leaf, [0, 0, 0], null)!
+    const kernel = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 1, 2]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      triGroup: new Uint32Array([0]),
+      spheres: [],
+    }
+    expect(r.peek(leaf, [0, 0, 0], kernel)).toBe(drawn)
+    // Ya redibujada con el núcleo, esa.
+    const exact = r.get(leaf, [0, 0, 0], kernel)!
+    expect(r.peek(leaf, [0, 0, 0], kernel)).toBe(exact)
+    expect(r.peek(leaf, [5, 0, 0], kernel)).toBeNull()
+  })
+
   it('la malla de respaldo lleva un grupo por cara del modelo (la topología separa las caras del B-rep)', () => {
     expect(brepDisplay(ref)).toBeDefined()
     expect(brepMeshGeometry(leaf)!.groups).toHaveLength(6)
