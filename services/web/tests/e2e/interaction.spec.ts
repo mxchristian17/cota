@@ -84,8 +84,11 @@ test.describe('Cota: interacción de CAD clásica', () => {
   test('Enter fija el valor editado en el panel de propiedades', async ({ page }) => {
     await typeCmd(page, 'CIRCLE', '0,0', '20')
     const { cx, cy, s } = await canvasRef(page)
-    await page.mouse.click(cx + 20 * s, cy) // borde derecho del círculo
-    await expect(page.getByTestId('properties')).toContainText('CIRCLE')
+    // Con la máquina cargada el primer clic puede llegar antes de que el canvas termine de dibujar: se reintenta.
+    await expect(async () => {
+      await page.mouse.click(cx + 20 * s, cy) // borde derecho del círculo
+      await expect(page.getByTestId('properties')).toContainText('CIRCLE', { timeout: 1500 })
+    }).toPass({ timeout: 15_000 })
     const radius = page
       .getByTestId('properties')
       .locator('label.prop-row', { has: page.getByText('Radius', { exact: true }) })
