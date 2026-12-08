@@ -747,3 +747,31 @@ test.describe('Scene context boxes', () => {
     await expect.poll(() => st<number>(page, 'return s.activeViewport.boxGroup.children.length')).toBe(0)
   })
 })
+
+test.describe('Parametric solids', () => {
+  test('set_params is previewed and approved like a script; the solid changes in one undo step and the fillet follows', async ({ page }) => {
+    const call = (id: string) => ({
+      content: [{ type: 'tool_use', id: 't1', name: 'set_params', input: { id, path: '0.depth', value: 80 } }],
+      usage: { input_tokens: 3000, output_tokens: 30 },
+    })
+    await page.goto('/')
+    await expect(page.getByTestId('command-input')).toBeVisible()
+    await sessionKey(page)
+    await st(page, "s.runScript('BOX 0,0,0 100,60,0 20\\nFILLETEDGE R 2 50,60,20 \"\" \"\"', { finish: 'cancel', fresh: true })")
+    await expect.poll(() => st<string>(page, 'return s.doc.entities[0]?.props.op')).toBe('FILLETEDGE')
+    const id = await st<string>(page, 'return s.doc.entities[0].id')
+    await fakeProvider(page, [call(id), said('Done: the block is 80 deep.')])
+    await page.getByTestId('agent-input').fill('make it 80 deep')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-panel')).toContainText(`SOLIDPARAM ${id} 0.depth 80`)
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 1 changed.')
+    expect(await st<number>(page, 'return s.doc.entities[0].props.solid.depth')).toBe(60)
+    await page.getByTestId('agent-accept').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Done: the block is 80 deep.')
+    expect(await st<number>(page, 'return s.doc.entities[0].props.solid.depth')).toBe(80)
+    // El empalme de la arista trasera siguió a la cara que se movió (y = 80).
+    expect(await st<number>(page, 'return s.doc.entities[0].props.edges[0].at[1]')).toBeCloseTo(80, 6)
+    await st(page, 's.undo()')
+    expect(await st<number>(page, 'return s.doc.entities[0].props.solid.depth')).toBe(60)
+  })
+})

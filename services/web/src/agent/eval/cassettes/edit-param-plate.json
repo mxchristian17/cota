@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "case": "edit-param-plate",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-03",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "describe_object",
+                    "args": {
+                      "ids": [
+                        "e3"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2900,
+          "candidatesTokenCount": 18,
+          "totalTokenCount": 2918
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "set_params",
+                    "args": {
+                      "id": "e3",
+                      "path": "0.1.radius",
+                      "value": 8
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_2_2",
+                    "name": "set_params",
+                    "args": {
+                      "id": "e3",
+                      "path": "0.0.height",
+                      "value": 25
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_2_3",
+                    "name": "set_params",
+                    "args": {
+                      "id": "e3",
+                      "path": "0.1.height",
+                      "value": 25
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2990,
+          "candidatesTokenCount": 72,
+          "totalTokenCount": 3062
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: the hole is now Ø16 and the plate 25 mm thick (the hole still goes through); the R5 rounded edge followed the new top face."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3240,
+          "candidatesTokenCount": 34,
+          "totalTokenCount": 3274
+        }
+      }
+    }
+  ]
+}

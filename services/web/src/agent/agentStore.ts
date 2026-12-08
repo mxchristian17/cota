@@ -8,7 +8,7 @@ import { OPENAI_BASE, PROVIDERS, usesBaseUrl, type ChatMessage, type ProviderCon
 import { api, ApiError } from '../core/io/apiClient'
 import { CLOUD_ENABLED } from '../core/io/backend'
 import { compactConversation, needsApproval, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
-import { modelPart, runTool, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
+import { modelPart, runTool, toolScript, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
 import { warningLines, type GeometryWarning } from './checks'
 import { connectExternal, EXTERNAL_PORT, type BridgeInfo, type BridgeTokens, type ExternalStatus } from './external'
 import { AGENT_STORAGE } from './storage'
@@ -462,9 +462,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
           }),
         tokens: bridgeTokens,
         run: async (name, args): Promise<ToolResult> => {
-          if (name === 'run_commands' && needsApproval(String(args.script ?? ''), get().settings.mode, browserHost())) {
+          const script = toolScript(name, args, browserHost().doc)
+          if (script !== null && needsApproval(script, get().settings.mode, browserHost())) {
             if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true }) // la pregunta tiene que verse
-            const ok = await ask(String(args.script ?? ''))
+            const ok = await ask(script)
             if (!ok) {
               set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: 'rejected by the user', isError: true }] })
               traceAgent('result', { source: 'external', tool: name, ok: false, text: 'rejected by the user' })

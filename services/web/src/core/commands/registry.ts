@@ -88,6 +88,7 @@ import { redrawCommand } from './impl/redraw'
 import { dashToolbarCommand, fullscreenCommand, gridCommand, layerCommand, propertiesCommand, toolbarCommand, screenCommands, navvcubeCommand, mobileviewCommand } from './impl/ui'
 import { promptCommand } from './impl/ai'
 import { agentboxCommand } from './impl/agentbox'
+import { solidparamCommand } from './impl/solidparam'
 import { clipboardCommands } from './impl/clipboard'
 import { sliceCommand } from './impl/slice'
 import { templateCommand, unitsCommand } from './impl/units'
@@ -161,6 +162,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   engine.register(filletCommand)
   engine.register(chamferCommand)
   engine.register(filletEdgeCommand)
+  engine.register(solidparamCommand)
   engine.register(chamferEdgeCommand)
   engine.register(undoCommand)
   engine.register(redoCommand)

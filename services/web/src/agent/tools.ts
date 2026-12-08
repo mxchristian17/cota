@@ -11,6 +11,8 @@ import { boxText, drawingSummary, inBoxes, listRegions, makeBoxes, MAX_BOXES, qu
 import { checkEntities, currentSpaceIds, measureText, warningLines, type GeometryWarning } from './checks'
 import { validateArgs } from './validate'
 import { commandGuard } from './policy'
+import { describeSolid, paramProblem, paramResult, paramScript, pickEdges, type EdgeFilter } from './params'
+import { getParam } from '../core/editing/solidParams'
 
 /**
  * Herramientas del agente: un único catálogo (JSON Schema) que usan el modo navegador y el modo Docker (AG-UI: el
@@ -56,8 +58,28 @@ export const AGENT_TOOLS: ToolDef[] = [
   },
   {
     name: 'describe_object',
-    description: 'All parameters of some objects (JSON).',
+    description: 'All parameters of some objects (JSON). A 3D solid: its history, one node per line, each with its set_params path.',
     parameters: { type: 'object', properties: { ids }, required: ['ids'] },
+  },
+  {
+    name: 'pick_edges',
+    description: 'Edges of a 3D solid, each with a reference point to type at FILLETEDGE/CHAMFEREDGE. Optional filters.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        kind: { type: 'string', enum: ['line', 'circle', 'curve'] },
+        face: { type: 'string', enum: ['+X', '-X', '+Y', '-Y', '+Z', '-Z'], description: 'Next to a planar face with this normal.' },
+        along: { type: 'string', enum: ['X', 'Y', 'Z'] },
+        radius: { type: 'number' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'set_params',
+    description: 'Change one parameter of a 3D solid by its describe_object path ("0.1.radius", root: "radius", one axis: "0.1.base.x"). One undo step.',
+    parameters: { type: 'object', properties: { id: { type: 'string' }, path: { type: 'string' }, value: { type: 'number' } }, required: ['id', 'path', 'value'] },
   },
   {
     name: 'select',
@@ -208,9 +230,19 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
       return { text: listRegions(doc, layerOf, args.box as BoxInput | undefined) }
     case 'describe_object': {
       const list = ((args.ids as string[]) ?? []).map((id) => doc.getEntity(id))
-      const out = list.map((e, i) => (!e ? `${(args.ids as string[])[i]}: not found` : e.type === 'INSERT' && e.props.view ? viewGeometry(doc, e) : compact(e)))
+      const out = list.map((e, i) => {
+        if (!e) return `${(args.ids as string[])[i]}: not found`
+        if (e.type === 'SOLID3D') return describeSolid(e, layerOf(e.layer))
+        return e.type === 'INSERT' && e.props.view ? viewGeometry(doc, e) : compact(e)
+      })
       return { text: out.join('\n') }
     }
+    case 'pick_edges': {
+      const { id, ...filter } = args as unknown as { id: string } & EdgeFilter
+      return pickEdges(doc, id, filter)
+    }
+    case 'set_params':
+      return setParams(host, args as { id: string; path: string; value: number })
     case 'select': {
       const valid = ((args.ids as string[]) ?? []).filter((id) => doc.getEntity(id))
       host.select(valid)
@@ -251,6 +283,33 @@ export async function runTool(host: AgentHost, name: string, args: Record<string
     default:
       return { text: `Unknown tool ${name}.`, isError: true }
   }
+}
+
+/**
+ * Lote de comandos de una herramienta que cambia el dibujo por comandos: lo que se aprueba en *Ask* y se previsualiza.
+ * `set_params` corre `SOLIDPARAM`; con argumentos que no sirven, null: no se pregunta y el error vuelve solo.
+ */
+export function toolScript(name: string, args: Record<string, unknown>, doc: DocumentModel): string | null {
+  if (name === 'run_commands') return String(args.script ?? '')
+  if (name !== 'set_params') return null
+  const [id, path] = [String(args.id ?? ''), String(args.path ?? '')]
+  return paramProblem(doc, id, path, args.value) ? null : paramScript(id, path, args.value as number)
+}
+
+/** `set_params`: valida, corre `SOLIDPARAM` (un paso de deshacer) y devuelve el cambio, el nodo como quedó y los chequeos. */
+async function setParams(host: AgentHost, a: { id: string; path: string; value: number }): Promise<ToolResult> {
+  const doc = host.doc
+  const bad = paramProblem(doc, a.id, a.path, a.value)
+  if (bad) return { text: bad, isError: true }
+  const e0 = doc.getEntity(a.id)
+  const before = e0?.type === 'SOLID3D' ? getParam(e0.props, a.path) : null
+  const r = await host.runScript(paramScript(a.id, a.path, a.value), { guard: commandGuard() })
+  const e = doc.getEntity(a.id)
+  if (!r.ok || e?.type !== 'SOLID3D') return { text: `set_params failed: ${r.error ?? 'rejected'}`, isError: true }
+  const refs = r.transcript.find((l) => l.includes('Edge references:'))
+  const out = [paramResult(e, a.path, before), ...(refs ? [refs.slice(refs.indexOf('Edge references:'))] : [])]
+  const checked = withChecks(doc, out, [a.id])
+  return { text: out.join('\n'), ...checked }
 }
 
 /** Lo creado, cambiado y borrado por un lote; con cajas de contexto, sólo lo de adentro y la cuenta del resto. */
@@ -320,11 +379,14 @@ function viewGeometry(doc: DocumentModel, e: Entity): string {
 /** Los píxeles de una imagen (megas de data URL) no se comparan ni se le muestran al modelo: queda su largo. */
 const noPixels = (k: string, v: unknown): unknown => (k === 'data' && typeof v === 'string' && v.startsWith('data:') ? `(${v.length} chars of pixels)` : v)
 
-/** Propiedades de un objeto en JSON compacto (números cortos). */
 /** Claves de los parámetros con texto del dibujo: van marcadas como dato (`data`). */
 const DATA_KEYS = new Set(['text', 'textOverride', 'value', 'prompt', 'tag', 's'])
 
-function compact(e: Entity): string {
+/**
+ * Propiedades de un objeto en JSON compacto (números cortos). Antes de la descripción por parámetros era también la
+ * de los sólidos (por geometría); la medición de tokens la usa como línea de base.
+ */
+export function compact(e: Entity): string {
   const field = (k: string, x: unknown): unknown => (DATA_KEYS.has(k) && typeof x === 'string' ? data(x, 1000) : round(noPixels(k, x)))
   const round = (v: unknown): unknown =>
     typeof v === 'number' ? Number(n(v)) : Array.isArray(v) ? v.map(round) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'style').map(([k, x]) => [k, field(k, x)])) : v

@@ -38,9 +38,12 @@ subfolder: `COTA_BASE=/cota/ npm run build`.
   Context boxes (`context.ts`) limit what the agent reads of a large drawing: they live in the conversation's `meta`,
   the user sets them with AGENTBOX (`core/agentBridge.ts`) or the chips of `ui/AgentContextBar.tsx`, the agent with
   `set_context_boxes`, and the views draw them (`render/agentOverlay.ts`).
+  Solids are read and changed by their parameters (`params.ts`): `describe_object` gives the history with a path per
+  node, `pick_edges` the edge reference points and `set_params` runs SOLIDPARAM (`core/editing/solidParams.ts`),
+  whose fillets and chamfers find their edges again by signature (`reanchorEdge` in `core/editing/topology.ts`).
   Agent turns go to TRACEBACK as `agent` events (`traceAgent` in `core/session/traceLog.ts`) and each batch as the
   store action `runAgentScript`; `tools/replay-traceback.mjs` replays them, one undo step per turn.
-- `src/agent/eval/` — the AI agent evaluation set: 34 cases with automatic checks, replayed by `npm test` from
+- `src/agent/eval/` — the AI agent evaluation set: 37 cases with automatic checks, replayed by `npm test` from
   recorded answers (no network, no keys).
 - `tools/agent-eval/` — the live runner and recorder for that set.
 

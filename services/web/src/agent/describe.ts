@@ -5,6 +5,7 @@ import { solidTopology } from '../core/editing/topology'
 import { curveOf } from '../core/geom/curve'
 import { arcSweep } from '../core/geom/arc'
 import { solidThreads } from '../core/thread/geometry'
+import { brepBox } from '../core/editing/brepLeaf'
 
 /** Número corto (4 decimales como mucho) para gastar pocos tokens. */
 export const n = (v: number): string => String(Number(v.toFixed(4)))
@@ -23,6 +24,8 @@ export function data(s: string, max = 200): string {
 export function box3(e: Entity): [Vec3, Vec3] {
   if (e.type === 'SOLID3D' || e.type === 'MESH3D') {
     const pts = e.type === 'MESH3D' ? e.props.vertices : (solidTopology(e.props)?.verts ?? [])
+    // Un sólido importado que el núcleo todavía no evaluó: la caja de su modelo.
+    if (!pts.length && e.type === 'SOLID3D' && e.props.op === 'BREP') return brepBox(e.props)
     if (pts.length) {
       const lo: Vec3 = [Infinity, Infinity, Infinity]
       const hi: Vec3 = [-Infinity, -Infinity, -Infinity]
@@ -40,11 +43,16 @@ function zOf(e: Entity): number {
   return (p.center ?? p.start ?? p.position ?? p.corner ?? p.vertices?.[0] ?? [0, 0, 0])[2]
 }
 
-/** Resumen de un árbol de sólido: `SUBTRACT(BOX, CYLINDER)`. */
+/**
+ * Resumen de un árbol de sólido: `FILLETEDGE r2(SUBTRACT(BOX, CYLINDER))`. Los empalmes, chaflanes y vaciados llevan su
+ * medida y un sólido importado se marca: el detalle por parámetros lo da `describe_object`.
+ */
 function solidSummary(p: SolidProps, depth = 0): string {
   if ('operands' in p) return depth > 2 ? p.op : `${p.op}(${p.operands.map((o) => solidSummary(o, depth + 1)).join(', ')})`
-  if (p.op === 'SHELL' || p.op === 'FILLETEDGE' || p.op === 'CHAMFEREDGE') return `${p.op}(${solidSummary(p.solid, depth + 1)})`
-  return p.op
+  if (p.op === 'FILLETEDGE') return `FILLETEDGE r${n(p.radius)}(${solidSummary(p.solid, depth + 1)})`
+  if (p.op === 'CHAMFEREDGE') return `CHAMFEREDGE ${n(p.d1)}x${n(p.d2)}(${solidSummary(p.solid, depth + 1)})`
+  if (p.op === 'SHELL') return `SHELL ${n(p.thickness)}(${solidSummary(p.solid, depth + 1)})`
+  return p.op === 'BREP' ? 'BREP (imported)' : p.op
 }
 
 /** Una línea paramétrica por objeto (lo que el agente ve en `query_objects`). */
