@@ -45,9 +45,9 @@ describe('formato con los estilos IRAM/ISO (criterio 3)', () => {
     expect(formatDim(mk('DIAMETER', [[0, 0, 0], [20, 0, 0]], [30, 0, 0]))).toBe('⌀40')
     expect(formatDim(mk('ANGULAR', [[0, 0, 0], [1, 0, 0], [1, 1, 0]], [2, 0.5, 0]))).toBe('45°')
   })
-  it('tolerancia simétrica en línea y desviación apilada', () => {
-    expect(formatDim(mk('LINEAR', [[0, 0, 0], [50, 0, 0]], [25, 10, 0], {}, { DIMTOL: true, DIMTP: 0.1, DIMTM: 0.1 }))).toBe('50 ±0,1')
-    expect(formatDim(mk('LINEAR', [[0, 0, 0], [50, 0, 0]], [25, 10, 0], {}, { DIMTOL: true, DIMTP: 0.1, DIMTM: 0.05 }))).toBe('50 +0,1/-0,05')
+  it('tolerancia simétrica en línea y desviación apilada (IRAM 4513: mismos decimales)', () => {
+    expect(formatDim(mk('LINEAR', [[0, 0, 0], [50, 0, 0]], [25, 10, 0], {}, { DIMTOL: true, DIMTP: 0.1, DIMTM: 0.1 }))).toBe('50 ±0,10')
+    expect(formatDim(mk('LINEAR', [[0, 0, 0], [50, 0, 0]], [25, 10, 0], {}, { DIMTOL: true, DIMTP: 0.1, DIMTM: 0.05 }))).toBe('50 +0,10/-0,05')
   })
   it('textOverride reemplaza la medida y <> la inserta', () => {
     expect(formatDim(mk('LINEAR', [[0, 0, 0], [10, 0, 0]], [5, 5, 0], { textOverride: 'TYP' }))).toBe('TYP')

@@ -28,6 +28,7 @@ import { extrudeCommand } from './impl/extrude'
 import { boxCommand, coneCommand, cylinderCommand, sphereCommand, torusCommand } from './impl/primitives'
 import { polygonCommand } from './impl/polygon'
 import { cannoscaleCommand, dimStyleCmdlineCommand, dimStyleCommand, dimVarCommands } from './impl/dimstyle'
+import { dimSymbolCommand } from './impl/dimsymbol'
 import { dimAssocCommand, dimDisassociateCommand, dimReassociateCommand, dimRegenCommand } from './impl/dimassoc'
 import { dimBreakCommand, dimEditCommand, dimInspectCommand, dimJoglineCommand, dimOverrideCommand, dimSpaceCommand, dimTeditCommand } from './impl/dimedit'
 import { matchPropCommand } from './impl/matchprop'
@@ -280,6 +281,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   for (const c of [mleaderCommand, mleaderEditCommand, mleaderAlignCommand, qleaderCommand, mleaderStyleCommand, centerlineCommand]) engine.register(c)
   engine.register(dimStyleCmdlineCommand)
   engine.register(cannoscaleCommand)
+  engine.register(dimSymbolCommand)
   for (const c of layerToolCommands) engine.register(c)
   for (const c of dimVarCommands) registerVariable(engine, c)
   // Coordenadas

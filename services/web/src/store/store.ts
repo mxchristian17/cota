@@ -375,6 +375,8 @@ export interface AppState {
   setCurrentDimStyle: (name: string) => void
   /** DIMSTYLE: crear/modificar, renombrar, borrar estilos y overrides del actual. */
   saveDimStyle: (def: DimStyleDef) => void
+  /** Agrega los estilos de cota incluidos que le faltan al dibujo; devuelve sus nombres. */
+  loadStandardDimStyles: () => string[]
   renameDimStyle: (from: string, to: string) => boolean
   deleteDimStyle: (name: string) => boolean
   setDimStyleOverrides: (vars: DimVars | null) => void
@@ -3147,6 +3149,14 @@ export const useStore = create<AppState>((set, get) => {
       pushSnapshot('dimension style')
       doc.saveDimStyle(def)
       bump()
+    },
+    loadStandardDimStyles: () => {
+      pushSnapshot('dimension style')
+      const added = doc.loadStandardDimStyles()
+      if (!added.length) undoStack.pop()
+      else bump()
+      print(added.length ? `Dimension styles loaded: ${added.join(', ')}.` : 'All standard dimension styles are already in the drawing.')
+      return added
     },
     renameDimStyle: (from, to) => {
       try {

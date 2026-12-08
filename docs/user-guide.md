@@ -10,6 +10,7 @@ command? Every command is explained in the [command reference](commands.md), or 
 <a class="card" href="guides/drawing-aids.md"><strong>Drawing aids</strong><span>Snaps, ortho, polar and object tracking, the UCS.</span></a>
 <a class="card" href="guides/layers.md"><strong>Layers and properties</strong><span>Layers, colors, linetypes, lineweights and draw order.</span></a>
 <a class="card" href="guides/annotation.md"><strong>Annotation</strong><span>Text, fields, blocks, hatches and dimensions.</span></a>
+<a class="card" href="guides/drafting-standards.md"><strong>IRAM and ISO dimensioning</strong><span>Standard styles, symbols, fit classes and tolerances.</span></a>
 <a class="card" href="guides/3d-modeling.md"><strong>3D modeling</strong><span>Solids, booleans, edge fillets and 3D views.</span></a>
 <a class="card" href="guides/layouts-plotting.md"><strong>Layouts and plotting</strong><span>Sheets, viewports, views from the model and PDF.</span></a>
 <a class="card" href="guides/files.md"><strong>Files</strong><span>DWG, DXF, STEP and the native format; where drawings live.</span></a>

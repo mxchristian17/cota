@@ -26,6 +26,7 @@ function DimStyleBody() {
   const save = useStore((s) => s.saveDimStyle)
   const rename = useStore((s) => s.renameDimStyle)
   const remove = useStore((s) => s.deleteDimStyle)
+  const loadStandard = useStore((s) => s.loadStandardDimStyles)
   const setOverrides = useStore((s) => s.setDimStyleOverrides)
   const [selected, setSelected] = useState(doc.currentDimStyle)
   const [edit, setEdit] = useState<Edit | null>(null)
@@ -208,6 +209,17 @@ function DimStyleBody() {
               data-testid="dimstyle-delete"
             >
               Delete
+            </button>
+            <button
+              className="btn"
+              title="Add the standard IRAM and ISO dimension styles missing from this drawing (existing styles are kept)"
+              onClick={() => {
+                const added = loadStandard()
+                setError(added.length ? null : 'All standard styles are already in the drawing.')
+              }}
+              data-testid="dimstyle-load-standard"
+            >
+              Load standard styles
             </button>
           </div>
         </div>
