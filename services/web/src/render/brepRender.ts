@@ -185,8 +185,17 @@ export class BrepRenders {
    * misma malla que los lotes y no guardan otra.
    */
   peek(p: BrepProps, origin: Vec3, kernel: OcctMesh | null): BrepRender | null {
-    const key = BrepRenders.key(p, origin, kernel, !!brepDisplay(p.ref))
-    return this.cur.get(key) ?? this.prev.get(key) ?? null
+    // La que se dibujó puede ser otra que la de ahora: la malla del núcleo (o la de la importación) llega y el redibujo
+    // espera (lo de los ratos libres, hasta que el usuario deja de orbitar). Se busca primero la de ahora y después las
+    // otras; sin esto la pieza se quedaba sin siluetas justo mientras se giraba la vista.
+    const display = !!brepDisplay(p.ref)
+    for (const k of kernel ? [kernel, null] : [null])
+      for (const d of [display, !display]) {
+        const key = BrepRenders.key(p, origin, k, d)
+        const r = this.cur.get(key) ?? this.prev.get(key)
+        if (r) return r
+      }
+    return null
   }
 
   private static key(p: BrepProps, origin: Vec3, kernel: OcctMesh | null, display: boolean): string {
