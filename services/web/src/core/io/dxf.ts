@@ -3,8 +3,8 @@ import { loopPolyline } from '../region/region'
 import { decodeTextCodes, encodeTextCodes } from '../text/codes'
 import type { Vec3 } from '../math'
 import { shadeRegions } from '../projection/shade'
-import type { AttdefProps, AttributeValue, DimensionProps, DrawingVars, Entity, EntityProps, EntityType, ImageProps, InsertProps, Layer, TextRun, LineType, LinetypeDefData, RectangleProps, ShadeProps, TextProps } from '../document/types'
-import { pointMap, transformEntity as transformInsertEntity } from '../editing/block'
+import type { AttdefProps, AttributeValue, BlockDef, LayoutDef, DimensionProps, DrawingVars, Entity, EntityProps, EntityType, ImageProps, InsertProps, Layer, TextRun, LineType, LinetypeDefData, RectangleProps, ShadeProps, TextProps } from '../document/types'
+import { expandEntities, pointMap, transformEntity as transformInsertEntity } from '../editing/block'
 import { BYBLOCK, BYLAYER, CONTINUOUS, linetypeLabel, patternLength } from '../linetype/linetypes'
 import { hatchDxf, parseHatch } from './dxfHatch'
 import { dimDisplay } from '../dimension/dimGeometry'
@@ -20,6 +20,9 @@ import { SOLID_MESH_REF } from './acisMesh'
 import { packedOf, reversePackedFaces } from './meshTransfer'
 import { importedBrep, type ImportedBrep, type ImportedSolids } from './importedBrep'
 import { fontLook, mtextLead, mtextRuns, type FontLook } from './dxfFont'
+import { paperSizeMm } from '../layout/paper'
+import { unitToMm } from '../layout/scale'
+import { Handles, blockRecordHandles, blockRecordTable, blocksSection, objectsSection, ownedRecords, type DxfBlockOut, type DxfLayoutOut } from './dxfStructure'
 import { image, wipeout, infiniteLine, mline, multileader, oleFrame, tolerance, underlay, viewBasis, type Piece } from './dxfExtra'
 
 /**
@@ -388,6 +391,42 @@ export interface DxfLinetypeOptions {
    * que llegar ya como sus caras (`MESH3D`).
    */
   acis?: ReadonlyMap<Entity, { kind: 'solid' | 'region' | 'body'; sat: string }>
+  /**
+   * Definiciones de bloque: con ellas, las inserciones salen como INSERT nativos con sus ATTRIB, los ATTDEF
+   * nativos y cada definición como BLOCK. Sin ellas, las inserciones tienen que llegar ya desarmadas (`expandEntities`).
+   */
+  blocks?: BlockDef[]
+  /** Hojas, en el orden de las pestañas: cada una con su espacio papel, su LAYOUT y sus VIEWPORT. */
+  layouts?: LayoutDef[]
+  /** Unidades del dibujo (`DocumentData.units`): la escala de un viewport pasa a milímetros de papel por unidad. */
+  units?: string
+}
+
+/**
+ * VIEWPORT de una hoja (R2000): centro y tamaño en el papel, vista (objetivo y dirección, la inversa de `viewBasis`),
+ * alto de la vista en unidades del modelo (da la escala), estado (90: bloqueado 16384, apagado 131072) y las capas
+ * congeladas sólo en él (331, por handle).
+ */
+function viewportDxf(
+  layerName: string,
+  id: number,
+  center: Vec3,
+  width: number,
+  height: number,
+  v: { target: Vec3; az: number; el: number; viewHeight: number; locked: boolean; on: boolean; frozen: string[] },
+): string {
+  const ce = Math.cos(v.el)
+  const dir: Vec3 = Math.abs(ce) < 1e-12 ? [0, 0, Math.sign(Math.sin(v.el)) || 1] : [ce * Math.cos(v.az), ce * Math.sin(v.az), Math.sin(v.el)]
+  const status = 32768 | (v.locked ? 16384 : 0) | (v.on ? 0 : 131072)
+  let s = p(0, 'VIEWPORT') + p(100, 'AcDbEntity') + p(8, layerName) + p(100, 'AcDbViewport')
+  s += p(10, center[0]) + p(20, center[1]) + p(30, 0) + p(40, width) + p(41, height) + p(68, v.on ? id : 0) + p(69, id)
+  s += p(12, 0) + p(22, 0) + p(13, 0) + p(23, 0) + p(14, 10) + p(24, 10) + p(15, 10) + p(25, 10)
+  s += p(16, dir[0]) + p(26, dir[1]) + p(36, dir[2]) + p(17, v.target[0]) + p(27, v.target[1]) + p(37, v.target[2])
+  s += p(42, 50) + p(43, 0) + p(44, 0) + p(45, v.viewHeight) + p(50, 0) + p(51, 0) + p(72, 1000)
+  for (const h of v.frozen) s += p(331, h)
+  s += p(90, status) + p(1, '') + p(281, 0) + p(71, 1) + p(74, 0)
+  s += p(110, 0) + p(120, 0) + p(130, 0) + p(111, 1) + p(121, 0) + p(131, 0) + p(112, 0) + p(122, 1) + p(132, 0) + p(79, 0) + p(146, 0) + p(170, 0)
+  return s
 }
 
 /** Sólido ACIS (versión 1 del modelador: el SAT cifrado en el propio objeto, como en un DXF 2000). */
@@ -396,7 +435,26 @@ function acisDxf(e: Entity, layerName: string, a: { kind: 'solid' | 'region' | '
   return p(0, type) + p(100, 'AcDbEntity') + p(8, layerName) + commonCodes(e) + p(100, 'AcDbModelerGeometry') + p(70, 1) + satDxfGroups(a.sat)
 }
 
+/** ATTDEF/ATTRIB: el texto del atributo (un renglón, sobre la línea base o arriba como el ATTDEF) con su valor. */
+function attributeTextProps(a: AttdefProps, value: string): TextProps {
+  const t = attdefText(a)
+  return { ...t, text: value.replace(/\r?\n/g, ' '), ...(t.kind === 'mtext' ? { kind: undefined } : {}) }
+}
+
+/**
+ * Un ATTDEF o un ATTRIB: el TEXT de su texto (con la capa y las propiedades del ATTDEF) con el tag (2), el prompt (3, sólo
+ * el ATTDEF) y las banderas (70: 1 invisible, 2 constante, 8 preset).
+ */
+function attributeDxf(type: 'ATTDEF' | 'ATTRIB', t: Entity, a: Extract<Entity, { type: 'ATTDEF' }>, layerName: string): string {
+  const text = entityDxf({ ...t, lineType: a.lineType, ltScale: a.ltScale, color: a.color, lineWeight: a.lineWeight, transparency: a.transparency }, layerName)
+  if (!text?.startsWith('0\nTEXT\n')) return ''
+  const d = a.props
+  const flags = (d.invisible ? 1 : 0) | (d.constant ? 2 : 0) | (d.preset ? 8 : 0)
+  return `0\n${type}\n` + text.slice('0\nTEXT\n'.length) + p(2, d.tag) + (type === 'ATTDEF' ? p(3, d.prompt) : '') + p(70, flags)
+}
+
 export function exportDxf(entities: Entity[], layers: Layer[], currentLayer?: string, dimStyles?: DimStyleDef[], lt: DxfLinetypeOptions = {}): string {
+  const hs = new Handles()
   const nameById = new Map(layers.map((l) => [l.id, l.name]))
   const clayer = currentLayer ? nameById.get(currentLayer) : undefined
   const v = lt.vars ?? {}
@@ -406,23 +464,28 @@ export function exportDxf(entities: Entity[], layers: Layer[], currentLayer?: st
   if (v.CELTSCALE !== undefined) hv += p(9, '$CELTSCALE') + p(40, v.CELTSCALE)
   if (v.PSLTSCALE !== undefined) hv += p(9, '$PSLTSCALE') + p(70, v.PSLTSCALE)
   if (v.LWDISPLAY !== undefined) hv += p(9, '$LWDISPLAY') + p(290, v.LWDISPLAY)
-  const header = hv ? p(0, 'SECTION') + p(2, 'HEADER') + hv + p(0, 'ENDSEC') : ''
 
   // Tabla LTYPE: ByBlock, ByLayer, Continuous y los cargados, con su patrón.
   const loaded = (lt.linetypes ?? []).filter((d) => d.name !== CONTINUOUS)
+  const ltypeTable = hs.take()
   const ltype = (name: string, desc: string, pattern: number[]): string => {
-    let s = p(0, 'LTYPE') + p(2, name) + p(70, 0) + p(3, desc) + p(72, 65) + p(73, pattern.length) + p(40, patternLength(pattern))
+    let s = p(0, 'LTYPE') + p(5, hs.take()) + p(330, ltypeTable) + p(2, name) + p(70, 0) + p(3, desc) + p(72, 65) + p(73, pattern.length) + p(40, patternLength(pattern))
     for (const x of pattern) s += p(49, x) + p(74, 0)
     return s
   }
-  let tables = p(0, 'SECTION') + p(2, 'TABLES') + p(0, 'TABLE') + p(2, 'LTYPE') + p(70, loaded.length + 3)
+  let tables = p(0, 'SECTION') + p(2, 'TABLES') + p(0, 'TABLE') + p(2, 'LTYPE') + p(5, ltypeTable) + p(330, 0) + p(70, loaded.length + 3)
   tables += ltype('ByBlock', '', []) + ltype('ByLayer', '', []) + ltype('Continuous', 'Solid line', [])
   for (const d of loaded) tables += ltype(d.name, d.description, d.pattern)
   tables += p(0, 'ENDTAB')
-  tables += p(0, 'TABLE') + p(2, 'LAYER') + p(70, layers.length)
+  // Capas con handle: los viewports nombran por handle las capas congeladas en ellos (331).
+  const layerTable = hs.take()
+  const layerHandle = new Map(layers.map((l) => [l.id, hs.take()]))
+  tables += p(0, 'TABLE') + p(2, 'LAYER') + p(5, layerTable) + p(330, 0) + p(70, layers.length)
   for (const l of layers) {
     tables +=
       p(0, 'LAYER') +
+      p(5, layerHandle.get(l.id)!) +
+      p(330, layerTable) +
       p(2, l.name) +
       p(70, (l.locked ? 4 : 0) | (l.frozen ? 1 : 0)) +
       p(62, l.visible ? hexToAci(l.color) : -hexToAci(l.color)) +
@@ -435,39 +498,121 @@ export function exportDxf(entities: Entity[], layers: Layer[], currentLayer?: st
 
   // Cotas nativas: DIMENSION + bloque *Dn + tabla DIMSTYLE.
   const dims = new DxfDimWriter(dimStyles)
-  let ents = p(0, 'SECTION') + p(2, 'ENTITIES')
   // Imágenes: la entidad apunta (340) a su definición (IMAGEDEF, en OBJECTS) con el archivo; los píxeles no viajan.
   const imageDefs = new Map<string, { handle: string; p: ImageProps }>()
-  for (const e of entities) {
-    const layerName = nameById.get(e.layer) ?? '0'
-    if (e.type === 'IMAGE') {
-      const key = `${e.props.file}|${e.props.size.join('x')}`
-      const def = imageDefs.get(key) ?? { handle: (0x1000 + imageDefs.size).toString(16).toUpperCase(), p: e.props }
-      imageDefs.set(key, def)
-      ents += imageDxf(e.props, p(8, layerName) + commonCodes(e), def.handle)
-      continue
+  // Bloques nativos: con las definiciones, cada inserción es un INSERT con sus ATTRIB.
+  const defs = new Map((lt.blocks ?? []).map((b) => [b.name, b]))
+  const insertDxf = (e: Extract<Entity, { type: 'INSERT' }>, layerName: string): string => {
+    const def = defs.get(e.props.name)
+    if (!def) return '' // sin definición no se dibuja nada (como al desarmarla)
+    if (def.xref) return body(expandEntities([e], lt.blocks)) // referencias externas: desarmadas, como antes
+    const { name, position, scale, rotation, normal } = e.props
+    const n: Vec3 = normal ?? [0, 0, 1]
+    const plan = isWorldExtrusion(n)
+    const q = plan ? position : toOcs(position, n)
+    const deg = ((((plan ? rotation : angleToOcs(rotation, n)) * 180) / Math.PI) % 360 + 360) % 360
+    let attribs = ''
+    for (const a of def.entities) {
+      if (a.type !== 'ATTDEF' || a.props.constant) continue
+      const value = e.props.attributes?.find((x) => x.tag === a.props.tag)?.value
+      if (value === undefined) continue
+      const t = transformInsertEntity({ id: a.id, type: 'TEXT', layer: a.layer, props: attributeTextProps(a.props, value) } as Entity, e.props)
+      attribs += attributeDxf('ATTRIB', t, a, nameById.get(a.layer) ?? '0')
     }
-    const solid = lt.acis?.get(e)
-    if (solid) {
-      ents += acisDxf(e, layerName, solid)
-      continue
-    }
-    const dxf = (e.type === 'DIMENSION' ? dims.dimension(e, layerName, commonCodes(e)) : null) ?? entityDxf(e, layerName)
-    if (dxf) ents += dxf
+    let s = p(0, 'INSERT') + p(8, layerName) + commonCodes(e) + (attribs ? p(66, 1) : '') + p(2, name)
+    s += p(10, q[0]) + p(20, q[1]) + p(30, q[2]) + p(41, scale[0]) + p(42, scale[1]) + p(43, scale[2]) + p(50, deg) + extrusion(n)
+    return attribs ? s + attribs + p(0, 'SEQEND') + p(8, layerName) : s
   }
-  ents += p(0, 'ENDSEC')
-  tables += dims.table() + p(0, 'ENDSEC')
-  let objects = ''
-  if (imageDefs.size) {
-    objects = p(0, 'SECTION') + p(2, 'OBJECTS')
-    for (const { handle, p: ip } of imageDefs.values()) {
-      objects += p(0, 'IMAGEDEF') + p(5, handle) + p(100, 'AcDbRasterImageDef') + p(90, 0) + p(1, ip.file) + p(10, ip.size[0]) + p(20, ip.size[1])
-      objects += p(11, Math.hypot(...ip.u)) + p(21, Math.hypot(...ip.v)) + p(280, 1) + p(281, 0)
+  const body = (list: Entity[]): string => {
+    let out = ''
+    for (const e of list) {
+      const layerName = nameById.get(e.layer) ?? '0'
+      if (e.type === 'IMAGE') {
+        const key = `${e.props.file}|${e.props.size.join('x')}`
+        const def = imageDefs.get(key) ?? { handle: hs.take(), p: e.props }
+        imageDefs.set(key, def)
+        out += imageDxf(e.props, p(8, layerName) + commonCodes(e), def.handle)
+        continue
+      }
+      if (lt.blocks && e.type === 'INSERT') {
+        out += insertDxf(e, layerName)
+        continue
+      }
+      if (lt.blocks && e.type === 'ATTDEF') {
+        out += attributeDxf('ATTDEF', { id: e.id, type: 'TEXT', layer: e.layer, props: attributeTextProps(e.props, e.props.value) } as Entity, e, layerName)
+        continue
+      }
+      const solid = lt.acis?.get(e)
+      if (solid) {
+        out += acisDxf(e, layerName, solid)
+        continue
+      }
+      const dxf = (e.type === 'DIMENSION' ? dims.dimension(e, layerName, commonCodes(e)) : null) ?? entityDxf(e, layerName)
+      if (dxf) out += dxf
     }
-    objects += p(0, 'ENDSEC')
+    return out
   }
 
-  return header + tables + dims.blocksSection() + ents + objects + p(0, 'EOF')
+  /**
+   * Contenido de una hoja: el papel de Cota va en mm desde la esquina de la hoja y el del DXF desde la esquina del área
+   * imprimible (la convención del importador). Primero el VIEWPORT de la propia hoja (id 1), después todo en su orden.
+   */
+  const mmPerUnit = unitToMm(lt.units ?? 'mm')
+  const paperBody = (list: Entity[], l: DxfLayoutOut): string => {
+    const [left, bottom] = [l.margins[3], l.margins[2]]
+    const shift: InsertProps = { name: '', position: [-left, -bottom, 0], scale: [1, 1, 1], rotation: 0 }
+    const sheetCenter: Vec3 = [l.width / 2 - left, l.height / 2 - bottom, 0]
+    let out = viewportDxf('0', 1, sheetCenter, l.width, l.height, { target: [l.width / 2, l.height / 2, 0], az: -Math.PI / 2, el: Math.PI / 2, viewHeight: l.height, locked: false, on: true, frozen: [] })
+    let id = 2
+    for (const e of list) {
+      if (e.type !== 'VIEWPORT') {
+        out += body([transformInsertEntity(e, shift)])
+        continue
+      }
+      const v = e.props
+      const frozen = v.frozenLayers.flatMap((x) => layerHandle.get(x) ?? [])
+      const viewHeight = v.height / ((v.scale || 1) * mmPerUnit)
+      out += viewportDxf(nameById.get(e.layer) ?? '0', id++, [v.center[0] - left, v.center[1] - bottom, 0], v.width, v.height, { target: v.target, az: v.az, el: v.el, viewHeight, locked: v.locked, on: v.on, frozen })
+    }
+    return out
+  }
+
+  const modelBody = body(entities)
+  const own: DxfBlockOut[] = (lt.blocks ?? [])
+    .filter((b) => !b.xref)
+    .map((b) => ({ name: b.name, flags: b.entities.some((x) => x.type === 'ATTDEF' && !x.props.constant) ? 2 : 0, body: body(b.entities) }))
+  // Los espacios con su LAYOUT: el modelo y cada hoja (la primera es `*Paper_Space`, en ENTITIES; las demás,
+  // `*Paper_Space0…` en BLOCKS). Sin hojas, el papel lleva una vacía, como cualquier DWG.
+  const layouts: DxfLayoutOut[] = [{ name: 'Model', handle: hs.take(), block: '*Model_Space', width: 420, height: 297, margins: [0, 0, 0, 0], order: 0, plotFlags: 1024 + 688, styleSheet: '' }]
+  const spaces: DxfBlockOut[] = [{ name: '*Model_Space', flags: 0, body: '', layout: layouts[0].handle }]
+  let activePaper = ''
+  const sheets = lt.layouts?.length ? lt.layouts : [null]
+  sheets.forEach((sheet, i) => {
+    const block = i === 0 ? '*Paper_Space' : `*Paper_Space${i - 1}`
+    const ps = sheet?.pageSetup
+    const { width, height } = ps ? paperSizeMm(ps) : { width: 420, height: 297 }
+    const margins: [number, number, number, number] = ps ? [...ps.marginsMm] : [0, 0, 0, 0]
+    const plotFlags = 16 | 32 | (ps?.plotLineweights !== false ? 128 : 0) | (ps?.paperspaceLast ? 512 : 0) | (ps?.hidePaperspaceObjects ? 8 : 0)
+    const styleSheet = ps?.plotStyle === 'monochrome' ? 'monochrome.ctb' : ps?.plotStyle === 'grayscale' ? 'grayscale.ctb' : ''
+    const l: DxfLayoutOut = { name: sheet?.name ?? 'Layout1', handle: hs.take(), block, width, height, margins, order: i + 1, plotFlags, styleSheet }
+    layouts.push(l)
+    const text = sheet ? paperBody(sheet.entities, l) : ''
+    if (i === 0) activePaper = text
+    spaces.push({ name: block, flags: 0, body: i === 0 ? '' : text, paper: true, layout: l.handle })
+  })
+  const blocks: DxfBlockOut[] = [...spaces, ...own, ...dims.blocks]
+  const records = blockRecordHandles(blocks, hs)
+  tables += dims.table() + blockRecordTable(blocks, records, hs) + p(0, 'ENDSEC')
+  const blocksText = blocksSection(blocks, records, hs)
+  const ents = p(0, 'SECTION') + p(2, 'ENTITIES') + ownedRecords(modelBody, records.get('*Model_Space')!, hs) + ownedRecords(activePaper, records.get('*Paper_Space')!, hs, { paper: true }) + p(0, 'ENDSEC')
+  let images = ''
+  for (const { handle, p: ip } of imageDefs.values()) {
+    images += p(0, 'IMAGEDEF') + p(5, handle) + p(100, 'AcDbRasterImageDef') + p(90, 0) + p(1, ip.file) + p(10, ip.size[0]) + p(20, ip.size[1])
+    images += p(11, Math.hypot(...ip.u)) + p(21, Math.hypot(...ip.v)) + p(280, 1) + p(281, 0)
+  }
+  const objects = objectsSection(layouts, records, hs, images)
+  const header = p(0, 'SECTION') + p(2, 'HEADER') + hv + p(9, '$HANDSEED') + p(5, hs.seed) + p(0, 'ENDSEC')
+  return header + tables + blocksText + ents + objects + p(0, 'EOF')
 }
 
 /** Máscara: WIPEOUT con su contorno como recorte de una "imagen" de 1 × 1 que cubre su caja. */
@@ -587,6 +732,8 @@ export interface DxfViewportSpec {
   mmPerUnit: number
   locked: boolean
   on: boolean
+  /** Capas congeladas sólo en este viewport (331), por nombre. */
+  frozenLayers?: string[]
 }
 
 export interface DxfLayoutSpec {
@@ -845,6 +992,8 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
   const dimStyleRecs: Rec[] = []
   /** Handle → nombre de BLOCK_RECORD (flechas de DIMSTYLE en R2000+). */
   const blockNames = new Map<string, string>()
+  /** Handle → nombre de capa (los VIEWPORT nombran por handle las capas congeladas en ellos, 331). */
+  const layerNames = new Map<string, string>()
   /** Definiciones de la sección BLOCKS (punto base + contenido) e inserciones a expandir. */
   const blocks = new Map<string, BlockDefRec>()
   let block: BlockDefRec | null = null
@@ -1131,6 +1280,8 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
 
     if (table === 'LAYER' && rec.type === 'LAYER') {
       const name = str(rec.codes, 2) ?? '0'
+      const lh = str(rec.codes, 5)
+      if (lh) layerNames.set(lh.toUpperCase(), name)
       const tc = rec.codes.find((c) => c[0] === 420)
       const aci = num(rec.codes, 62, 7)
       const color = tc ? truecolorToHex(Number(tc[1])) : aciToHex(Math.abs(aci) || 7)
@@ -1154,7 +1305,8 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
       list.push(rec)
       continue
     }
-    if (rec.type !== 'SEQEND') lastInsert = rec.type === 'INSERT' && num(rec.codes, 67, 0) !== 1 ? rec : null
+    // También en el papel: sus inserciones quedan como inserciones con sus atributos.
+    if (rec.type !== 'SEQEND') lastInsert = rec.type === 'INSERT' ? rec : null
 
     if (section === 'BLOCKS') {
       const n0 = block?.items.length ?? 0
@@ -1529,12 +1681,12 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
     for (const a of attribsOf.get(rec) ?? []) for (const spec of specsOf(a) ?? []) out.push({ ...placed(spec, after), layerName: frozen ?? spec.layerName })
   }
   /** Una inserción (con sus celdas, si es un MINSERT) como inserciones de Cota o, si no se puede, desarmada. */
-  const place = (rec: Rec, out: DxfEntitySpec[], toDef: InsertProps[] = [], outer: ByBlockOwn = {}): void => {
+  const place = (rec: Rec, out: DxfEntitySpec[], toDef: InsertProps[] = [], outer: ByBlockOwn = {}, inBlock = toDef.length > 0): void => {
     const list = cells(rec)
     for (const cell of list) {
-      const ins = insertSpec(cell, cell === rec ? (attribsOf.get(rec) ?? []) : [], list.length > 1, toDef.length > 0)
+      const ins = insertSpec(cell, cell === rec ? (attribsOf.get(rec) ?? []) : [], list.length > 1, inBlock)
       if (ins) out.push(toDef.length ? placed(ins, toDef) : ins)
-      else expand(cell, toDef, toDef.length ? '0' : (str(cell.codes, 8) ?? '0'), toDef.length ? 1 : 0, null, out, outer)
+      else expand(cell, toDef, inBlock ? '0' : (str(cell.codes, 8) ?? '0'), inBlock ? 1 : 0, null, out, outer)
     }
   }
   for (const rec of inserts) {
@@ -1566,9 +1718,10 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
   const drawn = byDrawOrder(inFileOrder, sortTables.get(modelOwner ?? ''), (e) => tagOf(e).h)
   drawn.forEach((e, i) => (entities[i] = e))
 
-  // El espacio papel sigue desarmando sus inserciones (rótulos y demás quedan como antes).
-  const layouts = buildLayouts(paper, layoutRecs, blockNames, (it, toPaper, out) => {
-    if (it.insert) for (const cell of cells(it.insert)) expand(cell, [toPaper], str(cell.codes, 8) ?? '0', 0, null, out)
+  // Las inserciones del espacio papel (el rótulo…) quedan como inserciones con el mismo criterio que las del modelo;
+  // las que Cota no dibujaría igual se desarman, como antes.
+  const layouts = buildLayouts(paper, layoutRecs, blockNames, layerNames, (it, toPaper, out) => {
+    if (it.insert) place(it.insert, out, [toPaper], {}, false)
     else if (it.spec) {
       const e = transformInsertEntity({ id: '', type: it.spec.type, layer: '', props: it.spec.props } as unknown as Entity, toPaper)
       out.push({ ...it.spec, type: e.type, props: e.props as EntityProps })
@@ -1612,6 +1765,7 @@ function buildLayouts(
   paper: Map<string, BlockItem[]>,
   layoutRecs: Rec[],
   blockNames: Map<string, string>,
+  layerNames: Map<string, string>,
   place: (it: BlockItem, toPaper: InsertProps, out: DxfEntitySpec[]) => void,
 ): DxfLayoutSpec[] {
   const out: DxfLayoutSpec[] = []
@@ -1672,6 +1826,7 @@ function buildLayouts(
         mmPerUnit: (h * k) / vh,
         locked: (status & 16384) !== 0,
         on: (status & 131072) === 0,
+        frozenLayers: v.flatMap(([code, h]) => (code === 331 ? (layerNames.get(h.trim().toUpperCase()) ?? []) : [])),
       })
     }
     if (spec.entities.length || spec.viewports.length) out.push(spec)

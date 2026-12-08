@@ -31,7 +31,7 @@ import { isWorldUcs, normalizeUcs, sameUcs, ucsToDef, WORLD_UCS, type Ucs } from
 import { paneKeyOf, paneState, paperCams } from '../render/viewMemory'
 import { clearViewLayers, endIsolation, isHidden } from '../core/editing/isolation'
 import { touchConfig } from '../render/touchGesture'
-import type { SavedViews } from '../core/document/types'
+import type { BlockDef, SavedViews } from '../core/document/types'
 import { DEFAULT_PALETTE, normalizePalette, type PaletteState } from '../core/ui/palette'
 import { dockToolbar, normalizeToolbar, normalizeToolbars, type ToolbarSide, type ToolbarState, type ToolbarStates } from '../core/ui/toolbar'
 import { DEFAULT_TOOLBARS, findToolbar, PHONE_TOOLBARS } from '../core/ui/toolbars'
@@ -816,7 +816,9 @@ export const useStore = create<AppState>((set, get) => {
       }
       for (const v of s.viewports) {
         const props = newViewportProps(v.center, v.width, v.height)
-        Object.assign(props, { target: v.target, az: v.az, el: v.el, scale: v.mmPerUnit / unitToMm(doc.units), locked: v.locked, on: v.on })
+        // Capas congeladas en el viewport (VPLAYER): las del archivo que existen en el dibujo.
+        const frozenLayers = (v.frozenLayers ?? []).flatMap((n) => doc.layers.find((l) => l.name.toLowerCase() === n.toLowerCase())?.id ?? [])
+        Object.assign(props, { target: v.target, az: v.az, el: v.el, scale: v.mmPerUnit / unitToMm(doc.units), locked: v.locked, on: v.on, frozenLayers })
         doc.addEntity({ type: 'VIEWPORT', layer: layerId(v.layerName), props })
       }
     }
@@ -3524,7 +3526,8 @@ export const useStore = create<AppState>((set, get) => {
     exportModel: (format) => {
       const docName = get().docName || 'drawing'
       // Desde una hoja, el DXF/DWG es esa hoja aplanada: lleva su nombre, así exportar la siguiente no pisa el archivo.
-      const sheet = format !== 'OBJ' && format !== 'STEP' && !doc.editingBlock ? doc.activeLayout : undefined
+      // Con bloques nativos (BLOCKEXPORT 0) va el dibujo entero, con todas sus hojas, sin importar la pestaña.
+      const sheet = format !== 'OBJ' && format !== 'STEP' && sysvars.BLOCKEXPORT === 1 && !doc.editingBlock ? doc.activeLayout : undefined
       const base = sheet ? `${docName}-${sanitizeSegment(sheet.name) || 'layout'}` : docName
       const download = (content: BlobPart, ext: string, mime: string) => {
         // Un dibujo abierto de un archivo de ese formato (un STEP) ya lleva la extensión en el nombre.
@@ -3606,32 +3609,49 @@ export const useStore = create<AppState>((set, get) => {
         }, 30)
         return
       }
-      // Las inserciones salen desarmadas; lo de una inserción en una capa congelada, en esa capa (así sigue oculto).
-      const entities = expandEntities(doc.entities, doc.blocks, { attdisp: doc.attdisp, frozenInto: frozenLayerIds(doc.layers) })
-      const dxfOf = (list: Entity[], acis?: DxfLinetypeOptions['acis']) =>
-        exportDxf(list, doc.layers, get().currentLayerId, doc.dimStyles, { linetypes: doc.linetypes, vars: doc.toJSON().vars, ...(acis ? { acis } : {}) })
-      const solids = entities.filter((e) => e.type === 'SOLID3D').length
+      // BLOCKEXPORT 0: el modelo, las definiciones de bloque (INSERT y atributos nativos) y las hojas con sus
+      // viewports. BLOCKEXPORT 1 («Explode blocks»), como antes: las inserciones salen desarmadas y lo de una inserción en
+      // una capa congelada, en esa capa (así sigue oculto).
+      const native = sysvars.BLOCKEXPORT !== 1
+      const entities = native ? doc.modelEntities : expandEntities(doc.entities, doc.blocks, { attdisp: doc.attdisp, frozenInto: frozenLayerIds(doc.layers) })
+      const blocks = native ? doc.blocks : []
+      const layouts = native ? doc.layouts : []
+      const dxfOf = (list: Entity[], acis?: DxfLinetypeOptions['acis'], defs: BlockDef[] = blocks, sheets: LayoutDef[] = layouts) =>
+        exportDxf(list, doc.layers, get().currentLayerId, doc.dimStyles, {
+          linetypes: doc.linetypes,
+          vars: doc.toJSON().vars,
+          ...(acis ? { acis } : {}),
+          ...(native ? { blocks: defs, layouts: sheets, units: doc.units } : {}),
+        })
+      // Los sólidos de cada definición se escriben una vez (no por inserción); los del papel, como sus caras.
+      const withSolids = [...entities, ...blocks.flatMap((b) => (b.xref ? [] : b.entities))]
+      const solids = withSolids.filter((e) => e.type === 'SOLID3D').length
       if (format === 'DWG') print('Writing DWG…')
+      if (native && (blocks.length || layouts.some((l) => l.entities.length)))
+        print(`${blocks.length} block definition(s) and ${layouts.filter((l) => l.entities.length).length} layout(s) kept as in the drawing (BLOCKEXPORT 1 explodes them).`)
       if (solids && sysvars.SOLIDEXPORT === 1) print(`Writing ${solids} solid(s) as ACIS solids…`)
       void (async () => {
         // Sólidos: las piezas importadas sin cambios, con su modelo; los demás, con el del núcleo exacto (avance cada
         // segundo en un ensamble grande). Los que no se pueden, como sus caras.
         let shown = performance.now()
-        const acis = await solidsAsAcis(entities, format === 'DXF' ? 'sat' : 'sab', (done, total) => {
+        const acis = await solidsAsAcis(withSolids, format === 'DXF' ? 'sat' : 'sab', (done, total) => {
           const now = performance.now()
           if (done < total && now - shown > 1000) {
             shown = now
             print(`  ${done} of ${total} solid(s)…`)
           }
         })
-        const list = entities.map((e) => (e.type === 'SOLID3D' && !acis.has(e) ? solidsAsMeshes([e])[0] : e))
+        const swap = (list: Entity[]) => list.map((e) => (e.type === 'SOLID3D' && !acis.has(e) ? solidsAsMeshes([e])[0] : e))
+        const list = swap(entities)
+        const defs = blocks.map((b) => ({ ...b, entities: swap(b.entities) }))
+        const sheets = layouts.map((l) => ({ ...l, entities: solidsAsMeshes(l.entities) }))
         if (solids && sysvars.SOLIDEXPORT === 1) {
           const faces = solids - acis.size
           print(`${acis.size} solid(s) written as ACIS solids${faces ? `; ${faces} as meshes (they could not be written exactly)` : ''}.`)
         }
         if (format === 'DXF') {
           const sat = new Map([...acis].map(([e, a]) => [e, { kind: a.kind, sat: a.data as string }]))
-          download(dxfOf(list, sat), 'dxf', 'application/dxf')
+          download(dxfOf(list, sat, defs, sheets), 'dxf', 'application/dxf')
           return
         }
         // DWG: el DXF se convierte en el navegador (acad-ts), con el SAB de cada sólido en lugar de una marca; si falla y
@@ -3639,11 +3659,11 @@ export const useStore = create<AppState>((set, get) => {
         // servidor, el mensaje es el del navegador (el del servidor, "Request failed", no explica nada).
         const sab = new Map<string, Uint8Array>()
         const marks = new Map([...acis].map(([e, a], i) => (sab.set(String(i), a.data as Uint8Array), [e, { kind: a.kind, sat: `cota-solid ${i}\n` }])))
-        const dxf = dxfOf(list, marks)
+        const dxf = dxfOf(list, marks, defs, sheets)
         dxfTextToDwg(dxf, sab)
           .catch(async (local) => {
             try {
-              return await api.dxfToDwg(dxfOf(solidsAsMeshes(entities)))
+              return await api.dxfToDwg(dxfOf(solidsAsMeshes(entities), undefined, blocks.map((b) => ({ ...b, entities: solidsAsMeshes(b.entities) })), sheets))
             } catch {
               throw local
             }

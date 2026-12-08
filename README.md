@@ -93,8 +93,6 @@ Cota is young, and it is better to know this before you rely on it:
 - **No parametric history or sketch constraints** yet: solids are edited directly, not from a feature tree
   (constraints are on the [roadmap](ROADMAP.md) as an idea).
 - **No assemblies with joints or motion** yet (planned).
-- **DWG and DXF export** expands blocks and leaves layouts out (planned). Details in
-  [DWG and DXF coverage](docs/dwg-coverage.md).
 - **The AI agent panel is in beta.** Check the geometry it proposes.
 
 If one of these blocks you, say so in [Discussions](https://github.com/mxchristian17/cota/discussions): it helps
