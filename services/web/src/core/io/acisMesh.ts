@@ -570,6 +570,11 @@ export interface AcisMesh {
   faces: number[][]
   /** Cara del modelo de cada triángulo (en el orden de `faces`): separa las caras del B-rep en la malla. */
   faceOf: number[]
+  /**
+   * Normal exacta de la superficie en cada vértice, hacia afuera (los vértices son de cada cara). Con la malla gruesa de
+   * un cilindro chico, promediar los triángulos torcía la normal y las siluetas salían cruzadas o no salían.
+   */
+  normals: Vec3[]
   /** Aristas del modelo, ubicadas (con `withEdges`): las mismas de `acisEdges`, muestreadas como los bordes de la malla. */
   edges?: Vec3[][]
   /** Caras por cómo se triangularon. */
@@ -589,9 +594,17 @@ export function acisMesh(data: Uint8Array | string, light = false, withEdges = f
   }
   const { place, mirrored, edgePoints, angleStep } = modelOf(recs, light)
   const vertices: Vec3[] = []
+  const normals: Vec3[] = []
   const faces: number[][] = []
   const faceOf: number[] = []
   const stats: AcisMesh['stats'] = { analytic: 0, planar: 0, failed: 0 }
+  // La normal ubicada: la diferencia de dos puntos ubicados (vale con la escala del cuerpo); el sentido se corrige al
+  // final con el de los triángulos de cada cara.
+  const placeNormal = (p: Pt, n: Pt): Pt => unit(sub(place(add(p, n)), place(p)))
+  const surfaceNormal = (s: Surface, p: Pt): Pt => {
+    const [u, v] = s.toUv(p)
+    return s.normal(u, v)
+  }
   let face = -1
   for (const f of recs) {
     if (kindOf(f) !== 'face') continue
@@ -603,12 +616,15 @@ export function acisMesh(data: Uint8Array | string, light = false, withEdges = f
         // Sin contornos: la superficie cerrada entera (una esfera, un toro).
         const s = sref ? surfacesOf(sref.to)[0] : undefined
         const whole = s && s.periodic[0] ? wholeSurface(s, sref ? isReversed(f, sref.i + 1) : false) : null
-        if (!whole) {
+        if (!s || !whole) {
           stats.failed++
           continue
         }
         const base = vertices.length
-        for (const p of whole.pts) vertices.push(place(p))
+        for (const p of whole.pts) {
+          vertices.push(place(p))
+          normals.push(placeNormal(p, surfaceNormal(s, p)))
+        }
         for (const t of whole.tris) {
           faces.push(t.map((i) => i + base))
           faceOf.push(face)
@@ -620,7 +636,13 @@ export function acisMesh(data: Uint8Array | string, light = false, withEdges = f
       const size = rings.flat().reduce((m, p) => Math.max(m, Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2])), 1)
       const tol = 2e-4 * size
       let mesh: FaceMesh | null = null
-      if (sref) for (const s of surfacesOf(sref.to)) if (!mesh && fits(s, rings, tol)) mesh = analyticFace(s, rings, flipped, angleStep)
+      let surface: Surface | null = null
+      if (sref)
+        for (const s of surfacesOf(sref.to))
+          if (!mesh && fits(s, rings, tol)) {
+            mesh = analyticFace(s, rings, flipped, angleStep)
+            if (mesh) surface = s
+          }
       if (mesh) stats.analytic++
       else {
         mesh = planarFace(rings)
@@ -631,7 +653,11 @@ export function acisMesh(data: Uint8Array | string, light = false, withEdges = f
         }
       }
       const base = vertices.length
-      for (const p of mesh.pts) vertices.push(place(p))
+      const flat = surface ? null : faceNormal(mesh)
+      for (const p of mesh.pts) {
+        vertices.push(place(p))
+        normals.push(placeNormal(p, surface ? surfaceNormal(surface, p) : flat!))
+      }
       for (const t of mesh.tris) {
         faces.push(t.map((i) => i + base))
         faceOf.push(face)
@@ -643,12 +669,45 @@ export function acisMesh(data: Uint8Array | string, light = false, withEdges = f
   // Un cuerpo reflejado por su transformación da vuelta el sentido de los triángulos: se corrige para que miren afuera.
   if (mirrored) for (const f of faces) f.reverse()
   if (!faces.length) return null
-  if (!withEdges) return { vertices, faces, faceOf, stats }
+  outwardNormals(vertices, normals, faces, faceOf)
+  if (!withEdges) return { vertices, normals, faces, faceOf, stats }
   const edges: Vec3[][] = []
   for (const e of recs) {
     if (kindOf(e) !== 'edge') continue
     const pts = edgePoints(e)
     if (pts) edges.push(pts.map(place))
   }
-  return { vertices, faces, faceOf, stats, edges }
+  return { vertices, normals, faces, faceOf, stats, edges }
+}
+
+/** Normal del plano de una cara plana (la de sus triángulos, que ya miran como la cara). */
+function faceNormal(m: FaceMesh): Pt {
+  const acc: Pt = [0, 0, 0]
+  for (const [a, b, c] of m.tris) {
+    const g = cross(sub(m.pts[b], m.pts[a]), sub(m.pts[c], m.pts[a]))
+    acc[0] += g[0]
+    acc[1] += g[1]
+    acc[2] += g[2]
+  }
+  return len(acc) > 0 ? unit(acc) : [0, 0, 1]
+}
+
+/**
+ * Da vuelta las normales de las caras que no miran como sus triángulos (el sentido de la cara respecto de su
+ * superficie, un cuerpo reflejado): los triángulos ya miran hacia afuera y las normales los siguen.
+ */
+function outwardNormals(vertices: Vec3[], normals: Vec3[], faces: number[][], faceOf: number[]): void {
+  const agree = new Map<number, number>()
+  faces.forEach((f, k) => {
+    const [a, b, c] = f
+    const g = cross(sub(vertices[b], vertices[a]), sub(vertices[c], vertices[a]))
+    const n = add(add(normals[a], normals[b]), normals[c])
+    agree.set(faceOf[k], (agree.get(faceOf[k]) ?? 0) + dot(g, n))
+  })
+  const flip = new Set<number>()
+  faces.forEach((f, k) => {
+    if ((agree.get(faceOf[k]) ?? 0) >= 0) return
+    for (const i of f) flip.add(i)
+  })
+  for (const i of flip) normals[i] = [-normals[i][0], -normals[i][1], -normals[i][2]]
 }
