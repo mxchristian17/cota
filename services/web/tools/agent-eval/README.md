@@ -51,6 +51,18 @@ Quota defaults per provider and model are in `quotas.ts` (pass your account's li
 When the daily quota runs out, or the provider asks to wait more than 10 minutes, the run stops cleanly: the current
 case is `interrupted` and the runner prints when and how to resume. Finished cases are never run again.
 
+## Sub-agent cases
+
+Cases of the `subagents` category declare model profiles (`profiles`), so the agent gets `delegate`; in the harness
+every profile uses the cassette's (or the run's) model. Sub-agents call the model in parallel and their calls do not
+interleave in a fixed order, so each interaction of a sub-agent carries `thread` (its task, as the main agent wrote
+it) and the replay plays each thread in its own order; the main agent's interactions have no `thread`. Live runs
+record the thread on their own. The `used` check counts how many times a tool was called, sub-agents included.
+
+Parallel calls multiply the requests per minute: without `--cases`, a live run leaves the `subagents` category out,
+so those cases run on a separate day (`--cases sub-parallel-parts`). Within a case, requests that arrive together
+take the quota one at a time.
+
 ## Output
 
 In `--out`, `$COTA_REC_DIR` or `<repo>/.recordings/` (git-ignored), one folder per run:

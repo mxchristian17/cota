@@ -775,3 +775,93 @@ test.describe('Parametric solids', () => {
     expect(await st<number>(page, 'return s.doc.entities[0].props.solid.depth')).toBe(60)
   })
 })
+
+test.describe('Sub-agents', () => {
+  const TASK = 'Task from the main agent:\n'
+  /** Proveedor simulado por hilo: el del agente principal (`main`) y el de cada sub-agente (su tarea). */
+  async function fakeThreads(page: Page, script: Record<string, unknown[]>) {
+    const seen: Array<{ thread: string; model: string; tools: string[] }> = []
+    await page.route('https://api.anthropic.com/v1/messages', async (route) => {
+      const body = JSON.parse(route.request().postData() ?? '{}') as { model: string; tools?: Array<{ name: string }>; messages: Array<{ content: unknown }> }
+      const first = String(body.messages[0]?.content ?? '')
+      const thread = first.startsWith(TASK) ? first.slice(TASK.length) : 'main'
+      seen.push({ thread, model: body.model, tools: (body.tools ?? []).map((t) => t.name) })
+      const reply = script[thread]?.shift() ?? said('Done.')
+      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(reply) })
+    })
+    return seen
+  }
+  const use = (id: string, name: string, input: Record<string, unknown>) => ({ type: 'tool_use', id, name, input })
+  const step = (...blocks: unknown[]) => ({ content: blocks, usage: { input_tokens: 2000, output_tokens: 40 } })
+  const LEFT = 'Draw a 100x60 plate with its corner at 0,0'
+  const RIGHT = 'Draw a 100x60 plate with its corner at 200,0'
+  const plates = () => ({
+    main: [step(use('d1', 'delegate', { task: LEFT, profile: 'fast' }), use('d2', 'delegate', { task: RIGHT })), said('Two plates, one per sub-agent.')],
+    [LEFT]: [step(use('l', 'run_commands', { script: 'RECTANGLE 0,0 @100,60' })), said('Left plate built.')],
+    [RIGHT]: [step(use('r', 'run_commands', { script: 'RECTANGLE 200,0 @100,60' })), said('Right plate built.')],
+  })
+
+  /** Key de sesión y un perfil «fast» (Anthropic, con la misma key), desde los ajustes del panel. */
+  async function withProfile(page: Page) {
+    await page.goto('/')
+    await expect(page.getByTestId('command-input')).toBeVisible()
+    await sessionKey(page)
+    await page.getByTestId('agent-settings-btn').click()
+    await page.getByTestId('agent-profile-add').click()
+    await page.getByTestId('agent-profile-name').fill('fast')
+    await page.getByTestId('agent-profile-model').fill('fast-model')
+    await page.getByTestId('agent-settings-btn').click()
+    await expect(page.getByTestId('agent-settings')).toHaveCount(0)
+  }
+
+  test('two sub-agents in parallel: approvals queue in Ask, collapsible threads, and Undo turn reverts both', async ({ page }) => {
+    await withProfile(page)
+    const seen = await fakeThreads(page, plates())
+    await page.getByTestId('agent-input').fill('two plates, in parallel')
+    await page.getByTestId('agent-send').click()
+    // La primera aprobación dice quién la pide; la del otro sub-agente espera en la cola.
+    await expect(page.getByTestId('agent-approve')).toContainText(/Sub-agent \d · .* asks: Run these commands\?/)
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 1 created.')
+    await expect(page.getByTestId('agent-queued')).toHaveText('1 more step of the sub-agents waiting their turn.')
+    await page.getByTestId('agent-accept').click()
+    await expect(page.getByTestId('agent-preview')).toHaveText('Preview: 1 created.')
+    await expect(page.getByTestId('agent-queued')).toHaveCount(0)
+    await page.getByTestId('agent-accept').click()
+    await expect(page.getByTestId('agent-feed')).toContainText('Two plates, one per sub-agent.')
+    expect(await st<number>(page, "return s.doc.entities.filter((e) => e.type === 'RECTANGLE').length")).toBe(2)
+    // El principal tiene `delegate`; el perfil usa su modelo y ningún sub-agente puede delegar.
+    expect(seen.find((x) => x.thread === 'main')!.tools).toContain('delegate')
+    expect(seen.filter((x) => x.thread === LEFT).map((x) => x.model)).toEqual(['fast-model', 'fast-model'])
+    expect(seen.filter((x) => x.thread !== 'main').every((x) => !x.tools.includes('delegate') && !x.tools.includes('undo'))).toBe(true)
+    // Un hilo por sub-agente, plegado: se abre y se vuelve a cerrar.
+    const threads = page.getByTestId('agent-thread')
+    await expect(threads).toHaveCount(2)
+    await expect(threads.getByTestId('agent-thread-status')).toHaveText(['done · 1 step', 'done · 1 step'])
+    await expect(page.getByTestId('agent-thread-body')).toHaveCount(0)
+    const left = threads.filter({ hasText: LEFT })
+    await expect(left).toContainText('fast (fast-model)')
+    await left.getByTestId('agent-thread-toggle').click()
+    await expect(left.getByTestId('agent-thread-toggle')).toHaveAttribute('aria-expanded', 'true')
+    await expect(left.getByTestId('agent-thread-body')).toContainText('run_commands · OK')
+    await expect(left.getByTestId('agent-thread-body')).toContainText('Left plate built.')
+    await left.getByTestId('agent-thread-toggle').click()
+    await expect(page.getByTestId('agent-thread-body')).toHaveCount(0)
+    // La tarjeta del turno cuenta a los sub-agentes y deshace todo en un paso.
+    await expect(page.getByTestId('agent-turn-usage')).toContainText('2 sub-agents')
+    await page.getByTestId('agent-turn-undo').click()
+    await expect(page.getByTestId('agent-turn-undone')).toBeVisible()
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+  })
+
+  test('Stop reaches the sub-agents: nothing else runs and their threads say so', async ({ page }) => {
+    await withProfile(page)
+    await fakeThreads(page, plates())
+    await page.getByTestId('agent-input').fill('two plates, in parallel')
+    await page.getByTestId('agent-send').click()
+    await expect(page.getByTestId('agent-queued')).toBeVisible()
+    await page.getByTestId('agent-stop').click()
+    await expect(page.getByTestId('agent-thread-status')).toHaveText(['stopped · 1 step', 'stopped · 1 step'])
+    await expect(page.getByTestId('agent-approve')).toHaveCount(0)
+    expect(await st<number>(page, 'return s.doc.entities.length')).toBe(0)
+  })
+})

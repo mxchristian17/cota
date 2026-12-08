@@ -10,6 +10,8 @@ import { isPhone } from './appWindow'
 import { UiIcon } from './uiIcons'
 import { AgentTurnCard } from './AgentTurnCard'
 import { AgentContextBar } from './AgentContextBar'
+import { AgentThread } from './AgentThread'
+import { AgentProfiles } from './AgentProfiles'
 import { AgentMarkdown } from './agentMarkdown'
 import { slug } from '../agent/turns'
 import { sensitiveLine } from '../agent/policy'
@@ -225,6 +227,7 @@ function AgentBody() {
               </div>
             )
           if (f.kind === 'turn') return <AgentTurnCard key={i} item={f} index={i} />
+          if (f.kind === 'thread') return <AgentThread key={i} item={f} />
           if (f.kind === 'assistant')
             return (
               <div key={i} className="agent-msg agent-assistant">
@@ -259,7 +262,7 @@ function AgentBody() {
               s.answer(false)
             }}
           >
-            <div className="muted">Run these commands? (Enter runs, Esc rejects)</div>
+            <div className="muted">{`${s.pending.from ? `${s.pending.from} asks: ` : ''}Run these commands? (Enter runs, Esc rejects)`}</div>
             <pre>{s.pending.script}</pre>
             {s.pending.sensitive.length > 0 && (
               <div className="agent-sensitive" data-testid="agent-sensitive">
@@ -277,6 +280,11 @@ function AgentBody() {
                 Run
               </button>
             </div>
+            {s.queued > 0 && (
+              <div className="muted agent-small" data-testid="agent-queued">
+                {`${s.queued} more ${s.queued === 1 ? 'step' : 'steps'} of the sub-agents waiting their turn.`}
+              </div>
+            )}
           </div>
         )}
         {s.running && !s.pending && <div className="muted agent-hint">Working…</div>}
@@ -540,6 +548,7 @@ function Settings({ onDone, focusKey = 0 }: { onDone: () => void; focusKey?: num
           </button>
         </div>
       )}
+      <AgentProfiles />
       {server && <ServerUsage />}
       <ExternalAgent />
     </div>

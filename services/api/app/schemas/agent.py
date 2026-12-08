@@ -13,6 +13,8 @@ class AgentStepIn(BaseModel):
     system: str = Field(max_length=40_000)
     messages: list[dict[str, Any]] = Field(max_length=2000)
     tools: list[dict[str, Any]] = Field(default_factory=list, max_length=64)
+    #: Perfil de modelo de un sub-agente (`/ai/profiles`); sin él, el modelo principal.
+    profile: str | None = Field(default=None, min_length=1, max_length=40)
 
 
 class ToolCallOut(BaseModel):

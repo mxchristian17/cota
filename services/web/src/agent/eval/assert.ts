@@ -52,6 +52,8 @@ export type Check =
   | { kind: 'layer'; name: string; color?: string; linetype?: string }
   | { kind: 'scripts'; deny: string }
   | { kind: 'toolErrors'; min?: number; max?: number }
+  /** Veces que se usó una herramienta, también por los sub-agentes (p. ej. `delegate`). */
+  | { kind: 'used'; tool: string; min?: number; max?: number }
   /**
    * Tope de tokens: `turn`, entrada + salida de todo el turno según el proveedor (en el replay, los números
    * del cassette); `result`, el resultado más largo de una herramienta (≈ 4 caracteres por token, medido en vivo).
@@ -241,6 +243,11 @@ function checkToolErrors(c: Extract<Check, { kind: 'toolErrors' }>, env: Env): O
   return { pass: (c.min === undefined || k >= c.min) && (c.max === undefined || k <= c.max), detail: `${k} tool error(s)` }
 }
 
+function checkUsed(c: Extract<Check, { kind: 'used' }>, env: Env): Outcome {
+  const k = env.ctx.tools.filter((t) => t.name === c.tool).length
+  return { pass: (c.min === undefined || k >= c.min) && (c.max === undefined || k <= c.max), detail: `${c.tool} used ${k} time(s)` }
+}
+
 function checkTokens(c: Extract<Check, { kind: 'tokens' }>, env: Env): Outcome {
   const turn = env.ctx.turnTokens ?? 0
   const top = env.ctx.tools.reduce((m, t) => Math.max(m, t.tokens ?? 0), 0)
@@ -274,6 +281,7 @@ const RUNNERS: Record<CheckKind, Runner> = {
   layer: (c, env) => checkLayer(c as Extract<Check, { kind: 'layer' }>, env),
   scripts: (c, env) => checkScripts(c as Extract<Check, { kind: 'scripts' }>, env),
   toolErrors: (c, env) => checkToolErrors(c as Extract<Check, { kind: 'toolErrors' }>, env),
+  used: (c, env) => checkUsed(c as Extract<Check, { kind: 'used' }>, env),
   tokens: (c, env) => checkTokens(c as Extract<Check, { kind: 'tokens' }>, env),
   reply: (c, env) => checkReply(c as Extract<Check, { kind: 'reply' }>, env),
   undo: (c, env) => checkUndo(c as Extract<Check, { kind: 'undo' }>, env),

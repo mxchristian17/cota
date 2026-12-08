@@ -35,28 +35,30 @@ async def agent_step(body: AgentStepIn, user: CurrentUser, session: DbSession, s
     Cada paso deja una línea en `cota.agent` (`agent_service.log_step`), salga bien o no.
     """
     started = time.perf_counter()
-    ai = config_service.get_ai(session, user.id)
+    # Un sub-agente usa el modelo de su perfil; cada paso suyo cuenta en los mismos límites.
+    ai = config_service.get_ai_profile(session, user.id, body.profile) if body.profile else config_service.get_ai(session, user.id)
     if not ai.get("api_key") or not ai.get("model"):
-        agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, outcome="auth")
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No AI provider configured on the server.", headers={"X-Agent-Error": "auth"})
+        agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, outcome="auth", profile=body.profile)
+        detail = "That model profile is not saved on the server." if body.profile else "No AI provider configured on the server."
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail, headers={"X-Agent-Error": "auth"})
     try:
         day = agent_limits.acquire(session, user.id, settings.agent_rate_per_minute, settings.agent_daily_token_budget)
     except agent_limits.LimitExceeded as exc:
-        agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, outcome="limit", limit=exc.kind)
+        agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, outcome="limit", limit=exc.kind, profile=body.profile)
         headers = {"X-Agent-Error": "limit", "Retry-After": str(exc.retry_after)}
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, exc.message, headers=headers) from None
     try:
         out = await agent_service.step(ai, body.system, body.messages, body.tools)
     except Exception as exc:  # noqa: BLE001 — los detalles del proveedor nunca vuelven al cliente
         failure = agent_service.classify_error(exc)
-        agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, outcome=failure.code)
+        agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, outcome=failure.code, profile=body.profile)
         headers = {"X-Agent-Error": failure.code}
         if failure.retry_after:
             headers["Retry-After"] = str(failure.retry_after)
         raise HTTPException(failure.status, failure.message, headers=headers) from None
     usage = out.get("usage") or {}
     agent_limits.add_tokens(session, user.id, day, int(usage.get("input", 0)) + int(usage.get("output", 0)))
-    agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, usage=usage)
+    agent_service.log_step(logger, user_id=user.id, cfg=ai, started=started, usage=usage, profile=body.profile)
     return AgentStepOut(**out)
 
 
