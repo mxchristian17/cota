@@ -124,6 +124,12 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 - The server endpoints `POST /ai/generate` and `POST /ai/generate/stream` and the one-shot generator behind the old
   `PROMPT` box. `GET/PUT /ai/config` stays: the agent's server mode uses it.
 
+### Security
+- Development dependencies of `services/web` (ESLint tooling only, not in the app bundle): `cross-spawn` 7.0.6 →
+  7.1.2 (GHSA-ghv9-86vm-4v8m, command injection on Windows when spawning batch files) and `minimatch` 10.2.6 → 11.0.11
+  (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4), the latter through `"overrides": { "minimatch@^10": "^11.0.8" }`.
+  `npm audit` reports 0 vulnerabilities.
+
 ## [2.53.0] — 2026-12-01
 
 ### Added
