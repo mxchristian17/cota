@@ -29,7 +29,7 @@ import type { Pt, Vec3 } from '../core/math'
 import type { PreviewShape } from '../core/preview'
 import { isWorldUcs, normalizeUcs, sameUcs, ucsToDef, WORLD_UCS, type Ucs } from '../core/ucs'
 import { paneKeyOf, paneState, paperCams } from '../render/viewMemory'
-import { clearViewLayers, endIsolation, isHidden } from '../core/editing/isolation'
+import { clearViewLayers, endIsolation, hideIds, isHidden } from '../core/editing/isolation'
 import { touchConfig } from '../render/touchGesture'
 import type { BlockDef, SavedViews } from '../core/document/types'
 import { DEFAULT_PALETTE, normalizePalette, type PaletteState } from '../core/ui/palette'
@@ -76,7 +76,7 @@ import { fieldContextFor, resolveFieldTexts } from '../core/fields/context'
 import { exportObj, importObj, type ObjMesh } from '../core/io/obj'
 import { exportDxf, importDxf, type DxfEntitySpec, type DxfImportResult, type DxfLinetypeOptions } from '../core/io/dxf'
 import type { StepReadResult } from '../core/io/stepRead'
-import type { StepSolid } from '../core/io/stepWrite'
+import { stepAssemblyOf } from '../core/io/stepTree'
 import { solidsAsAcis } from '../render/acisExport'
 import { attachXref, xrefCandidates, xrefsOf } from '../core/io/xref'
 import { cadReadsInFlight, dwgErrorMessage, dwgVersion, dxfTextToDwg, importCadInWorker } from '../core/io/dwg'
@@ -98,7 +98,7 @@ import {
 } from '../core/io/fileSystem'
 import { CLOUD_ENABLED } from '../core/io/backend'
 import { idbDelete, idbGet, idbSet } from '../core/io/idb'
-import { DRAWING_EXT, DRAWING_EXTS, isBackupFile, isDrawingFile, splitDrawingPath, drawingFileName, joinPath, sanitizeSegment } from '../core/io/paths'
+import { DRAWING_EXT, DRAWING_EXTS, isBackupFile, isDrawingFile, splitDrawingPath, drawingFileName, joinPath, sanitizeSegment, stripExtension } from '../core/io/paths'
 import { selectableEntities } from '../core/commands/selectionSets'
 import { DEFAULT_FLATSHOT, flatshotItems, type FlatshotOptions } from '../core/projection/flatshot'
 import { alignDrawingViews, anchorOrigin, isDrawingView, isShaded, showsHidden, viewBlockEntities } from '../core/drawing/views'
@@ -464,6 +464,8 @@ export interface AppState {
   exportPdf: () => void
   plotOpen: boolean
   qselectOpen: boolean
+  /** Diálogo ASSEMBLY (estructura y lista de piezas). */
+  assemblyOpen: boolean
   /** Diálogo SCRIPT (multicomandos): texto inicial y si viene de un enlace compartido; null = cerrado. */
   scriptDialog: { text: string; shared: boolean } | null
   openScript: (text?: string, shared?: boolean) => void
@@ -499,6 +501,10 @@ export interface AppState {
   undoAgentTurn: (m: AgentUndoMark) => boolean
   openQselect: () => void
   closeQselect: () => void
+  openAssembly: () => void
+  closeAssembly: () => void
+  /** Desde el diálogo ASSEMBLY: seleccionar, aislar u ocultar esos objetos, o mostrar todo; cierra el diálogo. */
+  assemblyAct: (action: 'select' | 'isolate' | 'hide' | 'show', ids: string[]) => void
   /** QSELECT ▸ OK: deja seleccionados esos objetos (o los suma a la selección actual). */
   applyQselect: (ids: string[], append: boolean) => void
   /** Opciones del último PLOT del modelo (se recuerdan en la sesión). */
@@ -1575,6 +1581,7 @@ export const useStore = create<AppState>((set, get) => {
     setViewportLayout: (n) => get().setViewportLayout(n),
     exportPdf: () => get().exportPdf(),
     qselect: () => get().openQselect(),
+    assembly: () => get().openAssembly(),
     script: () => get().openScript(),
     solidMesh: (e) => (e.type === 'SOLID3D' ? solidMesh(e.props) : e.type === 'MESH3D' ? e.props : null),
     solidVolume: (e) => (e.type === 'SOLID3D' ? exactSolidVolume(e.props) : null),
@@ -2089,6 +2096,7 @@ export const useStore = create<AppState>((set, get) => {
     plotOpen: false,
     plotSettings: { ...DEFAULT_PLOT },
     qselectOpen: false,
+    assemblyOpen: false,
     scriptDialog: null,
     openScript: (text = '', shared = false) => set({ scriptDialog: { text, shared } }),
     closeScript: () => set({ scriptDialog: null }),
@@ -2212,6 +2220,21 @@ export const useStore = create<AppState>((set, get) => {
       return list.length
     },
     openQselect: () => set({ qselectOpen: true }),
+    openAssembly: () => set({ assemblyOpen: true }),
+    closeAssembly: () => set({ assemblyOpen: false }),
+    assemblyAct: (action, ids) => {
+      if (action === 'show') print(endIsolation() ? 'Object isolation ended.' : 'No objects are isolated or hidden.')
+      else if (action === 'hide') {
+        hideIds(ids)
+        print(`${ids.length} object(s) hidden.`)
+      } else if (action === 'isolate') {
+        const keep = new Set(ids)
+        hideIds(doc.entities.filter((e) => !keep.has(e.id)).map((e) => e.id))
+        print(`${ids.length} object(s) isolated.`)
+      } else print(`${ids.length} object(s) selected.`)
+      set({ assemblyOpen: false, selection: action === 'select' ? ids : [] })
+      bump()
+    },
     closeQselect: () => set({ qselectOpen: false }),
     applyQselect: (ids, append) => {
       const next = append ? mergeSelection(get().selection, ids) : ids
@@ -3544,26 +3567,12 @@ export const useStore = create<AppState>((set, get) => {
         print(`<Exported "${name}">`)
       }
       if (format === 'STEP') {
-        // Los sólidos del modelo (o del bloque abierto) con sus formas exactas: cada uno con el nombre del bloque de su
-        // inserción (o «Solid n») y su color.
-        const solids: StepSolid[] = []
-        let meshes = 0
-        let loose = 0
-        const rgb = (e: Entity): [number, number, number] | undefined => {
-          const c = e.color?.startsWith('#') ? e.color : doc.layers.find((l) => l.id === e.layer)?.color
-          return c && /^#[0-9a-f]{6}$/i.test(c) ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255) as [number, number, number] : undefined
-        }
-        for (const top of doc.editingBlock ? doc.entities : doc.modelEntities) {
-          const inner = expandEntities([top], doc.blocks).filter((e) => e.type === 'SOLID3D' || e.type === 'MESH3D')
-          const own = inner.filter((e): e is Entity & { type: 'SOLID3D' } => e.type === 'SOLID3D')
-          meshes += inner.length - own.length
-          const name = top.type === 'INSERT' ? top.props.name : null
-          own.forEach((e, i) => {
-            const color = rgb(e)
-            solids.push({ props: e.props, name: name ? (own.length > 1 ? `${name} ${i + 1}` : name) : `Solid ${++loose}`, ...(color ? { color } : {}) })
-          })
-        }
-        if (!solids.length) {
+        // El ensamble del modelo (o del bloque abierto) con sus formas exactas: un componente por inserción, las piezas
+        // compartidas por sus instancias, con nombres y colores; los sólidos sueltos, «Solid n».
+        const asm = stepAssemblyOf(doc.editingBlock ? doc.entities : doc.modelEntities, doc.blocks, doc.layers, stripExtension(docName.replace(/\.(step|stp|dwg)$/i, '')))
+        const { meshes, baked } = asm
+        const trees = [...asm.defs.flatMap((d) => d.solids), ...asm.loose].map((x) => x.props)
+        if (!trees.length) {
           print(`Nothing to export (no 3D solids for STEP${meshes ? `; ${meshes} mesh(es) are not solids` : ''}).`)
           return
         }
@@ -3571,9 +3580,9 @@ export const useStore = create<AppState>((set, get) => {
           print('STEP export needs the exact solids kernel (SOLIDKERNEL OCCT).')
           return
         }
-        print(`Writing STEP (${solids.length} solid(s))…`)
+        print(`Writing STEP (${asm.roots.length ? `${asm.defs.length} block(s), ${asm.roots.length + asm.loose.length} component(s)` : `${asm.loose.length} solid(s)`})…`)
         void import('../core/io/stepExact')
-          .then(({ writeStepFile }) => writeStepFile(solids, brepSourcesOf(solids.map((x) => x.props)) ?? {}, doc.units, unitToMm(doc.units)))
+          .then(({ writeStepFile }) => writeStepFile(asm, brepSourcesOf(trees) ?? {}, doc.units, unitToMm(doc.units)))
           .then((r) => {
             if (!r.written) {
               print('STEP export failed: the exact kernel could not build any of the solids.')
@@ -3581,7 +3590,9 @@ export const useStore = create<AppState>((set, get) => {
             }
             download(r.step, 'step', 'model/step')
             const left = [r.failed ? `${r.failed} solid(s) the exact kernel could not build` : '', meshes ? `${meshes} mesh(es) (STEP carries solids only)` : ''].filter(Boolean)
-            print(`${r.written} solid(s) written as exact STEP solids${left.length ? `; left out: ${left.join(', ')}` : ''}.`)
+            const shape = r.instances ? ` in an assembly of ${r.parts} part(s)` : ''
+            const flat = baked ? `; ${baked} insert(s) with scale or mirror written as plain parts` : ''
+            print(`${r.written} solid(s) written as exact STEP solids${shape}${flat}${left.length ? `; left out: ${left.join(', ')}` : ''}.`)
           })
           .catch((err) => print(`STEP export failed: ${err instanceof Error ? err.message : String(err)}`))
         return

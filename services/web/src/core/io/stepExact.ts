@@ -1,7 +1,7 @@
 import type { BrepSource } from '../document/types'
 import type { StepReply, StepRequest } from './step.worker'
 import type { StepReadOptions, StepReadResult } from './stepRead'
-import type { StepSolid } from './stepWrite'
+import type { StepAssembly } from './stepTree'
 import type { LengthUnit } from 'occt-wasm'
 
 /** Unidad del STEP para las unidades del dibujo (`DocumentData.units`); desconocida = mm. */
@@ -49,12 +49,12 @@ export async function readStepFile(data: ArrayBuffer, opts: StepReadOptions = {}
   return r.result
 }
 
-/** STEP de unos sólidos con sus formas exactas, en las unidades del dibujo. */
+/** STEP del ensamble del dibujo (`stepAssemblyOf`) con sus formas exactas, en las unidades del dibujo. */
 export async function writeStepFile(
-  solids: StepSolid[],
+  asm: StepAssembly,
   models: Record<string, BrepSource>,
   units: string,
   mmPerUnit: number,
-): Promise<{ step: string; written: number; failed: number }> {
-  return run<Extract<StepReply, { kind: 'write' }>>({ kind: 'write', solids, models, unit: STEP_UNIT[units] ?? 'mm', mmPerUnit })
+): Promise<{ step: string; written: number; failed: number; parts: number; instances: number }> {
+  return run<Extract<StepReply, { kind: 'write' }>>({ kind: 'write', asm, models, unit: STEP_UNIT[units] ?? 'mm', mmPerUnit })
 }

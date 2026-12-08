@@ -1,6 +1,6 @@
 # Insert commands
 
-Commands of the **Insert** menu: blocks, drawing views of the 3D model, layouts, fields and images.
+Commands of the **Insert** menu: blocks, assemblies, drawing views of the 3D model, layouts, fields and images.
 
 ## INSERT
 
@@ -90,6 +90,58 @@ Closes the Block Editor and returns to the model with the view it had before.
 
 1. If there are unsaved changes: `Save changes to block "NAME"? [Save/Discard] <Save>:`. **Discard** puts the block
    back as it was when it was opened or last saved.
+
+## ASSEMBLY
+
+Opens the **Assembly** dialog: the structure of the assembly in the drawing and its parts list. An assembly is made of
+blocks with 3D solids and their block references (like the ones a STEP file opens with): each block reference is a
+component, and a block with block references inside is a subassembly.
+
+**Aliases** `ASM` · **Menu** Insert › Assemblies
+
+**Steps**
+
+1. **Structure** tab: one row per top-level component (block reference with 3D content) and one for the loose solids.
+   The arrow opens a component: its own components, grouped by block with their quantity (`×4`), down to the last
+   level, with the solids per unit.
+2. Pick a row and choose **Select** (selects it), **Isolate** (leaves only it in view), **Hide** (hides it) or **Show
+   all** (ends the isolation, as `UNISOLATEOBJECTS`). The dialog closes and the command line says how many objects
+   changed.
+3. **Parts list** tab: each block with solids, with its total quantity (nested references multiplied by those of
+   their parent), its type (part or assembly) and its solids per unit, plus the loose solids. **Download CSV** saves
+   it as `NAME-parts.csv` with the columns `Item,Name,Type,Quantity,Solids per unit`.
+
+**Notes**
+
+- A nested component acts on the top-level block reference that contains it: isolating a bolt inside a subassembly
+  isolates that whole subassembly.
+- Blocks with no 3D content (2D symbols, the title block) and drawing views are left out of the structure and the
+  parts list; `BCOUNT` counts them.
+- In the Block Editor, the dialog shows the block being edited.
+- `EXPORT STEP` writes this same structure: see [EXPORT](file.md#export).
+
+## BCOUNT
+
+Counts the block references of each block in the selection or the whole drawing, nested ones included: each nested
+reference counts once per reference of its parent.
+
+**Aliases** none · **Menu** Insert › Assemblies
+
+**Steps**
+
+1. `Select objects or [All] <All>:` Select the objects and press <kbd>Enter</kbd>, or press <kbd>Enter</kbd> (or
+   `All`) for the whole current space.
+
+Cota prints a `Block` / `Count` table and the total, for example:
+
+```text
+Block    Count
+-------  -----
+Support  2
+Box      5
+Shaft    2
+3 block(s), 9 reference(s) in all.
+```
 
 ## NOTE
 

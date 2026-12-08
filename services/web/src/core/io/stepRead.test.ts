@@ -6,8 +6,11 @@ import { pointMap } from '../editing/block'
 import type { Affine } from '../geom/affine'
 import type { DxfEntitySpec } from './dxf'
 import { insertOfMatrix, readStepExact, type StepReadResult } from './stepRead'
-import { writeStepExact } from './stepWrite'
-import type { SolidProps } from '../document/types'
+import { writeStepAssembly, writeStepExact } from './stepWrite'
+import type { BlockDef, Entity, Layer, SolidProps } from '../document/types'
+import { expandEntities } from '../editing/block'
+import { brepOfSolid } from '../occt/occtEval'
+import { stepAssemblyOf } from './stepTree'
 
 let k: OcctKernel
 beforeAll(async () => {
@@ -196,5 +199,171 @@ describe('STEP exacto', () => {
     expect(r.blocks![0].entities[0].color).toBe('#800000')
     expect(placed(r).map((g) => g.color)).toEqual(['#800000', '#800000'])
     expect(r.stats).toEqual({ models: 1, solids: 2, inserts: 3 })
+  })
+  it('una pieza de varios sólidos con un color: OpenCascade lo deja en sus sólidos y vuelven con él (también suelta)', () => {
+    const dos = () => k.makeCompound([k.makeBox(1, 2, 3), k.translate(k.makeCylinder(1, 5), 10, 0, 0)])
+    const doc = k.createXCAFDocument()
+    const part = doc.addShape(dos(), { name: 'Dos', color: [1, 0, 0] })
+    const root = doc.addShape(k.makeCompound([]), { name: 'Top' })
+    const shape = doc.getLabelInfo(part).shapeHandle!
+    doc.addChild(root, shape, { location: { tz: 10 } })
+    doc.addChild(root, shape, { location: { tz: 20 }, color: [0, 1, 0] })
+    const step = doc.exportSTEP()
+    doc.close()
+    const r = readStepExact(k, step)
+    expect(r.blocks!.map((b) => [b.name, b.entities.map((e) => e.color)])).toEqual([['Dos', ['#ff0000', '#ff0000']]])
+    // El color de la pieza gana al de la instancia (como un sólido con color propio dentro de un bloque).
+    expect(placed(r).map((g) => g.color)).toEqual(['#ff0000', '#ff0000', '#ff0000', '#ff0000'])
+    // Un archivo de una sola pieza de dos sólidos: sueltos, con su color.
+    const one = k.createXCAFDocument()
+    one.addShape(dos(), { name: 'Dos', color: [0, 0, 1] })
+    const solo = readStepExact(k, one.exportSTEP())
+    one.close()
+    expect(solo.entities.map((e) => [e.type, e.color])).toEqual([
+      ['SOLID3D', '#0000ff'],
+      ['SOLID3D', '#0000ff'],
+    ])
+  })
+
+  it('un ensamble con una pieza de su mismo nombre en su lugar: es el contenido propio de su bloque', () => {
+    const doc = k.createXCAFDocument()
+    const caja = doc.addShape(k.makeBox(1, 1, 1), { name: 'Caja' })
+    const sop = doc.addShape(k.makeCompound([]), { name: 'Soporte' })
+    doc.addChild(sop, k.makeBox(5, 5, 1), { name: 'Soporte' })
+    doc.addChild(sop, doc.getLabelInfo(caja).shapeHandle!, { name: 'Caja:1', location: { tz: 1 } })
+    const root = doc.addShape(k.makeCompound([]), { name: 'Top' })
+    const s = doc.getLabelInfo(sop).shapeHandle!
+    doc.addChild(root, s, { location: { tx: 10 } })
+    doc.addChild(root, s, { location: { tx: 20 } })
+    const step = doc.exportSTEP()
+    doc.close()
+    const r = readStepExact(k, step)
+    expect(r.blocks!.map((b) => [b.name, b.entities.map((e) => e.type)])).toEqual([
+      ['Caja', ['SOLID3D']],
+      ['Soporte', ['SOLID3D', 'INSERT']],
+    ])
+    expect(r.stats).toEqual({ models: 2, solids: 4, inserts: 3 })
+    expect(placed(r).map((g) => g.box[0])).toEqual([10, 10, 20, 20].map((v) => expect.closeTo(v, 9)))
+  })
+})
+
+describe('EXPORT STEP con ensamble', () => {
+  const lay = (id: string, color: string): Layer => ({ id, name: id, color, lineWeight: 0, lineType: 'Continuous', locked: false, visible: true, printable: true })
+  const LAYERS = [lay('0', '#ffffff'), lay('L1', '#00ff00')]
+  let seq = 0
+  const solid = (props: SolidProps, more: Partial<Entity> = {}): Entity => ({ id: `s${++seq}`, type: 'SOLID3D', layer: '0', props, ...more }) as Entity
+  const insert = (name: string, p: Partial<InsertProps> = {}, more: Partial<Entity> = {}): Entity =>
+    ({ id: `i${++seq}`, type: 'INSERT', layer: '0', props: { name, position: [0, 0, 0], scale: [1, 1, 1], rotation: 0, ...p }, ...more }) as Entity
+  /** Orden por centro, redondeado (dos sólidos en la misma X no se cruzan por el ruido de la cuenta). */
+  const byCenter = (a: { c: number[] }, b: { c: number[] }): number => {
+    const d = a.c.map((v, i) => Math.round(v * 1000) - Math.round(b.c[i] * 1000)).find((x) => x !== 0)
+    return d ?? 0
+  }
+  const com = (s: ReturnType<OcctKernel['makeBox']>, f = 1): number[] => {
+    const p = k.getCenterOfMass(s)
+    return [p.x * f, p.y * f, p.z * f]
+  }
+  const BOX = (w: number, d: number, h: number, o: Vec3 = [0, 0, 0]): SolidProps => ({ op: 'BOX', origin: o, width: w, depth: d, height: h })
+  const blocks: BlockDef[] = [
+    { name: 'Caja', entities: [solid(BOX(10, 20, 30), { color: '#ff0000' })] },
+    { name: 'Eje', entities: [solid({ op: 'CYLINDER', base: [0, 0, 0], radius: 3, height: 40, segments: 32 } as SolidProps, { color: 'BYBLOCK' })] },
+    // Un subensamble con un sólido propio (en la capa L1), una caja y un eje «por bloque».
+    { name: 'Soporte', entities: [solid(BOX(50, 50, 5), { layer: 'L1' }), insert('Caja', { position: [5, 5, 5] }), insert('Eje', { position: [30, 30, 5], rotation: 0.5, normal: [0, 1, 0] }, { color: 'BYBLOCK' })] },
+  ]
+  const entities: Entity[] = [
+    insert('Soporte', { position: [100, 0, 0], rotation: 0.3 }),
+    insert('Soporte', { position: [0, 200, 0], rotation: 0.4, normal: [1, 0, 0] }, { color: '#ffff00' }),
+    insert('Caja', { position: [-50, 0, 0] }),
+    insert('Caja', { position: [-50, 100, 0], rotation: Math.PI / 2 }),
+    insert('Caja', { position: [0, -80, 10], normal: [0, 0, -1] }),
+    solid(BOX(5, 5, 5, [300, 0, 0])),
+  ]
+  /** Los sólidos del dibujo en el mundo: volumen, centro de masa y color que se ve (sin color propio, el de su capa). */
+  const world = (list: Entity[], defs: BlockDef[]) =>
+    expandEntities(list, defs)
+      .filter((e): e is Entity & { type: 'SOLID3D' } => e.type === 'SOLID3D')
+      .map((e) => {
+        const s = k.fromBREP(brepOfSolid(k, e.props).brep)
+        return { volume: k.getVolume(s), c: com(s), color: e.color?.startsWith('#') ? e.color : LAYERS.find((l) => l.id === e.layer)!.color }
+      })
+      .sort(byCenter)
+  /** Lo mismo de lo leído (en mm; sin color, el de la capa 0). */
+  const read = (r: StepReadResult, scale = 1) => {
+    const out: Array<{ volume: number; c: number[]; color: string }> = []
+    const walk = (list: DxfEntitySpec[], m: Affine, color?: string) => {
+      for (const e of list) {
+        if (e.type === 'INSERT') {
+          const ins = e.props as InsertProps
+          walk(r.blocks!.find((b) => b.name === ins.name)!.entities, mul(m, insertMatrix(ins)), e.color === 'BYBLOCK' ? color : e.color)
+        } else if (e.type === 'SOLID3D') {
+          const leaf = e.props as BrepProps
+          const s = k.transform(k.fromBREPBinary(r.breps![leaf.ref].bytes), leaf.m ? mul(m, leaf.m as Affine) : m)
+          out.push({ volume: k.getVolume(s) * scale ** 3, c: com(s, scale), color: (e.color === 'BYBLOCK' ? color : e.color) ?? '#ffffff' })
+        }
+      }
+    }
+    walk(r.entities, I)
+    return out.sort(byCenter)
+  }
+
+  it('ida y vuelta: árbol, instancias, ubicaciones, nombres y colores; una definición por bloque', () => {
+    const asm = stepAssemblyOf(entities, blocks, LAYERS, 'maquina')
+    const out = writeStepAssembly(k, asm)
+    expect(out).toMatchObject({ written: 10, failed: 0, parts: 4, instances: 9 })
+    // Piezas compartidas: un producto por bloque (más la pieza propia de Soporte, el sólido suelto y la raíz).
+    expect(out.step.match(/PRODUCT\('/g)).toHaveLength(6)
+    expect(out.step.match(/NEXT_ASSEMBLY_USAGE_OCCURRENCE\(/g)).toHaveLength(9)
+    const r = readStepExact(k, out.step)
+    expect(r.blocks!.map((b) => [b.name, b.entities.map((e) => (e.type === 'INSERT' ? (e.props as InsertProps).name : e.type))])).toEqual([
+      ['Caja', ['SOLID3D']],
+      ['Eje', ['SOLID3D']],
+      ['Soporte', ['SOLID3D', 'Caja', 'Eje']],
+      ['Solid 1', ['SOLID3D']],
+    ])
+    expect(r.entities.map((e) => (e.props as InsertProps).name)).toEqual(['Soporte', 'Soporte', 'Caja', 'Caja', 'Caja', 'Solid 1'])
+    expect(r.stats).toEqual({ models: 4, solids: 10, inserts: 8 })
+    const want = world(entities, blocks)
+    const got = read(r)
+    expect(got).toHaveLength(10)
+    got.forEach((g, i) => {
+      expect(g.volume / want[i].volume, `sólido ${i}`).toBeCloseTo(1, 6)
+      g.c.forEach((v, j) => expect(v, `sólido ${i} centro ${j}`).toBeCloseTo(want[i].c[j], 6))
+      expect(g.color, `sólido ${i}`).toBe(want[i].color)
+    })
+    // Leer → exportar → leer da lo mismo.
+    const again = readStepExact(k, writeStepAssembly(k, asm).step)
+    expect(again.stats).toEqual(r.stats)
+    expect(again.blocks!.map((b) => b.name)).toEqual(r.blocks!.map((b) => b.name))
+  })
+
+  it('inserciones con escala o simetría: piezas sueltas en su lugar', () => {
+    const list = [insert('Caja', { position: [0, 0, 0], scale: [2, 2, 2] }), insert('Caja', { position: [0, 0, 100], scale: [1, 1, -1] }), insert('Caja', { position: [500, 0, 0] })]
+    const asm = stepAssemblyOf(list, blocks, LAYERS, 'x')
+    expect(asm.baked).toBe(2)
+    const r = readStepExact(k, writeStepAssembly(k, asm).step)
+    expect(r.entities.map((e) => (e.props as InsertProps).name)).toEqual(['Caja', 'Caja (2)', 'Caja (3)'])
+    const got = read(r)
+    const want = world(list, blocks)
+    got.forEach((g, i) => {
+      expect(g.volume / want[i].volume).toBeCloseTo(1, 6)
+      g.c.forEach((v, j) => expect(v).toBeCloseTo(want[i].c[j], 6))
+    })
+  })
+
+  it('en metros: sale en metros, con las ubicaciones escaladas', () => {
+    const m = [insert('Caja', { position: [1, 2, 3], rotation: 0.3 })]
+    const asm = stepAssemblyOf(m, [{ name: 'Caja', entities: [solid(BOX(0.1, 0.2, 0.3))] }], LAYERS, 'x')
+    const out = writeStepAssembly(k, asm, { unit: 'm', mmPerUnit: 1000 })
+    expect(out.step).toMatch(/SI_UNIT\(\.MILLI\.,\.METRE\.\)|SI_UNIT\(\$,\.METRE\.\)/)
+    const [g] = read(readStepExact(k, out.step, { scale: 1 / 1000 }))
+    const [w] = world(m, [{ name: 'Caja', entities: [solid(BOX(0.1, 0.2, 0.3))] }])
+    g.c.forEach((v, j) => expect(v).toBeCloseTo(w.c[j], 9))
+    expect(g.volume).toBeCloseTo(w.volume, 9)
+  })
+
+  it('una pieza de dos sólidos con un color vuelve con él en los dos', () => {
+    const two: BlockDef[] = [{ name: 'Dos', entities: [solid(BOX(1, 1, 1), { color: '#00ffff' }), solid(BOX(1, 1, 1, [5, 0, 0]), { color: '#00ffff' })] }]
+    const r = readStepExact(k, writeStepAssembly(k, stepAssemblyOf([insert('Dos'), insert('Dos', { position: [0, 9, 0] })], two, LAYERS, 'x')).step)
+    expect(r.blocks!.map((b) => [b.name, b.entities.map((e) => e.color)])).toEqual([['Dos', ['#00ffff', '#00ffff']]])
   })
 })
