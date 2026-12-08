@@ -111,7 +111,7 @@ export class BrepRenders {
     const d = brepDisplay(p.ref)
     if (!d) requestBrepDisplay(p.ref)
     if (!d && !kernel) return null
-    const key = `${kernel ? 'k' : 'm'}${d ? 'e' : ''}|${p.ref}|${p.m?.join(',') ?? ''}|${origin.join(',')}`
+    const key = BrepRenders.key(p, origin, kernel, !!d)
     let r = this.cur.get(key) ?? this.prev.get(key)
     if (!r) {
       const flip = !!p.m && affineDet(p.m) < 0
@@ -124,5 +124,18 @@ export class BrepRenders {
     }
     this.cur.set(key, r)
     return r
+  }
+
+  /**
+   * Lo que ya se dibujó de la pieza en esta pasada (o en la anterior), sin calcular nada: las siluetas usan la
+   * misma malla que los lotes y no guardan otra.
+   */
+  peek(p: BrepProps, origin: Vec3, kernel: OcctMesh | null): BrepRender | null {
+    const key = BrepRenders.key(p, origin, kernel, !!brepDisplay(p.ref))
+    return this.cur.get(key) ?? this.prev.get(key) ?? null
+  }
+
+  private static key(p: BrepProps, origin: Vec3, kernel: OcctMesh | null, display: boolean): string {
+    return `${kernel ? 'k' : 'm'}${display ? 'e' : ''}|${p.ref}|${p.m?.join(',') ?? ''}|${origin.join(',')}`
   }
 }
