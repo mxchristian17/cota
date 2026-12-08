@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.55.0] — 2026-12-08
+
 ### Added
 - **Sub-agents for the modeling agent**: with at least one model profile, the agent can hand independent parts of
   the work to sub-agents with the new `delegate` tool. Up to 3 run at once, one level deep (they cannot delegate or
