@@ -431,6 +431,15 @@ export const zoomVarCommands: Command[] = [
     },
   },
   {
+    name: 'BLOCKEXPORT',
+    aliases: [],
+    description: 'Blocks in a saved DWG/DXF: 0 = native blocks, attributes and layouts; 1 = exploded (as before)',
+    async run(ctx) {
+      const k = await askKeyword(ctx, `Enter new value for BLOCKEXPORT [0/1] <${sysvars.BLOCKEXPORT}>: `, ['0', '1'], String(sysvars.BLOCKEXPORT))
+      if (k === '0' || k === '1') sysvars.BLOCKEXPORT = k === '1' ? 1 : 0
+    },
+  },
+  {
     name: 'ZOOMWHEEL',
     aliases: [],
     description: 'Mouse wheel direction: 0 = forward zooms in, 1 = forward zooms out',

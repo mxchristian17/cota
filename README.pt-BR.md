@@ -61,8 +61,6 @@ Cada exemplo vem com seu arquivo `.cota` e os comandos usados: veja os [exemplos
 
 - **Sem histórico paramétrico nem restrições de esboço** por enquanto: os sólidos são editados diretamente.
 - **Sem montagens com juntas ou movimento** ainda (planejado).
-- **A exportação DWG e DXF** explode os blocos e deixa os layouts de fora (planejado). Detalhes em
-  [cobertura DWG e DXF](docs/dwg-coverage.md).
 - **O painel de agentes de IA está em beta.** Confira a geometria que ele propõe.
 
 Se algo disso te impede, conte em [Discussions](https://github.com/mxchristian17/cota/discussions): ajuda a decidir

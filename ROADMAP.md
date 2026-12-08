@@ -15,7 +15,7 @@ discussion.
 | done | **3D solids from DWG/DXF with faces**: 3DSOLID, REGION and BODY open as meshes of their faces, read from their ACIS model (2.15.0); since 2.50.0 they open as exact solids you can fillet, subtract and measure, and since 2.51.0 EXPORT DWG/DXF writes them back as ACIS solids. |
 | done | **WIPEOUT masks** from DWG/DXF: they cover what is under them and are exported back as WIPEOUT (2.23.0). |
 | done | **Blocks from DXF/DWG as Cota blocks**: named blocks open as block definitions and each `INSERT` as an insert, with its attribute values (invisible and constant ones included), nested blocks, scale, rotation and extrusion; anonymous blocks, external references and inserts whose attributes were moved are expanded as before (2.44.0). |
-| planned | Blocks and layouts on DXF/DWG export (today inserts are expanded and layouts stay out). Full list in [DWG and DXF coverage](docs/dwg-coverage.md). |
+| done | **DWG export: blocks and layouts**: `EXPORT DWG` and `EXPORT DXF` keep native blocks (nested and unused ones too) with their inserts and attribute values, and every layout with its paper, margins, title block and viewports, so the file opens in another CAD program with the same structure and comes back the same when reopened in Cota; `BLOCKEXPORT 1` explodes them as before. Full list in [DWG and DXF coverage](docs/dwg-coverage.md) (2.56.0). |
 | planned | STEP/IGES: test the import with real-world parts and assemblies; keep the assembly tree. |
 | done | **STEP with exact solids**: STEP files open as exact solids with their assembly tree, names and colors, and `EXPORT STEP` writes the solids of the drawing (2.52.0). |
 

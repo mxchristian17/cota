@@ -151,7 +151,12 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
 
 ## Files and storage
 
-- `core/io/dxf*.ts` and `core/io/obj.ts` read and write DXF and OBJ in the browser.
+- `core/io/dxf*.ts` and `core/io/obj.ts` read and write DXF and OBJ in the browser. The DXF writer produces R2000
+  with handles: `core/io/dxfStructure.ts` builds the block records, the BLOCKS section, the layout dictionary and the
+  handle and owner of every record, so blocks go as BLOCK/INSERT with their attributes and each layout as a LAYOUT
+  with its paper space and VIEWPORTs. DWG is written from that DXF in the browser (`dxfTextToDwg` in
+  `core/io/dwg.ts`), with the LibreDWG conversion on the server as a fallback. The store picks native blocks and
+  layouts or the expanded drawing with `BLOCKEXPORT`.
 - `core/io/fileSystem.ts` uses the File System Access API for a working folder on disk.
 - `core/io/apiClient.ts` talks to the server same-origin under `/api` (the Vite dev server or Nginx proxies it),
   so no CORS setup is needed. `core/io/backend.ts` turns the server features off when the app is built with

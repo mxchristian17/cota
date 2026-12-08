@@ -468,13 +468,13 @@ test.describe('Abrir un DWG de referencia', () => {
       return readFileSync(await (await file).path(), 'utf8')
     }
     const text = await exported()
-    expect(text).toContain('3DSOLID\n100\nAcDbEntity')
+    expect(text).toMatch(/3DSOLID\n5\n[0-9A-F]+\n330\n[0-9A-F]+\n100\nAcDbEntity/) // con su handle y su dueño
     expect(text).not.toContain('3DFACE')
     expect(text).toContain('XLINE')
     await cmd(page, 'SOLIDEXPORT', '0')
     // Como una malla de caras (POLYLINE 70 = 64), no un 3DFACE por cara.
     const faces = await exported()
-    expect(faces).toMatch(/\nPOLYLINE\n8\n[^\n]+\n(?:\d+\n[^\n]+\n)*?70\n64\n/)
+    expect(faces).toMatch(/\nPOLYLINE\n5\n[0-9A-F]+\n330\n[0-9A-F]+\n8\n[^\n]+\n(?:\d+\n[^\n]+\n)*?70\n64\n/)
     expect(faces).not.toContain('3DFACE')
     expect(faces).not.toContain('3DSOLID')
   })

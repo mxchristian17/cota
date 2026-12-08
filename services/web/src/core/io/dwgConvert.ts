@@ -54,9 +54,26 @@ function readLwDisplayFlag(): void {
   proto.cotaLwDisplay = true
 }
 
+/**
+ * acad-ts 3.6 lleva los ATTRIB por la transformación de su inserción al armar cada INSERT leído
+ * (`CadInsertTemplate._build` → `applyAttributeTransform`), pero en el DWG y en el DXF ya están en el mundo: quedaban
+ * corridos, escalados y girados como su inserción, otra vez en cada lectura, y el importador desarmaba la
+ * inserción con los textos fuera de lugar. Mientras se lee, no se transforman.
+ */
+export function withAttributesInPlace<R>(read: () => R): R {
+  const proto = Insert.prototype as unknown as { applyAttributeTransform(a: unknown): void }
+  const own = proto.applyAttributeTransform
+  proto.applyAttributeTransform = () => {}
+  try {
+    return read()
+  } finally {
+    proto.applyAttributeTransform = own
+  }
+}
+
 export function convertDwgToDxfBytes(data: ArrayBuffer, light = false): CadConversion {
   readLwDisplayFlag()
-  const doc = DwgReader.readFromStream(data, null)
+  const doc = withAttributesInPlace(() => DwgReader.readFromStream(data, null))
   const solids: ImportedSolids = { refs: [], breps: {} }
   const empty: Record<string, number> = {}
   const wireSolids = solidsAsWires(doc, solids, light, empty)
@@ -71,7 +88,7 @@ export const isBinaryDxf = (b: Uint8Array): boolean => b.length > 18 && new Text
 
 /** DXF binario → DXF de texto (lo lee acad-ts y lo vuelve a escribir). */
 export function binaryDxfToDxfBytes(data: ArrayBuffer, light = false): CadConversion {
-  const doc = DxfReader.readFromStream(new Uint8Array(data))
+  const doc = withAttributesInPlace(() => DxfReader.readFromStream(new Uint8Array(data)))
   const solids: ImportedSolids = { refs: [], breps: {} }
   const empty: Record<string, number> = {}
   const wireSolids = solidsAsWires(doc, solids, light, empty)

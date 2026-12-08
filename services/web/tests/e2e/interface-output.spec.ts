@@ -45,9 +45,16 @@ test.describe('Export from a sheet', () => {
     expect(obj.name).toBe('drawing1.obj')
     expect(obj.text.match(/^v /gm)!.length).toBeGreaterThan(8)
     expect(obj.text).toMatch(/^f /m)
-    // DXF de la hoja: lleva el nombre de la hoja (exportar la siguiente no lo pisa).
+    // DXF: el dibujo entero, con la hoja como LAYOUT y la vista como bloque; con BLOCKEXPORT 1, como antes:
+    // la hoja aplanada con su nombre (exportar la siguiente no lo pisa).
+    const whole = await download(page, 'EXPORT', 'DXF')
+    expect(whole.name).toBe('drawing1.dxf')
+    expect(whole.text).toMatch(/\n0\nLAYOUT\n[^]*\n100\nAcDbLayout\n1\nLayout1\n/)
+    expect(whole.text).toMatch(/\n0\nINSERT\n/)
+    await cmd(page, 'BLOCKEXPORT', '1')
     const dxf = await download(page, 'EXPORT', 'DXF')
     expect(dxf.name).toBe('drawing1-Layout1.dxf')
+    expect(dxf.text).not.toMatch(/\n0\nINSERT\n/)
     // El sombreado de la isométrica: una zona por cara (no un SOLID por triángulo), en el plano y con 7 cifras.
     const shade = await st<{ tris: number }>(page, "const b = s.doc.blocks.find((b) => b.entities.some((e) => e.type === 'SHADE')); const e = b.entities.find((e) => e.type === 'SHADE'); return { tris: (e.props.index ? e.props.index.length / 3 : e.props.tris.length / 9) }")
     const fills = (dxf.text.match(/\n0\n(SOLID|HATCH)\n/g) ?? []).length

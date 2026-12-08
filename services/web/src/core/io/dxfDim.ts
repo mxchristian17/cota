@@ -95,7 +95,8 @@ const inXY = (pr: DimensionProps) => !pr.normal || (Math.abs(pr.normal[0]) < 1e-
 /** Acumula los estilos y los bloques `*Dn` de las cotas exportadas. */
 export class DxfDimWriter {
   private styles = new Map<string, { name: string; vars: DimVars }>()
-  private blocks = ''
+  /** Bloques `*Dn` de las cotas escritas (el contenido, sin el BLOCK/ENDBLK: los arma `exportDxf` con sus handles). */
+  readonly blocks: Array<{ name: string; flags: number; body: string }> = []
   private n = 0
 
   constructor(defs: DimStyleDef[] = []) {
@@ -124,7 +125,7 @@ export class DxfDimWriter {
     if (!NATIVE.has(pr.dimType) || !inXY(pr) || pr.transScale) return null
     const d = dimDisplay(pr)
     const block = `*D${++this.n}`
-    this.blocks += p(0, 'BLOCK') + p(8, '0') + p(2, block) + p(70, 1) + pt(10, [0, 0, 0]) + p(3, block) + dimGeometryDxf(d, '0', true) + p(0, 'ENDBLK') + p(8, '0')
+    this.blocks.push({ name: block, flags: 1, body: dimGeometryDxf(d, '0', true) })
     let type = 0
     let pts = ''
     const [a, b] = pr.points
@@ -183,11 +184,6 @@ export class DxfDimWriter {
     let out = p(0, 'TABLE') + p(2, 'DIMSTYLE') + p(70, this.styles.size)
     for (const st of this.styles.values()) out += dimStyleRecord(st.name, st.vars, dimScaleFactor(st.vars))
     return out + p(0, 'ENDTAB')
-  }
-
-  /** Sección BLOCKS con los bloques de las cotas (vacía si no hay). */
-  blocksSection(): string {
-    return this.blocks ? p(0, 'SECTION') + p(2, 'BLOCKS') + this.blocks + p(0, 'ENDSEC') : ''
   }
 }
 

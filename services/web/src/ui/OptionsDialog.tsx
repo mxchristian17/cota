@@ -49,6 +49,7 @@ const DISPLAY_FIELDS: Field[] = [
   { kind: 'select', key: 'SOLIDKERNEL', label: 'Solids kernel', options: [['OCCT', 'Exact (B-rep)'], ['MESH', 'Mesh']] },
   { kind: 'check', key: 'SOLIDIDLE', label: 'Compute exact solids while idle (imported solids left as meshes)' },
   { kind: 'check', key: 'SOLIDEXPORT', label: 'Save solids in DWG/DXF as ACIS solids (off: as meshes)' },
+  { kind: 'check', key: 'BLOCKEXPORT', label: 'Explode blocks in DWG/DXF (off: blocks and layouts as in the drawing)' },
   { kind: 'select', key: 'SOLIDIMPORT', label: 'Solids of an opened DWG/DXF', options: [[0, 'Ask'], [1, 'Convert all to exact solids'], [2, 'As meshes (convert when selected)']] },
 ]
 
