@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.56.0] — 2026-12-08
+
 ### Added
 - **DWG and DXF export with native blocks**: block definitions are written as blocks (nested ones and unused ones
   too), each insert as an INSERT with its position, scale, rotation and extrusion, attribute definitions as native
