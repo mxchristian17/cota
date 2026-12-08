@@ -45,6 +45,23 @@ describe('ACIS', () => {
     expect(acisIsEmpty(new Uint8Array([65, 83, 77, 32, 66, 105, 110, 97, 114, 121, 70, 105, 108, 101, 52, 0, 1, 2]))).toBe(false)
   })
 
+  it('aristas para dibujar: un círculo chico de una pieza grande sale redondo, no en los 8 lados de sus caras', () => {
+    // Un punto lejos agranda la pieza (como un eje largo y fino): la tolerancia de las caras crece y el círculo de radio
+    // 5 queda en 8 tramos; para dibujarlo, 24 o más, todos sobre el círculo.
+    const recs = acisRecords(SAT.replace('point $-1 55 0 0 #', 'point $-1 55 0 0 #\npoint $-1 1200 0 0 #'))
+    const circle = recs.filter((r) => r.type === 'edge')[2]
+    const { edgePoints } = modelOf(recs)
+    const faces = edgePoints(circle)!
+    const drawn = edgePoints(circle, true)!
+    expect(faces.length - 1).toBe(8)
+    expect(drawn.length - 1).toBeGreaterThanOrEqual(24)
+    for (const p of drawn) expect(Math.hypot(p[0] - 50, p[1], p[2])).toBeCloseTo(5, 9)
+    // En un teléfono, menos (pero más que las caras).
+    const light = modelOf(recs, true).edgePoints(circle, true)!
+    expect(light.length - 1).toBeGreaterThanOrEqual(16)
+    expect(light.length).toBeLessThan(drawn.length)
+  })
+
   it('malla liviana (teléfonos): arcos en menos tramos, con un tope de tramos por vuelta', () => {
     const recs = acisRecords(SAT)
     const [full, light] = [modelOf(recs), modelOf(recs, true)]
