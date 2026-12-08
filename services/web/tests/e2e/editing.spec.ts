@@ -52,12 +52,12 @@ test.describe('Cota editing', () => {
 
   test('clicking an object selects it and shows its properties', async ({ page }) => {
     await drawAndClickRectEdge(page)
-    await expect(page.getByTestId('properties')).toContainText('RECTANGLE')
+    await expect(page.getByTestId('prop-type-filter')).toContainText('Rectangle')
   })
 
   test('ERASE removes the selected object', async ({ page }) => {
     await drawAndClickRectEdge(page)
-    await expect(page.getByTestId('properties')).toContainText('RECTANGLE')
+    await expect(page.getByTestId('prop-type-filter')).toContainText('Rectangle')
     await typeCmd(page, 'ERASE', '') // usa la selección actual, Enter confirma
     await expect(page.locator('.cmd-output')).toContainText('Erased')
   })
@@ -85,7 +85,7 @@ test.describe('Cota editing', () => {
     await page.mouse.down()
     await page.mouse.move(cx + 55 * s, cy + 35 * s, { steps: 8 })
     await page.mouse.up()
-    await expect(page.getByText('2 objects selected.')).toBeVisible()
+    await expect(page.getByTestId('prop-type-filter')).toHaveText('Rectangle (2)')
   })
 
   test('UNDO and REDO report in the command line', async ({ page }) => {
@@ -140,5 +140,5 @@ test('ventana con dos clics (como el CAD clásico): un clic en vacío la abre y 
   const s = box.height / 200
   await page.mouse.click(cx - 40 * s, cy - 40 * s) // vacío: abre la ventana
   await page.mouse.click(cx + 40 * s, cy + 40 * s) // esquina opuesta: selecciona lo que encierra
-  await expect(page.getByTestId('properties')).toContainText('RECTANGLE')
+  await expect(page.getByTestId('prop-type-filter')).toContainText('Rectangle')
 })

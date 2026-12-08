@@ -4,6 +4,34 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.59.0] — 2026-12-08
+
+### Added
+- **Properties palette in the classic CAD style**: a type selector at the top with the count of each type
+  (`All (5)`, `Line (3)`, `Circle (2)`), collapsible categories (*General*, *Geometry*, *Text*, *Pattern*,
+  *Attributes*, *Misc*) and a two-column name/value grid. Pick a type to edit a field of all its objects at once
+  (for example *End X* of three lines); values that differ show `*VARIES*`. Each change is one undo step.
+- *General* adds **Layer** and **Transparency** (0–90 %) to Color, Linetype, Linetype scale and Lineweight, also
+  with several objects selected.
+- New read-only values: Delta X/Y/Z and Angle of a line, Circumference of a circle, Minor radius of an ellipse.
+
+### Changed
+- Nothing editable in the palette is left without effect. Derived values (Length, Diameter, Area, Arc length,
+  **Total angle**, Perimeter, Vertices, a spline's **Degree**…) are read-only, shown in grey; so is the linetype of
+  objects that do not draw one (texts, hatches, regions, points, solids, meshes) and everything on a locked layer.
+- 3D solids show **Solid type** (`Box`, `Union`, `Fillet edge`…) instead of the internal operation name.
+- Yes/No values are chosen from a list. A viewport offers *Custom* scale or view only when it is the current value.
+- Ellipse fields are named *Major radius* and *Radius ratio*.
+- The palette no longer shows the `N objects selected` line: the type selector says it (`Rectangle (2)`).
+
+### Fixed
+- A rejected value (a scale of 0, a negative width…) stayed written in the field although nothing changed: the field
+  now goes back to the current value and the command line says why.
+- Invalid values were accepted: a radius of 0 or less (cut to 0.000001), an ellipse ratio above 1, a revolve angle
+  above 360°, a text height of 0. They now change nothing.
+- Changing the layer from the palette moved objects that were on a locked layer.
+- Confirming a value equal to the current one added an empty undo step.
+
 ## [2.58.0] — 2026-12-08
 
 ### Added

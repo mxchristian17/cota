@@ -29,10 +29,10 @@ const threadField = (list: ThreadInfo[]): PropField => ({
 export type PropField =
   | { key: string; label: string; kind: 'number'; value: number; readOnly?: boolean }
   | { key: string; label: string; kind: 'text'; value: string; readOnly?: boolean }
-  | { key: string; label: string; kind: 'enum'; value: string; options: string[] }
-  | { key: string; label: string; kind: 'bool'; value: boolean }
+  | { key: string; label: string; kind: 'enum'; value: string; options: string[]; readOnly?: boolean }
+  | { key: string; label: string; kind: 'bool'; value: boolean; readOnly?: boolean }
   /** Un valor con un botón que corre un comando (p. ej. cargar el archivo de una imagen). */
-  | { key: string; label: string; kind: 'action'; value: string; button: string; command: string }
+  | { key: string; label: string; kind: 'action'; value: string; button: string; command: string; readOnly?: boolean }
 
 const R2D = 180 / Math.PI
 const D2R = Math.PI / 180
@@ -56,10 +56,18 @@ function isLeafOp(op: string): boolean {
   return ['EXTRUDE', 'BOX', 'CYLINDER', 'CONE', 'SPHERE', 'PRISM', 'REVOLVE', 'TORUS', 'SWEEP', 'LOFT'].includes(op)
 }
 
-/** Campos editables del árbol de un sólido (solo hojas paramétricas; el resto muestra la operación). */
+/** Nombre legible de la operación de un sólido, como el «Solid type» del CAD clásico. */
+const SOLID_TYPE: Record<string, string> = {
+  BOX: 'Box', CYLINDER: 'Cylinder', CONE: 'Cone', SPHERE: 'Sphere', PRISM: 'Prism', TORUS: 'Torus', EXTRUDE: 'Extrusion',
+  REVOLVE: 'Revolve', SWEEP: 'Sweep', LOFT: 'Loft', UNION: 'Union', SUBTRACT: 'Subtract', INTERSECT: 'Intersect',
+  SHELL: 'Shell', FILLETEDGE: 'Fillet edge', CHAMFEREDGE: 'Chamfer edge', BREP: 'Imported solid',
+}
+export const solidTypeLabel = (op: string): string => SOLID_TYPE[op] ?? op.charAt(0) + op.slice(1).toLowerCase()
+
+/** Campos editables del árbol de un sólido (solo hojas paramétricas; el resto muestra el tipo, de sólo lectura). */
 function solidFields(e: Extract<Entity, { type: 'SOLID3D' }>): PropField[] {
   const p = e.props
-  const opField: PropField = { key: '_op', label: 'Operation', kind: 'text', value: p.op, readOnly: true } as PropField
+  const opField: PropField = { key: '_op', label: 'Solid type', kind: 'text', value: solidTypeLabel(p.op), readOnly: true }
   switch (p.op) {
     case 'BOX':
       return [opField, ...vecFields('origin', 'Origin', p.origin),
@@ -122,11 +130,16 @@ export function entityFields(e: Entity): PropField[] {
     case 'LINE': {
       const s = e.props.start
       const en = e.props.end
-      const length = Math.hypot(en[0] - s[0], en[1] - s[1], en[2] - s[2])
+      const d: Vec3 = [en[0] - s[0], en[1] - s[1], en[2] - s[2]]
       return [
         ...vecFields('start', 'Start', s),
         ...vecFields('end', 'End', en),
-        { key: '_len', label: 'Length', kind: 'number', value: length, readOnly: true },
+        // Derivados de sólo lectura, como el CAD clásico.
+        { key: '_dx', label: 'Delta X', kind: 'number', value: d[0], readOnly: true },
+        { key: '_dy', label: 'Delta Y', kind: 'number', value: d[1], readOnly: true },
+        { key: '_dz', label: 'Delta Z', kind: 'number', value: d[2], readOnly: true },
+        { key: '_len', label: 'Length', kind: 'number', value: len3(d), readOnly: true },
+        { key: '_ang', label: 'Angle°', kind: 'number', value: normAngle(Math.atan2(d[1], d[0])) * R2D, readOnly: true },
       ]
     }
     case 'CIRCLE':
@@ -134,6 +147,7 @@ export function entityFields(e: Entity): PropField[] {
         ...vecFields('center', 'Center', e.props.center),
         { key: 'radius', label: 'Radius', kind: 'number', value: e.props.radius },
         { key: '_dia', label: 'Diameter', kind: 'number', value: e.props.radius * 2, readOnly: true },
+        { key: '_circ', label: 'Circumference', kind: 'number', value: 2 * Math.PI * e.props.radius, readOnly: true },
         { key: '_area', label: 'Area', kind: 'number', value: Math.PI * e.props.radius ** 2, readOnly: true },
       ]
     case 'ARC': {
@@ -146,7 +160,8 @@ export function entityFields(e: Entity): PropField[] {
         { key: 'radius', label: 'Radius', kind: 'number', value: a.radius },
         { key: 'startDeg', label: 'Start angle°', kind: 'number', value: toWorld(a.startAngle) },
         { key: 'endDeg', label: 'End angle°', kind: 'number', value: toWorld(a.endAngle) },
-        { key: 'includedDeg', label: 'Total angle°', kind: 'number', value: sweepOf(a) * R2D },
+        // Derivado: de sólo lectura en la paleta, como el CAD clásico; `applyField` lo sigue admitiendo.
+        { key: 'includedDeg', label: 'Total angle°', kind: 'number', value: sweepOf(a) * R2D, readOnly: true },
         { key: '_len', label: 'Arc length', kind: 'number', value: arcLength(a), readOnly: true },
         { key: '_dir', label: 'Direction', kind: 'text', value: cw ? 'clockwise' : 'counterclockwise', readOnly: true },
         ...(a.thread ? [threadField([a.thread])] : []),
@@ -155,8 +170,9 @@ export function entityFields(e: Entity): PropField[] {
     case 'ELLIPSE':
       return [
         ...vecFields('center', 'Center', e.props.center),
-        { key: 'majorLen', label: 'Major', kind: 'number', value: len3(e.props.major) },
-        { key: 'ratio', label: 'Ratio', kind: 'number', value: e.props.ratio },
+        { key: 'majorLen', label: 'Major radius', kind: 'number', value: len3(e.props.major) },
+        { key: '_minor', label: 'Minor radius', kind: 'number', value: len3(e.props.major) * e.props.ratio, readOnly: true },
+        { key: 'ratio', label: 'Radius ratio', kind: 'number', value: e.props.ratio },
       ]
     case 'RECTANGLE':
       return [
@@ -178,7 +194,8 @@ export function entityFields(e: Entity): PropField[] {
     }
     case 'SPLINE':
       return [
-        { key: 'degree', label: 'Degree', kind: 'number', value: e.props.degree },
+        // El dibujo es Catmull-Rom: el grado no cambia la curva, así que no se edita.
+        { key: 'degree', label: 'Degree', kind: 'number', value: e.props.degree, readOnly: true },
         { key: '_cps', label: 'Control pts', kind: 'number', value: e.props.controlPoints.length, readOnly: true },
       ]
     case 'TEXT':
@@ -246,10 +263,11 @@ export function entityFields(e: Entity): PropField[] {
           label: 'Standard scale',
           kind: 'enum',
           value: standardScale(p.scale)?.label ?? 'Custom',
-          options: [...STANDARD_SCALES.map((s) => s.label), 'Custom'],
+          // «Custom» no es una escala que se pueda elegir: sólo se lista cuando es la actual.
+          options: [...STANDARD_SCALES.map((s) => s.label), ...(standardScale(p.scale) ? [] : ['Custom'])],
         },
         { key: 'customScale', label: 'Custom scale', kind: 'number', value: p.scale },
-        { key: 'view', label: 'View', kind: 'enum', value: view ?? 'Custom', options: [...VIEW_NAMES, 'Custom'] },
+        { key: 'view', label: 'View', kind: 'enum', value: view ?? 'Custom', options: [...VIEW_NAMES, ...(view ? [] : ['Custom'])] },
         { key: 'visualStyle', label: 'Visual style', kind: 'enum', value: p.visualStyle, options: [...VISUAL_STYLES] },
         { key: 'shadePlot', label: 'Shade plot', kind: 'enum', value: p.shadePlot, options: [...SHADE_PLOTS] },
       ]
