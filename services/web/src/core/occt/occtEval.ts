@@ -17,6 +17,7 @@ import { LruCache } from '../lru'
 import type { Vec3 } from '../math'
 import { positiveLeaf } from '../editing/solidLeaf'
 import { isFullRevolve, openProfile, revolveAngle, revolveFrame, revolvePoint, type RevolveFrame } from '../editing/revolve'
+import { activeSolid } from '../editing/solidActive'
 
 type K = OcctKernel
 
@@ -82,6 +83,9 @@ export class OcctEvalError extends Error {
   ) {
     super(message)
   }
+
+  /** Ruta del nodo que falló en el árbol evaluado (`'0'` = la raíz, `'0.1'` = su segundo hijo). */
+  path?: string
 }
 
 type Strategy = 'direct' | 'grouped'
@@ -465,7 +469,17 @@ function unify(k: K, s: ShapeHandle): ShapeHandle {
   }
 }
 
+/** Arma la forma de un nodo; un fallo sale con la ruta del nodo más profundo que falló. */
 function build(ctx: Ctx, p: SolidProps, path = '0'): ShapeHandle {
+  try {
+    return buildNode(ctx, p, path)
+  } catch (err) {
+    if (err instanceof OcctEvalError && err.path === undefined) err.path = path
+    throw err
+  }
+}
+
+function buildNode(ctx: Ctx, p: SolidProps, path: string): ShapeHandle {
   const { k } = ctx
   switch (p.op) {
     case 'UNION':
@@ -694,6 +708,7 @@ function withShape<R>(k: K, props: SolidProps, opts: EvalOptions, use: (b: Built
 
 /** Evalúa el árbol y lo tesela. Lanza `OcctEvalError` con la operación que falló. */
 export function evalSolid(k: K, props: SolidProps, opts: EvalOptions = {}): OcctResult {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   const t0 = performance.now()
   const coarse = props.op === 'BREP' && !opts.fine
   return withShape(k, props, opts, ({ shape, diag, sheet, volume, attempt, strategy, excess }) => {
@@ -723,6 +738,7 @@ export function evalSolid(k: K, props: SolidProps, opts: EvalOptions = {}): Occt
  * sin la triangulación; `sheet`: es una lámina (sin volumen).
  */
 export function brepOfSolid(k: K, props: SolidProps, opts: EvalOptions = {}): { brep: string; sheet: boolean } {
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   return withShape(k, props, opts, ({ shape, sheet }) => ({ brep: k.toBREP(k.copy(shape)), sheet }))
 }
 

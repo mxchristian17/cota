@@ -323,6 +323,10 @@ export interface AppHooks {
    * o ISO A (tercer diedro). Devuelve la cantidad de segmentos generados.
    */
   projectOrthographic(ids: string[], firstAngle: boolean, origin: Vec3): number
+  /** SOLIDHISTORY: abre el panel de historial del sólido seleccionado. */
+  solidHistory?(): void
+  /** Fallo del núcleo exacto con el árbol activo de un sólido (op, mensaje y ruta del nodo); null si no falló o no se sabe. */
+  solidKernelFailure?(props: import('../document/types').SolidProps): { op: string; message: string; path?: string } | null
 }
 
 /** API que un comando usa para interactuar con el usuario y el documento. */
