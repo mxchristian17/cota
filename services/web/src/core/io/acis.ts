@@ -265,8 +265,14 @@ export function modelOf(recs: Rec[], light = false) {
   const [minStep, maxStep] = light ? [(2 * Math.PI) / 18, Math.PI / 3] : [(2 * Math.PI) / 36, Math.PI / 4]
   /** Paso angular para que la cuerda de un arco de radio `r` no se aparte más que la tolerancia. */
   const angleStep = (r: number) => (r > tol ? Math.min(maxStep, Math.max(minStep, 2 * Math.acos(1 - tol / r))) : maxStep)
+  // Las aristas que se dibujan, más finas que las caras: con la tolerancia de la pieza entera, el círculo de un eje
+  // largo y fino quedaba en 10 lados (bordes poligonales en alambre). Un décimo de la tolerancia (un cuarto en un
+  // teléfono), entre 24 y 96 tramos por vuelta (16 y 48).
+  const fineTol = tol / (light ? 4 : 10)
+  const [fineMin, fineMax] = light ? [(2 * Math.PI) / 48, (2 * Math.PI) / 16] : [(2 * Math.PI) / 96, (2 * Math.PI) / 24]
+  const fineStep = (r: number) => (r > fineTol ? Math.min(fineMax, Math.max(fineMin, 2 * Math.acos(1 - fineTol / r))) : fineMax)
   /** Puntos de una curva muestreada, sin los que no se apartan de la recta entre sus vecinos (Douglas–Peucker). */
-  const simplify = (p: Pt[]): Pt[] => {
+  const simplify = (p: Pt[], tol: number): Pt[] => {
     if (p.length <= 2) return p
     const keep = new Uint8Array(p.length)
     keep[0] = keep[p.length - 1] = 1
@@ -296,10 +302,16 @@ export function modelOf(recs: Rec[], light = false) {
     }
     return p.filter((_, i) => keep[i])
   }
-  const cache = new Map<Rec, Pt[] | null>()
-  /** Puntos de una arista en el sistema del modelo (sin la transformación del cuerpo). */
-  const edgePoints = (e: Rec): Pt[] | null => {
+  const caches = [new Map<Rec, Pt[] | null>(), new Map<Rec, Pt[] | null>()]
+  /**
+   * Puntos de una arista en el sistema del modelo (sin la transformación del cuerpo). `fine`: para dibujarla (más puntos
+   * en los arcos y las curvas); sin él, los de los bordes de las caras.
+   */
+  const edgePoints = (e: Rec, fine = false): Pt[] | null => {
+    const cache = caches[fine ? 1 : 0]
     if (cache.has(e)) return cache.get(e)!
+    const step = fine ? fineStep : angleStep
+    const curveTol = fine ? fineTol : tol
     const refs = refsOf(recs, e)
     const verts = refs.filter((q) => kindOf(q.to) === 'vertex')
     const cref = refs.find((q) => /curve$/.test(q.to.type))
@@ -329,7 +341,7 @@ export function modelOf(recs: Rec[], light = false) {
             if (!reversed && sweep <= 0) sweep += 2 * Math.PI
             if (reversed && sweep >= 0) sweep -= 2 * Math.PI
           }
-          const steps = Math.max(2, Math.ceil(Math.abs(sweep) / angleStep(Math.hypot(...major))))
+          const steps = Math.max(2, Math.ceil(Math.abs(sweep) / step(Math.hypot(...major))))
           pts = Array.from({ length: steps + 1 }, (_, i) => {
             const a = a0 + (sweep * i) / steps
             return addK(addK(c, major, Math.cos(a)), minor, Math.sin(a))
@@ -351,7 +363,7 @@ export function modelOf(recs: Rec[], light = false) {
           if (ok(seg[0], v0) && ok(seg[N], v1)) {
             seg[0] = v0
             seg[N] = v1
-            pts = simplify(seg)
+            pts = simplify(seg, curveTol)
           }
         }
         if (f && !pts) {
@@ -366,7 +378,7 @@ export function modelOf(recs: Rec[], light = false) {
           if (seg.length >= 2) {
             seg[0] = v0
             seg[seg.length - 1] = v1
-            pts = simplify(seg)
+            pts = simplify(seg, curveTol)
           }
         }
       }

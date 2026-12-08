@@ -674,7 +674,7 @@ export function acisMesh(data: Uint8Array | string, light = false, withEdges = f
   const edges: Vec3[][] = []
   for (const e of recs) {
     if (kindOf(e) !== 'edge') continue
-    const pts = edgePoints(e)
+    const pts = edgePoints(e, true)
     if (pts) edges.push(pts.map(place))
   }
   return { vertices, normals, faces, faceOf, stats, edges }

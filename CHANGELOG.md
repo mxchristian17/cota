@@ -4,6 +4,17 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.63.2] — 2026-12-08
+
+### Fixed
+- **Outlines of imported parts while rotating the view.** An imported part is first drawn with the mesh from the
+  file. When the exact kernel finished it in the background, the redraw waited for you to stop working, and in the
+  meantime the part had no silhouettes: in wireframe a shaft lost its sides exactly while you orbited. Silhouettes now
+  use the mesh that is on screen.
+- **Round circles in wireframe.** Edges of imported parts were drawn with the tolerance of their faces (0.1% of the
+  part size), so on a long, thin shaft a circle came out as a 10-sided polygon. Drawn edges now use a tenth of that
+  tolerance, with 24 to 96 segments per full circle (16 to 48 on phones). Faces are unchanged.
+
 ## [2.63.1] — 2026-12-08
 
 ### Fixed
