@@ -31,7 +31,7 @@ discussion.
 | done | **Isolate / hide objects and quick select** (`ISOLATEOBJECTS`, `HIDEOBJECTS`, `QSELECT`), also from the context menu (2.3.0). |
 | done | **Edit a block by double-clicking it**: the block definition opens in the Block Editor (`BEDIT`, `BSAVE`, `BCLOSE`), as in the classic block editor, and saving updates every insert of that block (2.37.0). |
 | planned | Drawing in a UCS seen edge-on (the cursor stays on the view plane through the base point). |
-| done | **Solid history**: `SOLIDHISTORY` lists the operations of a solid in order, with editable parameters, suppress and unsuppress, roll back and roll forward, and rebuild errors on the operation that fails; `-SOLIDHISTORY` does the same in scripts (not released yet). |
+| done | **Solid history**: `SOLIDHISTORY` lists the operations of a solid in order, with editable parameters, suppress and unsuppress, roll back and roll forward, and rebuild errors on the operation that fails; `-SOLIDHISTORY` does the same in scripts (2.58.0). |
 | idea | Parametric sketches with geometric and dimensional constraints, editing the profile of an extrusion or revolution from the history, and reordering operations. |
 
 ## Command line for professional use
