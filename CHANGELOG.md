@@ -22,7 +22,7 @@ All notable changes to Cota are documented here. The project follows [Semantic V
   window (tokens)»). At 85 % the next message compacts the conversation first.
 - The agent pauses after 30 steps in one turn (**Continue** goes on without a new message) and stops when it repeats
   the same failing call 3 times.
-- **Evaluation set for the modeling agent**: 34 cases (2D drawing, solids, editing, annotation, large scenes,
+- **Evaluation set for the modeling agent**: 37 cases (2D drawing, solids, editing, annotation, large scenes,
   recovery and prompt injection) with automatic checks of the result: objects, measures within a tolerance, extents,
   volume and area, valid solids, geometry warnings, leftovers and undo steps. `npm test` replays them from recorded answers, without
   network or keys.
@@ -83,6 +83,20 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 - Two large-scene cases in the agent evaluation set (a synthetic bike frame missing one bottle-cage bolt hole, and a
   floor plan of about 5000 objects with one room missing its table) with a new `tokens` check: a cap on the longest
   tool result and on the whole turn.
+- **Parametric solids for the modeling agent**: `describe_object` shows a 3D solid as its history, one node per line
+  with its path (`0.1 CYLINDER base=50,30,0 radius=10 height=20`), fillets and chamfers with their edges
+  (`line@x,y,z`, `lost@…`), profiles of EXTRUDE, REVOLVE and SWEEP summarized (arcs as `arc rR`) and imported solids
+  as their box and faces, never as vertices.
+- **Agent tools `set_params` and `pick_edges`**: `set_params(id, path, value)` runs SOLIDPARAM, so it is approved and
+  previewed like `run_commands`, is one undo step and comes back with the geometry checks; fillets and chamfers above
+  the change find their edges again (or are reported as `lost`). `pick_edges` lists the edges of a solid with the
+  reference point to type at FILLETEDGE/CHAMFEREDGE. The agent's solids guide and instructions prefer parameters to
+  rebuilding. External agents get the same tools through the bridge.
+- **SOLIDPARAM** command (Modify › Solid editing): changes one parameter of a solid's history by its path in one undo
+  step; `List` prints the tree.
+- Three parametric editing cases in the agent evaluation set (37 in all) and an offline token measurement of a solid
+  edit: tool results about 88 % smaller and a typical edit turn about 25 % smaller than describing the solid by its
+  geometry and rebuilding it.
 
 ### Changed
 - `get_drawing` stays within about 2000 tokens on any drawing (layers and types are cut with a count of the rest)
