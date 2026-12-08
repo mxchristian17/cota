@@ -1045,6 +1045,10 @@ export interface DocumentData {
   viewState?: SavedViews
   /** Grupos con nombre (GROUP): conjuntos de objetos que se seleccionan juntos (PICKSTYLE). */
   groups?: GroupDef[]
+  /** Uniones y restricciones entre componentes de un ensamble (JOINT), en el orden en que se resuelven. */
+  joints?: JointDef[]
+  /** Componentes fijos del ensamble (ids de inserciones de primer nivel). */
+  grounded?: string[]
   /** Tipos de línea cargados; `.cota` previos: se cargan los que usen sus capas. */
   linetypes?: LinetypeDefData[]
   /** Variables de tipo de línea y de sombreado guardadas en el dibujo, como en el DWG. */
@@ -1091,4 +1095,47 @@ export interface GroupDef {
   ids: string[]
   selectable: boolean
   description?: string
+}
+
+/**
+ * Tipo de unión: las de marco (`rigid`, `revolute`, `slider`, `cylindrical`) alinean un marco de cada pieza y
+ * quedan determinadas por `angle` y `offset`; las restricciones (`coincident`, `concentric`, `distance`, `angle`) fijan
+ * sólo algunos grados de libertad.
+ */
+export type JointType = 'rigid' | 'revolute' | 'slider' | 'cylindrical' | 'coincident' | 'concentric' | 'distance' | 'angle'
+
+/**
+ * Referencia de una unión sobre un componente, en coordenadas de su **bloque** (se mueve con la inserción): el marco
+ * ya resuelto (origen `o` y dirección `z`) y el punto elegido `at`, para volver a encontrar la cara o la arista si la
+ * pieza cambia (como `EdgeRef`). Plano: `o` sobre la cara y `z` su normal hacia afuera; eje: `o` en el eje (el centro
+ * del extremo de una cara cilíndrica) y `z` su dirección; círculo: centro y normal; punto: `z` = +Z.
+ */
+export interface JointRef {
+  kind: 'plane' | 'axis' | 'circle' | 'point'
+  o: Vec3
+  z: Vec3
+  at: Vec3
+}
+
+/** Un extremo de una unión: el componente (id de una inserción de primer nivel) y su referencia. */
+export interface JointEnd {
+  id: string
+  ref: JointRef
+}
+
+/**
+ * Unión entre dos componentes: `a` se acomoda sobre `b`. `angle` (radianes) y `offset` (unidades del dibujo)
+ * son el giro alrededor del eje y el desplazamiento sobre él en las uniones de marco (libres en `revolute`, `slider` y
+ * `cylindrical`), o el valor de una restricción `angle` o `distance`. `flip` invierte el sentido de alineación.
+ */
+export interface JointDef {
+  id: string
+  name: string
+  type: JointType
+  a: JointEnd
+  b: JointEnd
+  angle?: number
+  offset?: number
+  flip?: boolean
+  suppressed?: boolean
 }
