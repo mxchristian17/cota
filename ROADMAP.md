@@ -57,7 +57,8 @@ discussion.
 | done | **Parametric geometry for agents**: objects are passed by their parameters (a cylinder is its axis, radius and height; a fillet is its edge and radius), never as raw vertices, to keep token use low. `describe_object` shows a solid as its history with a path per node, `set_params` changes one value in one undo step (fillets follow their edges) and `pick_edges` lists edges with stable reference points (2.54.0). |
 | done | Context meter and a `COMPACT` command that summarizes a long conversation to free context (2.7.0). |
 | done | **MCP server**: external agents (desktop and coding assistants) model in the drawing open in Cota with the same tools, through the Cota bridge `cota-mcp.mjs` (2.20.0). |
-| idea | Scripting API to drive Cota from code (batch drawings, parametric parts). |
+| done | **Scripting API**: `window.cota` drives the open drawing from a script on the page with the agent's tools (`run`, `query`, `describe`, `setParams`, `undo`, any tool with `call`, and `call`/`change`/`selection` events). Each call that changes the drawing is one undo step, and it follows the agent's approval mode and command policy. A Node example drives Cota through the MCP bridge (not released yet). |
+| idea | Headless Cota: run scripts without a browser tab (batch drawings, parametric parts). |
 
 ## Mobile and on site
 

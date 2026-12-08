@@ -18,11 +18,12 @@ import { previewLine, type BatchPreview } from './preview'
 import { scriptPolicy } from './policy'
 import { exportConversation, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
 import type { AgentUndoMark } from '../store/store'
-import { showContextBoxes } from '../render/agentOverlay'
+import { showContextBoxes, viewportsHeld } from '../render/agentOverlay'
 import { boxAround, boxText, inBoxes, makeBoxes, windowBox, type BoxInput, type ContextBox } from './context'
 import { traceAgent, traceLog } from '../core/session/traceLog'
 import { createScheduler } from './scheduler'
 import { createSubagents, MAX_PROFILES, type ModelProfile, type ProfileResolution, type SubagentSetup, type SubEvent } from './subagents'
+import type { ScriptEvent, ScriptingDeps } from './scriptingApi'
 
 /**
  * Estado del panel del agente (modo navegador): ajustes, conversaciones guardadas en IndexedDB (no se pierden al
@@ -193,6 +194,11 @@ interface AgentState {
   resume: () => Promise<void>
   stop: () => void
   answer: (ok: boolean) => void
+  /**
+   * Pide el OK de un lote que llega de afuera del panel (el puente MCP, `window.cota`): abre el panel si no se ve y
+   * muestra la tarjeta de aprobación, con `from` como quién lo pide.
+   */
+  askOutside: (script: string, from?: string) => Promise<boolean>
   newChat: () => void
   openChat: (id: string) => void
   renameChat: (id: string, title: string) => void
@@ -270,8 +276,11 @@ async function storedKey(p: ProviderId): Promise<string | null> {
   return ((await idbGet<Record<string, string>>(KEYS_KEY)) ?? {})[p] ?? null
 }
 
-/** El AgentHost del navegador: las herramientas actúan sobre el dibujo abierto. */
-function browserHost(): AgentHost {
+/**
+ * El AgentHost del navegador: las herramientas actúan sobre el dibujo abierto. Sin `withContext` (`window.cota`), sin
+ * las cajas de contexto de la conversación: el script ve todo el dibujo y no las cambia.
+ */
+function browserHost(withContext = true): AgentHost {
   const s = () => useStore.getState()
   return {
     get doc() {
@@ -288,7 +297,7 @@ function browserHost(): AgentHost {
     commands: () => s().engine.getCommands(),
     ucsName: () => s().ucsName,
     captureView: (frame) => s().activeViewport?.captureImage(1024, frame) ?? null,
-    context: { boxes: () => useAgentStore.getState().boxes, setBoxes: (b) => useAgentStore.getState().setBoxes(b) },
+    ...(withContext ? { context: { boxes: () => useAgentStore.getState().boxes, setBoxes: (b: ContextBox[]) => useAgentStore.getState().setBoxes(b) } } : {}),
   }
 }
 
@@ -545,8 +554,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         run: async (name, args): Promise<ToolResult> => {
           const script = toolScript(name, args, browserHost().doc)
           if (script !== null && needsApproval(script, get().settings.mode, browserHost())) {
-            if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true }) // la pregunta tiene que verse
-            const ok = await ask(script)
+            const ok = await get().askOutside(script)
             if (!ok) {
               set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: 'rejected by the user', isError: true }] })
               traceAgent('result', { source: 'external', tool: name, ok: false, text: 'rejected by the user' })
@@ -682,6 +690,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
       // Si la vista previa todavía corre sobre la copia, el lote espera a que vuelva el dibujo original.
       void previewDone.then(() => p.resolve(ok))
     },
+    askOutside: (script, from) => {
+      if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true }) // la pregunta tiene que verse
+      return ask(script, from)
+    },
     newChat: () => set({ currentId: null, feed: [], boxes: boxesOf(undefined) }),
     openChat: (id) => {
       const c = get().conversations.find((x) => x.id === id)
@@ -752,6 +764,57 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
   }
 })
+
+/** Quién pide el OK en la tarjeta del panel cuando el lote viene de `window.cota`. */
+export const SCRIPT_FROM = 'A script on this page (window.cota)'
+export const SCRIPT_BUSY_TURN = 'The agent is running a turn: call again when it finishes.'
+export const SCRIPT_BUSY_PENDING = 'A batch is waiting for approval in the agent panel: call again once it is answered.'
+
+/**
+ * Cambios del dibujo y de la selección para los eventos de `window.cota`. La vista previa de *Ask* corre el lote sobre
+ * una copia del dibujo con las vistas congeladas: lo que pasa ahí no es un cambio, y al terminar todo vuelve a como
+ * estaba (se toma de nuevo como punto de partida, sin avisar).
+ */
+function watchDrawing(emit: (e: ScriptEvent) => void): () => void {
+  let { doc, selection } = useStore.getState()
+  let rev = doc.revision
+  let held = false
+  return useStore.subscribe((s) => {
+    if (viewportsHeld()) return void (held = true)
+    if (held) {
+      held = false
+      ;[doc, rev, selection] = [s.doc, s.doc.revision, s.selection]
+      return
+    }
+    if (s.doc !== doc || s.doc.revision !== rev) {
+      ;[doc, rev] = [s.doc, s.doc.revision]
+      emit({ type: 'change', revision: rev })
+    }
+    if (s.selection !== selection) {
+      const same = s.selection.length === selection.length && s.selection.every((id, i) => id === selection[i])
+      selection = s.selection
+      if (!same) emit({ type: 'selection', ids: [...selection] })
+    }
+  })
+}
+
+/**
+ * Lo que `window.cota` usa de la app: el dibujo sin las cajas de contexto, el modo y la tarjeta de
+ * aprobación del agente, y nada de su conversación ni de sus keys.
+ */
+export function scriptingDeps(): ScriptingDeps {
+  return {
+    host: () => browserHost(false),
+    mode: () => useAgentStore.getState().settings.mode,
+    approve: (script) => useAgentStore.getState().askOutside(script, SCRIPT_FROM),
+    busy: () => {
+      const s = useAgentStore.getState()
+      return s.running ? SCRIPT_BUSY_TURN : s.pending ? SCRIPT_BUSY_PENDING : null
+    },
+    watch: watchDrawing,
+    trace: (tool, ok, text) => traceAgent('result', { source: 'script', tool, ok, text: firstLine(text) }),
+  }
+}
 
 /** Suma una caja a las de la conversación (AGENTBOX, «Limit to selection»); devuelve lo que se le dice al usuario. */
 export function addContextBox(box: BoxInput | null, replace = false): string {
