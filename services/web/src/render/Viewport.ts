@@ -1365,6 +1365,7 @@ export class Viewport {
       // 3DCORBIT: al soltar en movimiento, la vista sigue girando con esa velocidad hasta el próximo clic.
       if (this.realtime === 'corbit' && Math.hypot(this.lastDrag.dx, this.lastDrag.dy) > 0.5) this.spin = { ...this.lastDrag }
       this.dragging = null
+      this.invalidate() // siluetas pendientes de la órbita
       this.renderer.domElement.releasePointerCapture(e.pointerId)
       if (this.realtime === 'pan') this.renderer.domElement.style.cursor = 'grab'
       return
@@ -3196,8 +3197,17 @@ export class Viewport {
     cam.getWorldDirection(dir)
     const q = (v: number) => Math.round(v * 2000)
     const key = d ? `${style}|${this.lastRevision}|${this.rebuildSeq}|${this.lastSelectionKey}|${q(dir.x)},${q(dir.y)},${q(dir.z)}${persp ? `|${q(cam.position.x)},${q(cam.position.y)},${q(cam.position.z)}` : ''}` : ''
-    if (key === this.silhouetteKey) return
-    if (key && this.dragging && this.silhouetteMs > 30) return // pesado: se actualiza al terminar de orbitar
+    if (key === this.silhouetteKey) {
+      this.silhouetteGroup.visible = true
+      return
+    }
+    if (key && this.dragging && this.silhouetteMs > 30) {
+      // Pesado: se recalcula al terminar de orbitar. Mientras tanto no se muestran: las de la vista anterior quedaban
+      // cruzando las piezas (contornos de cilindros corridos en los estilos de alambre y en Hidden).
+      this.silhouetteGroup.visible = false
+      return
+    }
+    this.silhouetteGroup.visible = true
     this.silhouetteKey = key
     this.disposeGroup(this.silhouetteGroup)
     if (!key || !d) return
