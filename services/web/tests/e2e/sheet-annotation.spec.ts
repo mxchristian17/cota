@@ -25,7 +25,10 @@ async function sheetWithViews(page: Page) {
   await typeCmd(page, 'CYLINDER', '#50,30,-1', '10', '22')
   await typeCmd(page, 'SUBTRACT', '#1,1,20', '', '#50,40,20', '')
   await expect(page.locator('.cmd-output')).toContainText('Subtracted 1 from 1.')
-  await typeCmd(page, 'VIEWBASE', '', 'Layout1', 'S', '1:2', '#120,200', '#120,120', '#230,200', '')
+  // Antes de pedir el layout espera el resultado exacto del sólido recién hecho: lo tecleado mientras tanto se pierde.
+  await typeCmd(page, 'VIEWBASE', '')
+  await expect.poll(() => store(page, 'return s.prompt'), { timeout: 30_000 }).toContain('layout name')
+  await typeCmd(page, 'Layout1', 'S', '1:2', '#120,200', '#120,120', '#230,200', '')
   await expect(page.locator('.cmd-output')).toContainText('Base view created with 2 projected view(s)', { timeout: 30_000 })
 }
 

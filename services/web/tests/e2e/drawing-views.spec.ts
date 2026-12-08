@@ -15,6 +15,16 @@ const store = (page: Page, js: string) =>
     return new Function('s', code)(st.getState())
   }, js)
 
+/**
+ * VIEWBASE desde el modelo: antes de pedir el layout espera el resultado exacto de los sólidos (recién hechos, el núcleo
+ * todavía los está calculando) y lo tecleado mientras tanto se pierde: se espera la pregunta.
+ */
+async function viewbaseFromModel(page: Page, ...rest: string[]) {
+  await typeCmd(page, 'VIEWBASE', '')
+  await expect.poll(() => store(page, 'return s.prompt'), { timeout: 30_000 }).toContain('layout name')
+  await typeCmd(page, ...rest)
+}
+
 test.describe('Cota drawing views and error handling', () => {
   test('VIEWPROJ with preselected solids does not hang; VIEWBASE + VIEWPROJ work', async ({ page }) => {
     await page.goto('/')
@@ -42,7 +52,7 @@ test.describe('Cota drawing views and error handling', () => {
     await typeCmd(page, 'FILLETEDGE', 'R', '6', ...mids, '')
     await expect(page.locator('.cmd-output')).toContainText('12 edge(s) selected for fillet.', { timeout: 30_000 })
     await typeCmd(page, '')
-    await typeCmd(page, 'VIEWBASE', '', '', '#100,150', '')
+    await viewbaseFromModel(page, '', '#100,150', '')
     await expect(page.locator('.cmd-output')).toContainText('Base view created', { timeout: 30_000 })
   })
 
@@ -338,7 +348,7 @@ test.describe('Cota VIEWBASE alignment', () => {
         { op: 'BOX', origin: [0, 0, 0], width: 100, depth: 60, height: 10 },
         { op: 'CYLINDER', base: [30, -20, 0], radius: 45, height: 10, segments: 64 } ] } }); s.doc.touch()`,
     )
-    await typeCmd(page, 'VIEWBASE', '', '', '#150,150', '#150,60', '#40,150', '')
+    await viewbaseFromModel(page, '', '#150,150', '#150,60', '#40,150', '')
     await expect(page.locator('.cmd-output')).toContainText('Base view created with 2 projected view(s)', { timeout: 30_000 })
     const ext = await store(
       page,

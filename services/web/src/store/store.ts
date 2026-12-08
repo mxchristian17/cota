@@ -19,7 +19,7 @@ import { CommandEngine } from '../core/commands/CommandEngine'
 import { registerDefaultCommands } from '../core/commands/registry'
 import { applySysvars, persistedSysvars, sysvars, type PersistedSysvars } from '../core/commands/sysvars'
 import type { AppHooks, Command, ImportedModel, Measure } from '../core/commands/types'
-import type { DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, ImageEntity, ImageProps, LineType, NoteColor, PageSetup } from '../core/document/types'
+import type { DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, ImageEntity, ImageProps, LayoutDef, LineType, NoteColor, PageSetup } from '../core/document/types'
 import { IMAGE_EXTS, imageFileName, isImageFile } from '../core/geom/image'
 import { drawingImages } from '../core/commands/impl/image'
 import { rebuildHatchLoops } from '../core/hatch/assoc'
@@ -67,7 +67,7 @@ import { layoutViews, mergeSegments, orthoProject, projectHidden, segmentsBounds
 import { fromVec3, toVec3 } from '../core/math'
 import { MM_TO_PT, modelPlotPage, pdfDocument, PlotRasters, type PdfPage, type PdfRaster, type PlotArea } from '../core/io/pdf'
 import { decodeRaster } from '../core/io/rasterDecode'
-import { layoutPage, plotLayouts } from '../core/io/layoutPlot'
+import { layoutPage, plotLayouts, plotsHidden } from '../core/io/layoutPlot'
 import { DEFAULT_PLOT, plotPage, type PlotSettings } from '../core/io/plotSettings'
 import { paperPerModel, unitToMm } from '../core/layout/scale'
 import { PAPER_SIZES, defaultPageSetup } from '../core/layout/paper'
@@ -110,7 +110,7 @@ import { commandGuard } from '../agent/policy'
 import { holdViewports, type AgentOverlay } from '../render/agentOverlay'
 import type { CommandGuard, ScriptResult } from '../core/commands/CommandEngine'
 import { solidTopology } from '../core/editing/topology'
-import { exactSolidMass, exactSolidVolume, onSolidsChanged, solidMesh, solidViewMesh, viewKernelKey } from '../render/csg'
+import { exactSolidMass, exactSolidVolume, onSolidsChanged, plotMesh, solidMesh, solidViewMesh, exactWait } from '../render/csg'
 import { kernelAvailable, kernelResult, onKernelMessage, onKernelResults, requestKernel } from '../render/occtKernel'
 import { convertAll, convertNow, type Conversion, type ConvertProgress } from '../render/brepConvert'
 import { noteActivity, startIdleConversion, userIdle } from '../render/brepIdle'
@@ -1021,12 +1021,8 @@ export const useStore = create<AppState>((set, get) => {
     const pending = new Map<string, { props: SolidProps; fine: boolean }>()
     for (const e of expandEntities(src, doc.blocks, { skipLayers: frozenLayerIds(doc.layers) })) {
       if (e.type !== 'SOLID3D') continue
-      const bare = e.props.op === 'BREP'
-      // Una vista sólo necesita el fino de las piezas importadas solas (los árboles ya van con el teselado fino).
-      if (purpose === 'view' && !bare) continue
-      const fine = purpose === 'view' && bare
-      const key = fine ? viewKernelKey(e.props) : JSON.stringify(e.props)
-      if (!kernelResult(key)) pending.set(key, { props: e.props, fine })
+      const wait = exactWait(e.props, purpose)
+      if (wait && !kernelResult(wait.key)) pending.set(wait.key, { props: e.props, fine: wait.fine })
     }
     if (!pending.size) return 0
     if (purpose === 'mass') convertNow([...pending.values()].flatMap((p) => (p.props.op === 'BREP' ? [p.props] : [])))
@@ -1464,6 +1460,11 @@ export const useStore = create<AppState>((set, get) => {
     }
     return added
   }
+  /**
+   * Antes de plotear con ocultas, el resultado exacto de los sólidos (como VIEWBASE): con la malla de pantalla una pieza
+   * importada salía de su teselado grueso. Sólo si algún viewport de esos layouts se plotea con ocultas.
+   */
+  const plotsWithHidden = (layouts: LayoutDef[]) => layouts.some((l) => l.entities.some((e) => e.type === 'VIEWPORT' && plotsHidden(e.props)))
   const plotRasters = () => new PlotRasters(new Map([...rasterCache].filter((x): x is [string, PdfRaster] => !!x[1])))
   const layoutPlotInput = (layoutId: string, base: string, rasters?: PlotRasters) => {
     const layout = doc.getLayout(layoutId)!
@@ -1475,7 +1476,7 @@ export const useStore = create<AppState>((set, get) => {
       model: expand(doc.modelEntities),
       layers: doc.layers,
       units: doc.units,
-      meshOf: (e: Entity) => (e.type === 'SOLID3D' ? solidMesh(e.props) : e.type === 'MESH3D' ? { ...e.props, imported: true } : null),
+      meshOf: plotMesh,
       linetypes: doc.linetypeContext('paper'),
       rasters,
     }
@@ -3267,6 +3268,7 @@ export const useStore = create<AppState>((set, get) => {
       }
       doc.meta.plotted = new Date().toISOString() // campo PlotDate
       const base = get().docName || 'drawing'
+      if (plotsWithHidden(layouts)) await ensureExact(null, 'view')
       await ensureRasters()
       const rasters = plotRasters()
       const bytes = plotLayouts(layouts.map((l) => layoutPlotInput(l.id, base, rasters)))
@@ -3276,6 +3278,7 @@ export const useStore = create<AppState>((set, get) => {
     exportPdf: async () => {
       // -PLOT y PLOT ▸ Plot: el layout activo 1:1 con su Page Setup, o el modelo con las opciones del diálogo.
       const base = get().docName || 'drawing'
+      if (doc.activeLayout && plotsWithHidden([doc.activeLayout])) await ensureExact(null, 'view')
       await ensureRasters()
       const r = get().plotPreview(get().plotSettings)
       if (r.empty && !r.layout) {
@@ -3292,8 +3295,10 @@ export const useStore = create<AppState>((set, get) => {
       const layout = doc.activeLayout
       const vp = get().activeViewport
       const displayAvailable = !layout && !!vp && vp.kind === 'model' && vp.isPlanView()
-      // Las imágenes que falten se decodifican aparte y la vista previa se rehace cuando están.
+      // Las imágenes que falten se decodifican aparte y la vista previa se rehace cuando están; lo mismo con el resultado
+      // exacto de los sólidos si se plotea con ocultas (al llegar se redibuja).
       void ensureRasters().then((added) => added && bump())
+      if (layout && plotsWithHidden([layout])) void ensureExact(null, 'view')
       const rasters = plotRasters()
       const withImages = (page: PdfPage): PdfPage => ({ ...page, images: rasters.used })
       if (layout) {

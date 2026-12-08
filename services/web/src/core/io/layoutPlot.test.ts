@@ -1,4 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
+import { OcctKernel } from 'occt-wasm'
+import { registerBrepDisplay } from '../document/brepStore'
+import { evalSolid } from '../occt/occtEval'
+import { plotMesh } from '../../render/csg'
+import type { SolidProps } from '../document/types'
 import type { Entity, Layer, LayoutDef, ViewportEntity } from '../document/types'
 import { defaultPageSetup } from '../layout/paper'
 import { newViewportProps, viewAngles } from '../layout/viewport'
@@ -167,5 +172,63 @@ describe('cotas del modelo vistas por un viewport (B25)', () => {
     } as unknown as Entity
     const ops = viewportContent(vp().props, [dim], layers, 'mm', style)
     expect(ops).toMatch(/q\n3 Tr\nBT\n\/F1 1 Tf\n[-\d. ]+ Tm\n\(800\) Tj\nET\nQ\n/)
+  })
+})
+
+describe('ploteo con ocultas de un tubo importado con agujeros', () => {
+  // Tubo de asiento del cuadro de ejemplo (Ø28,6 × 0,7, 560 mm, inclinado en el plano XZ) con dos agujeros de
+  // portacaramañola que cruzan sus generatrices y uno de frente. Se importa como pieza BREP con la malla gruesa de la
+  // importación (la de pantalla): sus facetas tapaban sus propias siluetas cuando el ploteo no recibía las superficies.
+  const R = 14.3
+  const L = 560
+  const ang = Math.atan2(-159.05, 536.94)
+  const U = [Math.sin(ang), 0, Math.cos(ang)]
+  const N = [Math.cos(ang), 0, -Math.sin(ang)]
+  const at = (t: number, n = 0) => [U[0] * t + N[0] * n, 0, U[2] * t + N[2] * n]
+  const tube = {
+    op: 'SUBTRACT',
+    operands: [
+      { op: 'CYLINDER', base: [0, 0, 0], radius: R, height: L, segments: 48, axis: U },
+      { op: 'CYLINDER', base: at(-1), radius: R - 0.7, height: L + 2, segments: 48, axis: U },
+      { op: 'CYLINDER', base: at(150, -20), radius: 2.5, height: 40, segments: 24, axis: N },
+      { op: 'CYLINDER', base: at(214, -20), radius: 2.5, height: 40, segments: 24, axis: N },
+      { op: 'CYLINDER', base: at(480), radius: 2.5, height: 40, segments: 24, axis: [0, 1, 0] },
+    ],
+  } as unknown as SolidProps
+  const part = { id: 'tubo', type: 'SOLID3D', layer: '0', props: { op: 'BREP', ref: 'tubo-importado', box: [[-200, -20, -20], [20, 20, 560]] } } as unknown as Entity
+
+  beforeAll(async () => {
+    const k = await OcctKernel.init()
+    const m = evalSolid(k, tube, { relDeflection: 0.002, angularDeflection: 0.5 }).mesh
+    registerBrepDisplay('tubo-importado', {
+      pos: Float64Array.from(m.positions),
+      tri: Uint32Array.from(m.indices),
+      faceOf: Uint32Array.from(m.triGroup ?? []),
+      wireCounts: new Uint32Array(0),
+      wirePts: new Float64Array(0),
+    })
+  }, 60_000)
+
+  it('las dos generatrices exteriores quedan visibles en ≥95 % de 2·L (vista FRONT, shade plot Hidden)', () => {
+    const s = 0.05 // 1:20
+    const ops = viewportContent(vp({ ...viewAngles('FRONT'), shadePlot: 'hidden', scale: s }).props, [part], layers, 'mm', style, plotMesh)
+    // Trazos rectos del PDF (en mm del papel) paralelos al eje del tubo: su distancia al eje, por lado.
+    const ax = [U[0], U[2]]
+    const lines: Array<{ p: number; len: number }> = []
+    for (const m of ops.matchAll(/([-\d.]+) ([-\d.]+) m\n((?:[-\d.]+ [-\d.]+ l\n)+)S/g)) {
+      const pts = [[+m[1], +m[2]], ...[...m[3].matchAll(/([-\d.]+) ([-\d.]+) l/g)].map((q) => [+q[1], +q[2]])].map(([x, y]) => [x / MM_TO_PT, y / MM_TO_PT])
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const [a, b] = [pts[i], pts[i + 1]]
+        const d = [b[0] - a[0], b[1] - a[1]]
+        const len = Math.hypot(d[0], d[1])
+        if (len < 1e-6 || Math.abs(d[0] * ax[1] - d[1] * ax[0]) > 1e-3 * len) continue
+        lines.push({ p: a[0] * ax[1] - a[1] * ax[0], len })
+      }
+    }
+    const [lo, hi] = [Math.min(...lines.map((l) => l.p)), Math.max(...lines.map((l) => l.p))]
+    expect(hi - lo).toBeCloseTo(2 * R * s, 1)
+    const side = (p0: number) => lines.filter((l) => Math.abs(l.p - p0) < 0.02).reduce((t, l) => t + l.len, 0) / (L * s)
+    const [a, b] = [side(lo), side(hi)]
+    expect((a + b) / 2, `generatrices visibles: ${a.toFixed(3)} y ${b.toFixed(3)}`).toBeGreaterThanOrEqual(0.95)
   })
 })
