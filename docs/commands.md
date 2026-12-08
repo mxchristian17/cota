@@ -248,6 +248,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`SLICE`](reference/modify.md#slice) | `SL` | Slice solids with a plane, keeping one side or both |
 | [`FILLETEDGE`](reference/modify.md#filletedge) | — | Round and fillet the edges of solid objects |
 | [`CHAMFEREDGE`](reference/modify.md#chamferedge) | — | Bevel the edges of solid objects |
+| [`SOLIDPARAM`](reference/modify.md#solidparam) | — | Change one parameter of a solid's history by its path (a primitive size, a hole position, a fillet radius); fillet and chamfer edges follow the change |
 | [`EXPLODE`](reference/modify.md#explode) | `X` | Explode block references, polylines and hatches into their component objects |
 
 ## Help menu

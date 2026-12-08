@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "case": "edit-param-fillet",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-03",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "describe_object",
+                    "args": {
+                      "ids": [
+                        "e1"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2880,
+          "candidatesTokenCount": 18,
+          "totalTokenCount": 2898
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "set_params",
+                    "args": {
+                      "id": "e1",
+                      "path": "radius",
+                      "value": 4
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 2950,
+          "candidatesTokenCount": 24,
+          "totalTokenCount": 2974
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: the rounded edge of the block is now R4."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 3040,
+          "candidatesTokenCount": 14,
+          "totalTokenCount": 3054
+        }
+      }
+    }
+  ]
+}

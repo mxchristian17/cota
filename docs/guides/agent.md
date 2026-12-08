@@ -87,6 +87,28 @@ The agent also has two tools to verify its work before it answers:
 
 External agents connected through the bridge get the same checks and tools.
 
+## Editing solids by parameters
+
+The agent reads and changes 3D solids by their parameters, never by their vertices, which keeps an edit short (and
+cheap in tokens).
+
+- `describe_object` shows a solid as its history, one node per line with its path: `0.1 CYLINDER base=50,30,0
+  radius=10 height=20`. Fillets and chamfers list their edges by a point (`line@50,0,20`); profiles of EXTRUDE,
+  REVOLVE and SWEEP are summarized (arcs as `arc r5`) and imported solids show only their box and faces.
+- `set_params(id, path, value)` changes one of those values (`0.1.radius`, `0.1.base.x`, or `radius` on the root).
+  It runs the [SOLIDPARAM](../reference/modify.md#solidparam) command, so it goes through the same approval and
+  preview as any batch in *Ask before running*, is one undo step, and comes back with the geometry checks.
+- Fillets and chamfers above the change follow their edges: when the block gets deeper, the fillet on its back edge
+  moves with the face. If no similar edge is left, the result says the reference was **lost** and the agent picks
+  the edge again.
+- `pick_edges(id, filters?)` lists the edges of a solid (filtered by kind, face, direction or radius), each with the
+  point to type at FILLETEDGE or CHAMFEREDGE. The point is the edge's midpoint, which stays valid when the mesh is
+  rebuilt.
+- Limits: profiles are not editable by path (the agent changes their height or angle, or rebuilds them), imported
+  solids can only be moved, rotated, scaled or combined, and `describe_object` lists up to 60 nodes of a tree.
+
+External agents connected through the bridge get the same tools.
+
 ## When something goes wrong
 
 The panel says what happened and offers the button that fixes it:
@@ -159,4 +181,5 @@ models (128k tokens for unknown ones); set **Context window (tokens)** in the ag
 conversation reaches 85 % of the window, the next message compacts it first.
 
 **See also:** [External agents](../external-agents.md) · [AGENT](../reference/tools.md#agent) ·
-[AGENTBOX](../reference/tools.md#agentbox)
+[AGENTBOX](../reference/tools.md#agentbox) ·
+[SOLIDPARAM](../reference/modify.md#solidparam)

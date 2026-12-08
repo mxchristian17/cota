@@ -1,5 +1,5 @@
 import type { Vec3 } from '../math'
-import type { SolidProps } from '../document/types'
+import type { EdgeRef, SolidProps } from '../document/types'
 import { closestOnSegment, vadd, vcross, vdist, vdot, vlen, vnorm, vscale, vsub } from '../geom/vec3'
 import { LruCache } from '../lru'
 
@@ -1081,4 +1081,109 @@ export function solidTopology(p: SolidProps): Topology | null {
   const topo = 'positions' in m ? buildTopology(m.positions, m.surf, m.shapes, !!m.exact) : buildTopology(m)
   cache.set(key, topo)
   return topo
+}
+
+/** Largo de una arista (suma de sus tramos). */
+export function edgeLength(e: TopoEdge): number {
+  return edgeSegments(e).reduce((s, [i, j]) => s + vdist(e.pts[i], e.pts[j]), 0)
+}
+
+/** Normal (hacia afuera) de cada cara plana; null en las curvas. Una sola pasada por los triángulos, cacheada. */
+const normalsCache = new WeakMap<Topology, (Vec3 | null)[]>()
+export function faceNormals(topo: Topology): (Vec3 | null)[] {
+  const hit = normalsCache.get(topo)
+  if (hit) return hit
+  const out: (Vec3 | null)[] = new Array<Vec3 | null>(topo.faceCount).fill(null)
+  const curved = new Set<number>()
+  for (let i = 0; i < topo.tris.length; i++) {
+    const f = topo.triFace[i]
+    if (curved.has(f)) continue
+    const n = out[f]
+    if (!n) out[f] = topo.normals[i]
+    else if (vdot(n, topo.normals[i]) < 1 - 1e-6) {
+      curved.add(f)
+      out[f] = null
+    }
+  }
+  normalsCache.set(topo, out)
+  return out
+}
+
+/**
+ * Firma de una arista para volver a encontrarla después de un cambio de medidas: tipo, convexidad,
+ * normales de sus caras planas (null = cara curva) y punto medio. Los índices de la topología cambian en cada
+ * evaluación; la firma, no, mientras la arista siga entre caras con la misma orientación.
+ */
+export interface EdgeSignature {
+  kind: TopoEdge['kind']
+  convex: boolean
+  closed: boolean
+  normals: [Vec3 | null, Vec3 | null]
+  mid: Vec3
+}
+
+export function edgeSignature(topo: Topology, edge: number): EdgeSignature {
+  const e = topo.edges[edge]
+  const fn = faceNormals(topo)
+  return { kind: e.kind, convex: e.convex, closed: e.closed, normals: [fn[e.faces[0]], fn[e.faces[1]]], mid: edgeMidpoint(e) }
+}
+
+const sameNormal = (a: Vec3 | null, b: Vec3 | null): boolean => (a === null || b === null ? a === b : vdot(a, b) > 0.999)
+const sameFaces = (a: [Vec3 | null, Vec3 | null], b: [Vec3 | null, Vec3 | null]): boolean =>
+  (sameNormal(a[0], b[0]) && sameNormal(a[1], b[1])) || (sameNormal(a[0], b[1]) && sameNormal(a[1], b[0]))
+
+/** Caja envolvente de los vértices de una topología. */
+function vertsBox(topo: Topology): [Vec3, Vec3] {
+  const lo: Vec3 = [Infinity, Infinity, Infinity]
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity]
+  for (const v of topo.verts) for (let k = 0; k < 3; k++) [lo[k], hi[k]] = [Math.min(lo[k], v[k]), Math.max(hi[k], v[k])]
+  return [lo, hi]
+}
+
+/**
+ * Lleva un punto del sólido `from` al sólido `to` por sus cajas: lo que estaba al 30 % del ancho sigue al 30 %. Así un
+ * borde de una caja que se agrandó se busca donde quedó (en un eje sin extensión, sólo se traslada).
+ */
+export function boxMap(from: Topology, to: Topology): (v: Vec3) => Vec3 {
+  const [a0, a1] = vertsBox(from)
+  const [b0, b1] = vertsBox(to)
+  return (v) =>
+    [0, 1, 2].map((k) => {
+      const ext = a1[k] - a0[k]
+      return ext > 1e-9 ? b0[k] + ((v[k] - a0[k]) / ext) * (b1[k] - b0[k]) : v[k] + (b0[k] - a0[k])
+    }) as Vec3
+}
+
+/**
+ * Arista de `topo` con la firma `sig` (mismo tipo, convexidad y orientación de caras) más cercana a `at`; null si
+ * ninguna la cumple. `at` es el punto ya llevado al sólido nuevo (`boxMap`).
+ */
+export function matchEdge(topo: Topology, sig: EdgeSignature, at: Vec3): { edge: number; point: Vec3 } | null {
+  const fn = faceNormals(topo)
+  let best: { edge: number; point: Vec3; dist: number } | null = null
+  for (let i = 0; i < topo.edges.length; i++) {
+    const e = topo.edges[i]
+    if (e.kind !== sig.kind || e.convex !== sig.convex || e.closed !== sig.closed) continue
+    if (!sameFaces([fn[e.faces[0]], fn[e.faces[1]]], sig.normals)) continue
+    const c = closestOnEdge(e, at)
+    if (!best || c.dist < best.dist) best = { edge: i, ...c }
+  }
+  return best ? { edge: best.edge, point: best.point } : null
+}
+
+/**
+ * Vuelve a anclar una referencia de arista (FILLETEDGE/CHAMFEREDGE) cuando el sólido de abajo cambió de medidas
+ * (`set_params`): busca la arista que tenía en `from`, toma su firma y la encuentra en `to`. El punto de la
+ * cara de referencia (`base`) se mueve con ella. null si la referencia ya no tocaba una arista o no hay ninguna
+ * parecida (hay que volver a elegirla). Límite: con dos aristas de la misma firma, gana la más cercana a donde estaba.
+ */
+export function reanchorEdge(from: Topology, to: Topology, ref: EdgeRef): EdgeRef | null {
+  const tol = Math.max(from.diag * 1e-3, 1e-6)
+  const hit = nearestEdge(from, ref.at, tol)
+  if (!hit) return null
+  const sig = edgeSignature(from, hit.edge)
+  const found = matchEdge(to, sig, boxMap(from, to)(hit.point))
+  if (!found) return null
+  const at = found.point
+  return ref.base ? { at, base: vadd(at, vsub(ref.base, ref.at)) } : { at }
 }

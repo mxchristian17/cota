@@ -672,6 +672,47 @@ Bevels edges of 3D solids.
 | `Distance` | `Specify Distance1` and `Specify Distance2`: the setback on each of the two faces (`CHAMFERA`, `CHAMFERB`). |
 | `Loop` | As in [FILLETEDGE](#filletedge). |
 
+## SOLIDPARAM
+
+Changes one parameter of a 3D solid's history by its path (a primitive's size, a hole's position, a fillet's
+radius), in one undo step. Fillets and chamfers above the change find their edges again.
+
+**Aliases** none · **Menu** Modify › Solid editing
+
+**Steps**
+
+1. `Solid handle or <Select>:` type the solid's handle (as `LIST` shows it), or press <kbd>Enter</kbd> to pick it
+   (with one solid already selected it takes it without asking).
+2. `Parameter path or [List]:` the node and the parameter, for example `0.1.radius` (the radius of the second operand
+   of the first node), `0.0.origin.x` (one axis of a point) or `radius` (a parameter of the root).
+3. `New value <…>:` the new value; <kbd>Enter</kbd> keeps the current one. Cota prints the change
+   (`0.1.radius: 10 → 8.`) and what happened to the edge references.
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `List` | Prints the history tree: one node per line with its path, operation and parameters (`0.1 CYLINDER base.x=50 base.y=30 base.z=0 radius=10 height=20`). The root shows as `(root)`. |
+
+**Example**
+
+```text
+BOX 0,0,0 @100,60 20
+SOLIDPARAM "" L "" depth 80
+```
+
+**Notes**
+
+- A node is named by the indices of its children from the root (the operands of a boolean, or the solid under a
+  shell, fillet or chamfer); a path that does not exist is asked again, with the valid ones. A value that does not
+  fit (a radius of 0, a negative height) is refused.
+- Angles (REVOLVE angle, PRISM rotation) are in degrees. Profiles of EXTRUDE, REVOLVE and SWEEP are not editable
+  here: change their height or angle, or rebuild them. Imported solids have no history to edit.
+- Fillet and chamfer edges are found again by their kind, convexity, the normals of their faces and their position,
+  carried with the solid's box. When no similar edge is left the reference is reported as lost: pick that edge again
+  with [FILLETEDGE](#filletedge). With two edges alike, the one closest to where it was wins.
+- The modeling agent's `set_params` tool runs this command (see [Modeling agent](../guides/agent.md#editing-solids-by-parameters)).
+
 ## EXPLODE
 
 Breaks a compound object into its parts: a block reference into its objects, a polyline or rectangle into lines and

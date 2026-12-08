@@ -70,6 +70,27 @@ describe('Ciclo del agente (navegador)', () => {
     expect(h.doc.entities.map((e) => (e.props as { radius?: number }).radius)).toEqual([5, 7])
   })
 
+  it('set_params pasa por la aprobación como run_commands: en Ask pregunta su SOLIDPARAM; en Auto, no', async () => {
+    const call = (id: string, value: number) => ({ content: [{ type: 'tool_use', id: 't1', name: 'set_params', input: { id, path: 'height', value } }], usage: { input_tokens: 900, output_tokens: 20 } })
+    const { h, host: hh } = host()
+    const e = h.add('SOLID3D', { op: 'BOX', origin: [0, 0, 0], width: 10, depth: 10, height: 10 })
+    const asked: string[] = []
+    const seen = fakeAnthropic([call(e.id, 20)])
+    await runAgentTurn([], 'taller', { cfg, host: hh, mode: 'ask', approve: async (s) => (asked.push(s), false) })
+    expect(asked).toEqual([`SOLIDPARAM ${e.id} height 20`])
+    expect(JSON.stringify(seen[1].messages)).toContain('The user rejected this script')
+    expect((h.doc.getEntity(e.id)!.props as { height: number }).height).toBe(10)
+    fakeAnthropic([call(e.id, 30)])
+    const r = await runAgentTurn([], 'taller', { cfg, host: hh, mode: 'auto', approve: async (s) => (asked.push(s), false) })
+    expect((h.doc.getEntity(e.id)!.props as { height: number }).height).toBe(30)
+    expect(r.touched).toEqual([e.id])
+    // En Ask, un id que no existe no pregunta: el error vuelve solo.
+    const bad = fakeAnthropic([call('nope', 30)])
+    await runAgentTurn([], 'taller', { cfg, host: hh, mode: 'ask', approve: async (s) => (asked.push(s), true) })
+    expect(asked).toHaveLength(1)
+    expect(JSON.stringify(bad[1].messages)).toContain('nope: not found.')
+  })
+
   it('si el proveedor corta a mitad de turno, lo hecho queda en la conversación para seguir', async () => {
     fakeAnthropic([toolUse('CIRCLE 0,0 10'), { __status: 400, error: { message: 'quota exceeded' } }])
     const { h, host: hh } = host()

@@ -1,5 +1,5 @@
 import { callModel, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResultMsg } from './providers'
-import { AGENT_TOOLS, modelPart, runTool, type AgentHost, type ToolResult } from './tools'
+import { AGENT_TOOLS, modelPart, runTool, toolScript, type AgentHost, type ToolResult } from './tools'
 import { SYSTEM_PROMPT } from './systemPrompt'
 import { checkEntities, type GeometryWarning } from './checks'
 import { classifyError, loopError, type AgentError } from './errors'
@@ -59,8 +59,9 @@ export const needsApproval = (script: string, mode: TurnOptions['mode'], host: A
  */
 async function execTool(c: ToolCall, o: TurnOptions): Promise<ToolResult> {
   if (o.signal?.aborted) return { text: STOPPED, isError: true }
-  const script = String(c.args.script ?? '')
-  if (c.name === 'run_commands' && needsApproval(script, o.mode, o.host) && !(await o.approve(script))) return { text: REJECTED, isError: true }
+  // `run_commands` y `set_params` (que corre SOLIDPARAM) cambian el dibujo: pasan por la aprobación.
+  const script = toolScript(c.name, c.args, o.host.doc)
+  if (script !== null && needsApproval(script, o.mode, o.host) && !(await o.approve(script))) return { text: REJECTED, isError: true }
   try {
     return await runTool(o.host, c.name, c.args)
   } catch (err) {

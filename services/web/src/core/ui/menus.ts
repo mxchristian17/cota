@@ -56,7 +56,7 @@ export const CATEGORIES: { label: string; names: string[] }[] = [
       'PROPERTIES', 'MATCHPROP', '§Object', 'PEDIT', 'HATCHEDIT', 'ATTEDIT', 'EATTEDIT',
       '§Modify', 'ERASE', 'COPY', 'MIRROR', 'OFFSET', 'ARRAY', 'MOVE', 'ROTATE', 'SCALE', 'STRETCH', 'LENGTHEN', 'TRIM', 'EXTEND',
       'BREAKATPOINT', 'BREAK', 'JOIN', 'CHAMFER', 'FILLET',
-      '§3D operations', 'ALIGN', '§Solid editing', 'UNION', 'SUBTRACT', 'INTERSECT', 'SLICE', 'FILLETEDGE', 'CHAMFEREDGE', '§', 'EXPLODE',
+      '§3D operations', 'ALIGN', '§Solid editing', 'UNION', 'SUBTRACT', 'INTERSECT', 'SLICE', 'FILLETEDGE', 'CHAMFEREDGE', 'SOLIDPARAM', '§', 'EXPLODE',
     ],
   },
   { label: 'Help', names: ['WELCOME', 'HELP', 'DOCS', 'TRACEBACK', 'ABOUT'] },

@@ -84,6 +84,9 @@ agent reads Cota's guide first (`read_doc` "intro") and works with scripts of co
 - The agent's steps are listed in the panel.
 - On a large drawing it can call `list_regions` and limit what it reads with `set_context_boxes`; the
   [context boxes](guides/agent.md#context-boxes) you set in the panel or with AGENTBOX apply to it too.
+- To change an existing solid it reads its history with `describe_object` and changes one value with `set_params`
+  (approved like a script, one undo step; fillets follow their edges); `pick_edges` gives the edge points for
+  FILLETEDGE and CHAMFEREDGE. See [editing solids by parameters](guides/agent.md#editing-solids-by-parameters).
 
 ## Options
 
