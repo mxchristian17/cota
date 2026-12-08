@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.60.0] — 2026-12-08
+
 ### Added
 - **IRAM and ISO dimensioning**: a new `ISO-35` dimension style, `ISO-25` with every size multiplied by 1.4 (3.5 mm
   text and arrows, the next text height of ISO 3098). New drawings include it next to `IRAM 4513`, `IRAM 4511`,
