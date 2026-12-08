@@ -4,6 +4,33 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.56.0] — 2026-12-08
+
+### Added
+- **DWG and DXF export with native blocks**: block definitions are written as blocks (nested ones and unused ones
+  too), each insert as an INSERT with its position, scale, rotation and extrusion, attribute definitions as native
+  ATTDEF (tag, prompt, default value; invisible, constant and preset) and the values of each insert as ATTRIB. ByBlock
+  content keeps its color, lineweight and linetype. Other CAD programs open editable blocks with their attributes
+  instead of loose geometry and texts. External references are still expanded.
+- **Layouts in DWG and DXF export**: one layout per sheet with its paper, margins and plot options, its paper space
+  content (the title block as an insert with its attributes, dimensions, texts) and one viewport per viewport with its
+  center, size, scale, view, locked and on state and the layers frozen in it. The whole drawing is exported even from
+  a layout tab or the Block Editor, with the name of the drawing.
+- `BLOCKEXPORT` (also in OPTIONS › Display, saved with your preferences): `0` (default) keeps blocks and layouts;
+  `1` (*Explode blocks*) exports as before, with inserts expanded and, from a layout tab, only that layout flattened.
+
+### Changed
+- Exported DXF files follow the R2000 structure: every object has a handle and an owner, with a block record per
+  block, `$HANDSEED` and the layout dictionary. The content of each entity does not change.
+- Opening a DWG or DXF: inserts in paper space (a title block, for example) stay inserts with their attributes, like
+  the ones in the model, and the layers frozen in each viewport are kept. Inserts that Cota would not draw the same
+  way are expanded, as before.
+
+### Fixed
+- Attributes of DWG files (and binary DXF) stay where the file puts them: the DWG reader moved, scaled and rotated
+  them with their insert a second time, both when opening a DWG and when writing one, so inserts with attributes
+  opened expanded, with their texts out of place. They now open as blocks with their attribute values.
+
 ## [2.55.0] — 2026-12-08
 
 ### Added
