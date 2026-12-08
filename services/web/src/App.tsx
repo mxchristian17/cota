@@ -11,6 +11,7 @@ import { SolidHistoryPanel } from './ui/SolidHistoryPanel'
 import { PlotDialog } from './ui/PlotDialog'
 import { QSelectDialog } from './ui/QSelectDialog'
 import { AssemblyDialog } from './ui/AssemblyDialog'
+import { AnimationPanel } from './ui/AnimationPanel'
 import { ScriptDialog } from './ui/ScriptDialog'
 import { AgentPanel } from './ui/AgentPanel'
 import { MobileApp } from './ui/mobile/MobileApp'
@@ -174,7 +175,8 @@ export default function App() {
     const id = setInterval(() => {
       const s = useStore.getState()
       // Sin cambios sin guardar no hay nada que guardar (la vista previa del agente cambia la revisión, no el dibujo).
-      if (!canAutosave(s) || !s.isDirty()) return
+      // Durante la vista previa de una animación se espera: las piezas no están en su lugar.
+      if (!canAutosave(s) || !s.isDirty() || s.anim.previewing) return
       const rev = s.doc.revision
       if (rev === lastSavedRev.current) return
       lastSavedRev.current = rev
@@ -190,7 +192,7 @@ export default function App() {
     let rev = useStore.getState().doc.revision
     const id = setInterval(() => {
       const s = useStore.getState()
-      if (!sysvars.SAVETIME || s.doc.revision === rev || !s.isDirty() || performance.now() - since < sysvars.SAVETIME * 60_000) return
+      if (!sysvars.SAVETIME || s.doc.revision === rev || !s.isDirty() || s.anim.previewing || performance.now() - since < sysvars.SAVETIME * 60_000) return
       since = performance.now()
       rev = s.doc.revision
       void s.writeRecovery()
@@ -518,6 +520,7 @@ export default function App() {
       <PlotDialog />
       <QSelectDialog />
       <AssemblyDialog />
+      <AnimationPanel />
       <ScriptDialog />
       <ViewGenDialog />
       <Tooltip />

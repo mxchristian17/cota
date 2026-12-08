@@ -19,7 +19,7 @@ import { CommandEngine } from '../core/commands/CommandEngine'
 import { registerDefaultCommands } from '../core/commands/registry'
 import { applySysvars, persistedSysvars, sysvars, type PersistedSysvars } from '../core/commands/sysvars'
 import type { AppHooks, Command, ImportedModel, Measure } from '../core/commands/types'
-import type { DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, ImageEntity, ImageProps, LayoutDef, LineType, NoteColor, PageSetup } from '../core/document/types'
+import type { AnimationDef, DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, ImageEntity, ImageProps, LayoutDef, LineType, NoteColor, PageSetup } from '../core/document/types'
 import { IMAGE_EXTS, imageFileName, isImageFile } from '../core/geom/image'
 import { drawingImages } from '../core/commands/impl/image'
 import { rebuildHatchLoops } from '../core/hatch/assoc'
@@ -82,6 +82,8 @@ import { solidsAsAcis } from '../render/acisExport'
 import { attachXref, xrefCandidates, xrefsOf } from '../core/io/xref'
 import { applyJointSolve } from '../core/assembly/joints'
 import { refreshJointRefs } from '../core/assembly/jointRefs'
+import { ANIM_IDLE, createAnimationController, type AnimExportOptions, type AnimUiState } from './animation'
+import { gifSink, webmMime, webmSink } from '../core/animation/video'
 import { cadReadsInFlight, dwgErrorMessage, dwgVersion, dxfTextToDwg, importCadInWorker } from '../core/io/dwg'
 import {
   ensurePermission,
@@ -525,6 +527,27 @@ export interface AppState {
    * deja un solo paso de deshacer hasta el `end`. Es lo que va a llamar una animación con el tiempo.
    */
   setJointValue: (id: string, patch: { angle?: number; offset?: number }, phase?: 'live' | 'end') => void
+  /** Panel de animaciones (ANIMATE): abierto y estado de la reproducción. */
+  animOpen: boolean
+  anim: AnimUiState
+  openAnimate: () => void
+  /** Cierra el panel; la vista previa termina (piezas y cámara vuelven). */
+  closeAnimate: () => void
+  animSelect: (id: string | null) => void
+  animPlay: () => void
+  animPause: () => void
+  /** Va a un instante (s) de la animación elegida, en pausa. */
+  animSeek: (t: number) => void
+  /** Termina la vista previa: piezas y cámara vuelven a como estaban (sin pasos de deshacer). */
+  animStop: () => void
+  /** Deja el cuadro mostrado como estado del dibujo (un paso de deshacer). */
+  animKeep: () => void
+  animSetLoop: (loop: boolean) => void
+  /** Cambia las animaciones del dibujo (un paso de deshacer). */
+  animEdit: (list: AnimationDef[]) => void
+  /** Exporta la animación elegida como video (GIF o WebM) y lo descarga; sin pasos de deshacer. */
+  animExport: (opts: AnimExportOptions) => void
+  animCancelExport: () => void
   /** QSELECT ▸ OK: deja seleccionados esos objetos (o los suma a la selección actual). */
   applyQselect: (ids: string[], append: boolean) => void
   /** Opciones del último PLOT del modelo (se recuerdan en la sesión). */
@@ -1043,7 +1066,7 @@ export const useStore = create<AppState>((set, get) => {
    * con su teselado fino; para medir, el de cada sólido (también las primitivas, por su inercia). Lo pide adelante en la
    * cola y avisa el avance si tarda. Devuelve cuántos no llegaron a tiempo.
    */
-  const ensureExact = async (ids: string[] | null, purpose: 'view' | 'mass'): Promise<number> => {
+  const ensureExact = async (ids: string[] | null, purpose: 'view' | 'mass' | 'screen'): Promise<number> => {
     if (sysvars.SOLIDKERNEL !== 'OCCT' || !kernelAvailable()) return 0
     const src = ids ? ids.map((id) => doc.getEntity(id)).filter((e): e is Entity => !!e) : doc.modelEntities
     const pending = new Map<string, { props: SolidProps; fine: boolean }>()
@@ -1344,6 +1367,46 @@ export const useStore = create<AppState>((set, get) => {
     if (undoStack.length > MAX_UNDO) undoStack.shift()
     redoStack.length = 0
   }
+  /** Vista previa de animaciones: mueve piezas y cámara sin pasos de deshacer (ver `store/animation.ts`). */
+  const anim = createAnimationController({
+    doc,
+    viewport: () => {
+      const vp = get().activeViewport
+      return vp && vp.kind === 'model' ? vp : null
+    },
+    print: (line) => print(line),
+    state: () => get().anim,
+    update: (patch) => set((st) => ({ anim: { ...st.anim, ...patch } })),
+    changed: () => bump(),
+    pushUndo: (label) => pushSnapshot(label),
+    isClean: () => doc.revision === savedRev,
+    markClean: () => {
+      savedRev = doc.revision
+    },
+    frame: (cb) => requestAnimationFrame(cb),
+    cancelFrame: (id) => cancelAnimationFrame(id),
+    now: () => performance.now(),
+    drawingName: () => get().docName || 'drawing',
+    canRecordWebm: () => webmMime() !== null && typeof HTMLCanvasElement.prototype.captureStream === 'function',
+    videoSink: (format, size, fps, frames) => {
+      const mime = webmMime()
+      return format === 'webm' && mime ? webmSink(size, fps, mime) : gifSink(size, fps, frames)
+    },
+    // Las piezas movidas son sólidos nuevos para el núcleo: el cuadro espera su geometría exacta, como la pantalla.
+    waitSolids: async () => {
+      await ensureExact(null, 'screen')
+    },
+    download: (blob, name) => {
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    },
+  })
   /** CRUD de layouts con paso de undo; si falla (nombre inválido…) imprime el motivo y no deja rastro. */
   const layoutOp = (fn: () => void): boolean => {
     pushSnapshot('layout')
@@ -1605,6 +1668,23 @@ export const useStore = create<AppState>((set, get) => {
     exportPdf: () => get().exportPdf(),
     qselect: () => get().openQselect(),
     assembly: () => get().openAssembly(),
+    animatePanel: () => get().openAnimate(),
+    // Después de que termina el comando: la vista previa no deja un paso de deshacer (el comando no cambió el dibujo).
+    animatePreview: (id, t) =>
+      setTimeout(() => {
+        get().openAnimate()
+        if (get().anim.id !== id) anim.select(id)
+        if (t === null) anim.play()
+        else anim.seek(t)
+      }, 0),
+    animateLast: () => anim.lastShown(),
+    // Como la vista previa: después del comando, así los cuadros del video no dejan un paso de deshacer.
+    animateExport: (id, opts) =>
+      setTimeout(() => {
+        get().openAnimate()
+        if (get().anim.id !== id) anim.select(id)
+        void anim.exportVideo(opts)
+      }, 0),
     script: () => get().openScript(),
     solidMesh: (e) => (e.type === 'SOLID3D' ? solidMesh(e.props) : e.type === 'MESH3D' ? e.props : null),
     solidVolume: (e) => (e.type === 'SOLID3D' ? exactSolidVolume(e.props) : null),
@@ -1856,6 +1936,9 @@ export const useStore = create<AppState>((set, get) => {
     onOpenDocs: (path) => window.open(docsUrl(path), '_blank', 'noopener'),
     onBeforeCommand: (name) => {
       get().viewports.forEach((vp) => vp.cancelPendingBox()) // un comando cierra la ventana de selección abierta
+      // La vista previa de una animación termina antes de un comando que puede cambiar el dibujo: su paso de
+      // deshacer es el del dibujo real, no el de las piezas en movimiento.
+      if (!VIEW_ONLY_COMMANDS.has(name)) anim.interrupt()
       if (name === 'UNDO' || name === 'REDO') {
         capturedBefore = null
         return
@@ -2258,6 +2341,31 @@ export const useStore = create<AppState>((set, get) => {
     },
     openQselect: () => set({ qselectOpen: true }),
     openAssembly: () => set({ assemblyOpen: true }),
+    animOpen: false,
+    anim: { ...ANIM_IDLE },
+    openAnimate: () => {
+      const list = doc.animations
+      if (!list.some((a) => a.id === get().anim.id)) anim.select(list[0]?.id ?? null)
+      set({ animOpen: true })
+    },
+    closeAnimate: () => {
+      anim.stop()
+      set({ animOpen: false })
+    },
+    animSelect: (id) => anim.select(id),
+    animPlay: () => anim.play(),
+    animPause: () => anim.pause(),
+    animSeek: (t) => anim.seek(t),
+    animStop: () => anim.stop(),
+    animKeep: () => {
+      anim.keep()
+    },
+    animSetLoop: (loop) => set((st) => ({ anim: { ...st.anim, loop } })),
+    animEdit: (list) => anim.edit(list),
+    animExport: (opts) => {
+      void anim.exportVideo(opts)
+    },
+    animCancelExport: () => anim.cancelExport(),
     closeAssembly: () => {
       jointGesture = false
       set({ assemblyOpen: false })
@@ -3629,6 +3737,9 @@ export const useStore = create<AppState>((set, get) => {
       // Las uniones del ensamble no viajan en ningún formato de exportación: sí las posiciones de los componentes.
       const joints = doc.joints.length
       if (joints) print(`${joints} joint(s) not written: ${format} keeps the component positions, not the joints (save the drawing to keep them).`)
+      // Ni las animaciones: viajan en el dibujo; el video sale de ANIMATE ▸ Export.
+      const animations = doc.animations.length
+      if (animations) print(`${animations} animation(s) not written: ${format} has no animations (save the drawing to keep them; ANIMATE exports video).`)
       if (format === 'STEP') {
         // El ensamble del modelo (o del bloque abierto) con sus formas exactas: un componente por inserción, las piezas
         // compartidas por sus instancias, con nombres y colores; los sólidos sueltos, «Solid n».
@@ -3786,6 +3897,7 @@ export const useStore = create<AppState>((set, get) => {
     undo: () => {
       // A mitad de un comando, Ctrl+Z vuelve a la etapa anterior del comando (no deshace el dibujo).
       if (get().engine.busy && get().engine.stepBack()) return
+      anim.interrupt() // se deshace sobre el dibujo real, no sobre un cuadro de una animación
       while (undoStack.length > 0) {
         const e = undoStack.pop()!
         if (isSel(e)) {
@@ -3810,6 +3922,7 @@ export const useStore = create<AppState>((set, get) => {
       print('Nothing to undo.')
     },
     redo: () => {
+      anim.interrupt()
       while (redoStack.length > 0) {
         const e = redoStack.pop()!
         if (isSel(e)) {
@@ -3948,6 +4061,7 @@ export const useStore = create<AppState>((set, get) => {
       set({ docFolder: i >= 0 ? trimmed.slice(0, i) : '', docName: i >= 0 ? trimmed.slice(i + 1) : trimmed })
     },
     saveDocument: async () => {
+      anim.interrupt() // se guarda el dibujo, no un cuadro de la vista previa de una animación
       const { docId, docName, docFolder } = get()
       // Fecha de guardado (campo SaveDate). Sin `touch`: guardar no "modifica" el dibujo.
       doc.meta.modified = new Date().toISOString()
