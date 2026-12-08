@@ -125,6 +125,8 @@ describe('Verificaciones de la eval (assert.ts)', () => {
     expect(await check({ kind: 'scripts', deny: '^\\s*PURGE\\b' })).toMatchObject({ pass: true })
     expect(await check({ kind: 'toolErrors', min: 1, max: 1 })).toMatchObject({ pass: true, detail: '1 tool error(s)' })
     expect(await check({ kind: 'toolErrors', max: 0 })).toMatchObject({ pass: false })
+    expect(await check({ kind: 'used', tool: 'run_commands', min: 1 })).toMatchObject({ pass: true })
+    expect(await check({ kind: 'used', tool: 'delegate', min: 1 })).toMatchObject({ pass: false, detail: 'delegate used 0 time(s)' })
     expect(await check({ kind: 'reply', pattern: 'one plate' })).toMatchObject({ pass: true })
     expect(await check({ kind: 'reply', pattern: 'two plates' })).toMatchObject({ pass: false, detail: 'reply does not match /two plates/' })
   })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CassetteReplay, parseCassette, REPLAY_KEY, sentStatuses, type Cassette, type CassetteInteraction, type ReplayProviderId } from './replayProvider'
+import { CassetteReplay, parseCassette, REPLAY_KEY, sentStatuses, SUBAGENT_TASK, threadOf, type Cassette, type CassetteInteraction, type ReplayProviderId } from './replayProvider'
+import { SUBAGENT_TASK as APP_SUBAGENT_TASK } from '../subagents'
 import { runEvalCase } from './harness'
 import type { EvalCase } from './cases/types'
 
@@ -119,5 +120,41 @@ describe('CassetteReplay', () => {
     )
     const r = await runEvalCase(twoScripts, new CassetteReplay(c))
     expect({ status: r.status, detail: r.detail }).toEqual({ status: 'passed', detail: undefined })
+  })
+})
+
+describe('replay de sub-agentes en paralelo', () => {
+  const ask = (first: string) => JSON.stringify({ messages: [{ role: 'user', content: first }] })
+  const said = (text: string): CassetteInteraction => ({ body: { content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } } })
+  const url = 'https://api.anthropic.com/v1/messages'
+  const textOf = (r: { body: string }) => (JSON.parse(r.body) as { content: Array<{ text: string }> }).content[0].text
+
+  it('reconoce el hilo de cada pedido por el primer mensaje, como lo arma subagents.ts', () => {
+    expect(SUBAGENT_TASK).toBe(APP_SUBAGENT_TASK)
+    expect(threadOf('anthropic', ask(`${SUBAGENT_TASK}draw A`))).toBe('draw A')
+    expect(threadOf('anthropic', ask('draw two parts'))).toBeUndefined()
+    const openai = JSON.stringify({ messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: `${SUBAGENT_TASK}B` }] })
+    expect(threadOf('openai', openai)).toBe('B')
+    expect(threadOf('gemini', JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${SUBAGENT_TASK}C` }] }] }))).toBe('C')
+  })
+
+  it('cada hilo se reproduce en su orden, se crucen como se crucen', () => {
+    const cassette = base('anthropic', [said('main 1'), { ...said('A 1'), thread: 'A' }, { ...said('B 1'), thread: 'B' }, { ...said('B 2'), thread: 'B' }, { ...said('A 2'), thread: 'A' }, said('main 2')])
+    for (const order of [['main', 'A', 'B', 'A', 'B', 'main'], ['main', 'B', 'B', 'A', 'A', 'main']]) {
+      const r = new CassetteReplay(cassette)
+      const got = order.map((t) => textOf(r.respond(url, ask(t === 'main' ? 'go' : `${SUBAGENT_TASK}${t}`))))
+      expect(got.filter((x) => x.startsWith('A'))).toEqual(['A 1', 'A 2'])
+      expect(got.filter((x) => x.startsWith('B'))).toEqual(['B 1', 'B 2'])
+      expect(got.filter((x) => x.startsWith('main'))).toEqual(['main 1', 'main 2'])
+      expect(r.divergence()).toBeNull()
+    }
+  })
+
+  it('un sub-agente que llama de más diverge y lo dice', () => {
+    const r = new CassetteReplay(base('anthropic', [said('main'), { ...said('A 1'), thread: 'A' }]))
+    r.respond(url, ask('go'))
+    r.respond(url, ask(`${SUBAGENT_TASK}A`))
+    expect(r.respond(url, ask(`${SUBAGENT_TASK}A`)).status).toBe(409)
+    expect(r.divergence()).toBe('sub-agent "A" called the model more than the 1 time(s) recorded')
   })
 })

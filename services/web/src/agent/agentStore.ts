@@ -5,10 +5,10 @@ import { isPhone } from '../ui/appWindow'
 import { idbGet, idbSet } from '../core/io/idb'
 import { agentBridge } from '../core/agentBridge'
 import { OPENAI_BASE, PROVIDERS, usesBaseUrl, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
-import { api, ApiError } from '../core/io/apiClient'
+import { api, ApiError, type ServerProfile } from '../core/io/apiClient'
 import { CLOUD_ENABLED } from '../core/io/backend'
 import { compactConversation, needsApproval, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
-import { modelPart, runTool, toolScript, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
+import { DELEGATE, modelPart, runTool, toolScript, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
 import { warningLines, type GeometryWarning } from './checks'
 import { connectExternal, EXTERNAL_PORT, type BridgeInfo, type BridgeTokens, type ExternalStatus } from './external'
 import { AGENT_STORAGE } from './storage'
@@ -21,6 +21,8 @@ import type { AgentUndoMark } from '../store/store'
 import { showContextBoxes } from '../render/agentOverlay'
 import { boxAround, boxText, inBoxes, makeBoxes, windowBox, type BoxInput, type ContextBox } from './context'
 import { traceAgent, traceLog } from '../core/session/traceLog'
+import { createScheduler } from './scheduler'
+import { createSubagents, MAX_PROFILES, type ModelProfile, type ProfileResolution, type SubagentSetup, type SubEvent } from './subagents'
 
 /**
  * Estado del panel del agente (modo navegador): ajustes, conversaciones guardadas en IndexedDB (no se pierden al
@@ -48,6 +50,8 @@ export interface AgentSettings {
   mode: ApplyMode
   /** Ventana de contexto fijada a mano (tokens); 0 = la de la tabla de modelos (`models.ts`). */
   contextWindow: number
+  /** Perfiles de modelo de los sub-agentes en el navegador: la key es la guardada para su proveedor. */
+  profiles: ModelProfile[]
 }
 
 /**
@@ -64,6 +68,20 @@ export type FeedItem =
   | { kind: 'check'; scope: 'batch' | 'turn'; lines: string[] }
   /** Tarjeta del turno: resumen, advertencias, uso y el paso para deshacerlo entero. Sólo en esta sesión. */
   | { kind: 'turn'; turn: TurnSummary; undo: AgentUndoMark | null; undone?: boolean }
+  /** Hilo plegable de un sub-agente: sus pasos y cómo terminó. Sólo en esta sesión. */
+  | ThreadItem
+
+export interface ThreadItem {
+  kind: 'thread'
+  /** Número del sub-agente en el turno. */
+  n: number
+  label: string
+  task: string
+  status: 'running' | 'done' | 'stopped'
+  items: FeedItem[]
+  /** Primera línea de lo que devolvió (modelo, llamadas y tokens). */
+  result?: string
+}
 
 const toolItem = (name: string, text: string, isError?: boolean): FeedItem => ({ kind: 'tool', name, summary: text.split('\n')[0].slice(0, 120), isError })
 const checkItem = (scope: 'batch' | 'turn', ws: GeometryWarning[]): FeedItem => ({ kind: 'check', scope, lines: warningLines(ws, 5) })
@@ -126,6 +144,12 @@ interface AgentState {
   hasKey: boolean
   /** Modelo configurado en el servidor (modo servidor): de él salen la ventana y la visión. */
   serverModel: string
+  /** Perfiles de modelo de los sub-agentes guardados en el servidor (modo servidor), sin sus keys. */
+  serverProfiles: ServerProfile[]
+  /** Perfiles del navegador (se guardan con los ajustes). */
+  setProfiles: (profiles: ModelProfile[]) => void
+  /** Modo servidor: guarda los perfiles (con las keys nuevas; sin key, cada uno conserva la suya). */
+  saveServerProfiles: (profiles: Array<Omit<ServerProfile, 'has_key'> & { api_key?: string }>) => Promise<void>
   /** Texto de la caja del mensaje (PROMPT lo deja escrito al abrir el panel). */
   draft: string
   /** Sube con cada PROMPT: el panel lleva el foco a la caja del mensaje. */
@@ -141,7 +165,9 @@ interface AgentState {
    * Lote esperando aprobación (en *Ask*, o con un comando sensible también en *Auto*), con su vista previa cuando está
    * lista (`preview` null: calculándose) y `sensitive`: los comandos que siempre piden OK (`policy.ts`).
    */
-  pending: { script: string; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null; sensitive: string[] } | null
+  pending: { script: string; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null; sensitive: string[]; from?: string } | null
+  /** Lotes y herramientas de los sub-agentes esperando su turno en la cola. */
+  queued: number
   /** Key escrita esperando la decisión de guardarla o no. */
   keyAwaitingDecision: string | null
   /** Ya se leyó el aviso de privacidad (qué se envía al proveedor); no bloquea el uso. */
@@ -237,7 +263,7 @@ const bridgeTokens: BridgeTokens = {
 }
 const EXTERNAL_KEY = 'cota.agent.external'
 
-const DEFAULT: AgentSettings = { provider: 'anthropic', model: PROVIDERS.anthropic.model, baseUrl: '', mode: 'ask', contextWindow: 0 }
+const DEFAULT: AgentSettings = { provider: 'anthropic', model: PROVIDERS.anthropic.model, baseUrl: '', mode: 'ask', contextWindow: 0, profiles: [] }
 
 async function storedKey(p: ProviderId): Promise<string | null> {
   if (sessionKeys.has(p)) return sessionKeys.get(p)!
@@ -310,7 +336,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
   const refreshKey = async () => {
     if (serverMode()) {
       const c = await api.getAiConfig().catch(() => null)
-      return set({ hasKey: !!c?.has_key && !!c.model, serverModel: c?.model ?? '' })
+      return set({ hasKey: !!c?.has_key && !!c.model, serverModel: c?.model ?? '', serverProfiles: c?.profiles ?? [] })
     }
     set({ hasKey: !!(await storedKey(get().settings.provider)) })
   }
@@ -322,6 +348,38 @@ export const useAgentStore = create<AgentState>((set, get) => {
   }
 
   const push = (...items: FeedItem[]) => set({ feed: [...get().feed, ...items] })
+  /** Cambia el hilo del sub-agente `n` del turno en curso (el último con ese número). */
+  const updateThread = (n: number, f: (t: ThreadItem) => ThreadItem) => {
+    const feed = get().feed
+    for (let i = feed.length - 1; i >= 0; i--) {
+      const t = feed[i]
+      if (t.kind === 'thread' && t.n === n) return set({ feed: feed.map((x, j) => (j === i ? f(t) : x)) })
+    }
+  }
+  /**
+   * Sub-agentes del turno: sólo con al menos un perfil de modelo (sin perfiles el agente no tiene
+   * `delegate` y cada llamada cuesta lo mismo que antes). Sin perfil, un sub-agente usa el modelo del principal.
+   */
+  const subagentSetup = (main: ProviderConfig): SubagentSetup | null => {
+    const server = serverMode()
+    // Sólo perfiles con nombre y modelo, sin nombres repetidos (los nombres van en el esquema de `delegate`).
+    const all = server ? get().serverProfiles.filter((p) => p.has_key) : get().settings.profiles
+    const names = [...new Set(all.filter((p) => p.name.trim() && p.model.trim()).map((p) => p.name))]
+    if (!names.length) return null
+    const resolve = async (name?: string): Promise<ProfileResolution> => {
+      if (name === undefined) return { cfg: main, label: server ? get().serverModel || 'server model' : main.model }
+      if (server) {
+        const p = get().serverProfiles.find((x) => x.name === name)
+        return p ? { cfg: { provider: 'server', model: '', apiKey: '', profile: p.name }, label: `${p.name} (${p.model})` } : { error: `There is no model profile named ${name} on the server.` }
+      }
+      const p = get().settings.profiles.find((x) => x.name === name)
+      if (!p) return { error: `There is no model profile named ${name}.` }
+      const apiKey = await storedKey(p.provider)
+      if (!apiKey) return { error: `The profile ${p.name} cannot run: there is no ${PROVIDERS[p.provider].label} key in this browser. Do this part yourself, or tell the user to save that key.` }
+      return { cfg: { provider: p.provider, model: p.model, apiKey, ...(usesBaseUrl(p.provider) && p.baseUrl ? { baseUrl: p.baseUrl } : {}) }, label: `${p.name} (${p.model})` }
+    }
+    return { profiles: names, resolve }
+  }
   /** Resaltado temporal de objetos del dibujo (lo que tocó un turno). */
   const highlight = (ids: string[]) => {
     clearTimeout(highlightTimer)
@@ -332,9 +390,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
    * Pide aprobación de un lote (*Ask*) y, mientras, lo prueba: la vista muestra el fantasma de lo que haría. Si la
    * vista previa no puede (lote pesado, comando sensible…), la tarjeta dice por qué y queda sólo el texto.
    */
-  const ask = (script: string): Promise<boolean> =>
+  const ask = (script: string, from?: string): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
-      set({ pending: { script, resolve, preview: null, line: null, sensitive: scriptPolicy(script, useStore.getState().engine.getCommands()).approve } })
+      set({ pending: { script, resolve, preview: null, line: null, sensitive: scriptPolicy(script, useStore.getState().engine.getCommands()).approve, ...(from ? { from } : {}) } })
       const run = useStore
         .getState()
         .previewScript(script)
@@ -372,11 +430,30 @@ export const useAgentStore = create<AgentState>((set, get) => {
     traceAgent('turn-start', { turn, provider: c.provider, model: serverMode() ? get().serverModel : c.model, mode, prompt: text ?? '(continue)' })
     const before = spaceTypes(app.doc)
     const t0 = Date.now()
-    const usage = { calls: 0, input: 0, output: 0 }
+    const usage = { calls: 0, input: 0, output: 0, subagents: 0 }
+    /** Lo de un sub-agente va a su hilo; su uso suma en el del turno. */
+    const onSub = (n: number, ev: SubEvent) => {
+      if (ev.kind === 'usage') {
+        usage.calls++
+        usage.input += ev.input
+        usage.output += ev.output
+        return
+      }
+      if (ev.kind === 'start') {
+        usage.subagents++
+        return push({ kind: 'thread', n, label: ev.label, task: ev.task, status: 'running', items: [] })
+      }
+      if (ev.kind === 'end') return updateThread(n, (t) => ({ ...t, status: ev.ok ? 'done' : 'stopped', result: ev.text }))
+      if (ev.kind === 'tool') traceAgent('result', { turn, sub: n, tool: ev.name, ok: !ev.isError, text: firstLine(ev.result) })
+      const item: FeedItem | null = ev.kind === 'assistant' ? { kind: 'assistant', text: ev.text } : ev.kind === 'tool' ? toolItem(ev.name, ev.result, ev.isError) : ev.kind === 'check' ? checkItem(ev.scope, ev.warnings) : null
+      if (item) updateThread(n, (t) => ({ ...t, items: [...t.items, item] }))
+    }
     const onEvent = (e: AgentEvent) => {
       if (e.kind === 'assistant') push({ kind: 'assistant', text: e.text })
+      else if (e.kind === 'sub') onSub(e.n, e.event)
       else if (e.kind === 'tool') {
-        push(toolItem(e.name, e.result, e.isError))
+        // El resultado de `delegate` ya está en el hilo del sub-agente.
+        if (e.name !== DELEGATE) push(toolItem(e.name, e.result, e.isError))
         traceAgent('result', { turn, tool: e.name, ok: !e.isError, text: firstLine(e.result) })
       } else if (e.kind === 'check' && e.scope === 'batch') push(checkItem(e.scope, e.warnings)) // las del turno van en su tarjeta
       else if (e.kind === 'usage') {
@@ -397,6 +474,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         push({ kind: 'note', text: 'The context is almost full: compacting the conversation first…' })
         base = (await compactConv(base, c)) ?? base
       }
+      const setup = subagentSetup(c)
       const r = await runAgentTurn(base.messages, text, {
         cfg: c,
         host: browserHost(),
@@ -404,6 +482,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
         approve: ask,
         onEvent,
         signal: abort.signal,
+        // Las herramientas y las aprobaciones de todos los agentes del turno, de a una.
+        scheduler: createScheduler((queued) => set({ queued })),
+        ...(setup ? { subagents: createSubagents(setup) } : {}),
       })
       const done = { ...latest(base), messages: r.messages, context: r.context || base.context, updatedAt: Date.now() }
       saveConvs(get().conversations.map((x) => (x.id === base.id ? done : x)), done)
@@ -422,7 +503,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       push(errorItem(error))
     } finally {
       abort = null
-      set({ running: false, pending: null })
+      set({ running: false, pending: null, queued: 0 })
     }
   }
 
@@ -481,6 +562,12 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
     hasKey: false,
     serverModel: '',
+    serverProfiles: [],
+    setProfiles: (profiles) => get().setSettings({ profiles: profiles.slice(0, MAX_PROFILES) }),
+    saveServerProfiles: async (profiles) => {
+      set({ serverProfiles: await api.putAiProfiles(profiles.slice(0, MAX_PROFILES)) })
+    },
+    queued: 0,
     draft: '',
     promptSeq: 0,
     setDraft: (draft) => set({ draft }),

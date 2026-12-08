@@ -1,4 +1,4 @@
-import { CASSETTE_VERSION, sentStatuses, type Cassette, type CassetteInteraction, type ReplayProviderId, type ResultStatus } from '../../src/agent/eval/replayProvider'
+import { CASSETTE_VERSION, sentStatuses, SUBAGENT_TASK, threadOf, type Cassette, type CassetteInteraction, type ReplayProviderId, type ResultStatus } from '../../src/agent/eval/replayProvider'
 
 /**
  * Graba el cassette de un caso mientras corre en el navegador: cada respuesta del modelo tal como la dio el
@@ -72,6 +72,16 @@ export function serverStepToOpenAi(status: number, body: unknown): unknown {
 }
 
 /** Resultados de herramientas que lleva un pedido a `/api/agent/step` (mensajes en el formato neutro de la app). */
+/** Hilo de un pedido a `/api/agent/step` (formato neutro): la tarea del sub-agente, o undefined. */
+export function serverThread(requestBody: string): string | undefined {
+  try {
+    const first = String((JSON.parse(requestBody || '{}') as { messages?: Array<{ text?: unknown }> }).messages?.[0]?.text ?? '')
+    return first.startsWith(SUBAGENT_TASK) ? first.slice(SUBAGENT_TASK.length) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function serverSent(requestBody: string): ResultStatus[] {
   try {
     const last = ((JSON.parse(requestBody || '{}') as { messages?: Array<{ role?: string; results?: Array<{ isError?: boolean }> }> }).messages ?? []).at(-1)
@@ -102,8 +112,9 @@ export class CassetteCapture {
     return JSON.parse(text) as unknown
   }
 
-  private push(sent: ResultStatus[], status: number, body: unknown, usage: Usage): Usage {
-    this.interactions.push({ sent, ...(status === 200 ? {} : { status }), body: this.scrub(body) })
+  private push(sent: ResultStatus[], status: number, body: unknown, usage: Usage, thread?: string): Usage {
+    // Con sub-agentes cada llamada lleva su hilo: el replay los reproduce por separado.
+    this.interactions.push({ ...(thread === undefined ? {} : { thread }), sent, ...(status === 200 ? {} : { status }), body: this.scrub(body) })
     if (status < 400) this.lastUsage = usage
     return usage
   }
@@ -111,13 +122,13 @@ export class CassetteCapture {
   /** Pedido y respuesta del proveedor vistos en el navegador (modo navegador). */
   addProvider(requestBody: string, status: number, responseText: string): Usage {
     const body = parseBody(responseText)
-    return this.push(sentStatuses(this.meta.provider, requestBody), status, body, usageOf(this.meta.provider, body))
+    return this.push(sentStatuses(this.meta.provider, requestBody), status, body, usageOf(this.meta.provider, body), threadOf(this.meta.provider, requestBody))
   }
 
   /** Pedido y respuesta de `/api/agent/step` (modo servidor). */
   addServerStep(requestBody: string, status: number, responseText: string): Usage {
     const body = parseBody(responseText)
-    return this.push(serverSent(requestBody), status, serverStepToOpenAi(status, body), usageOf('server', body))
+    return this.push(serverSent(requestBody), status, serverStepToOpenAi(status, body), usageOf('server', body), serverThread(requestBody))
   }
 
   get calls(): number {

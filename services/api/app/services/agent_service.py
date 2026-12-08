@@ -184,13 +184,14 @@ def log_step(
     usage: dict[str, int] | None = None,
     outcome: str = "ok",
     limit: str | None = None,
+    profile: str | None = None,
 ) -> None:
     """Una línea por paso del agente en modo servidor: usuario, proveedor, modelo, latencia, tokens y
     resultado (`ok`) o clase de error (`AgentErrorCode`). Va como `clave=valor` en el mensaje y como dict en
     `record.agent_step`, para un formateador JSON. Nunca lleva contenido (system, mensajes, herramientas, respuesta)
     ni la key ni la base URL: sólo los campos de abajo.
 
-    `started` es `time.perf_counter()` al empezar el paso.
+    `started` es `time.perf_counter()` al empezar el paso. `profile`: el perfil de modelo de un sub-agente.
     """
     fields: dict[str, Any] = {
         "user_id": user_id,
@@ -203,5 +204,7 @@ def log_step(
     }
     if limit:
         fields["limit"] = limit
+    if profile:
+        fields["profile"] = _log_safe(profile, 40)
     level = logging.INFO if outcome in ("ok", "limit", "auth") else logging.WARNING
     logger.log(level, "agent_step %s", " ".join(f"{k}={v}" for k, v in fields.items()), extra={"agent_step": fields})
