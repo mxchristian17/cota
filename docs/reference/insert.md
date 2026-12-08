@@ -182,6 +182,79 @@ drawing: changing its angle or offset moves the parts.
 - Each `JOINT` is one undo step. Joints are saved in the `.cota` drawing. `EXPORT` (DXF, DWG, STEP, OBJ) writes the
   positions of the parts, not the joints, and says so.
 
+## ANIMATE
+
+Opens the **Animation** panel: animations of the assembly joints, the camera and an exploded view, to play in the
+drawing and export as a video. The panel stays open while you work.
+
+**Aliases** `ANIM` · **Menu** Insert › Assemblies
+
+**Steps**
+
+1. **New** creates an animation (4 s at 24 frames per second). Rename it, delete it, or change **Duration (s)** and
+   **FPS**.
+2. **Add track** adds what moves:
+
+   | Track | What it animates |
+   | --- | --- |
+   | Joint angle or offset | The value of a [joint](#joint), from its current value to +90° (or +10 units) by default. |
+   | Camera orbit | The camera turns around the world Z axis, one full turn by default. |
+   | Saved views | The camera goes through the views saved with `-VIEW Save`, in order. |
+   | Exploded view | 0 = assembled, 1 = each top-level component moved away from the assembly center by its own distance to it. |
+
+   Each track has keys `t:value` (seconds and degrees or units, for example `0:0, 1:120, 2:90`), **Linear** or
+   **Smooth** easing, and **Once**, **Loop** or **Ping-pong** repeat.
+3. **Play** and **Pause** play the animation; the slider and the time field show an instant. This preview moves the
+   parts and the camera without undo steps.
+4. **Stop** puts the parts and the camera back where they were. **Keep frame** leaves the frame shown in the drawing
+   (joint values and part positions) as one undo step.
+5. **Export video**: choose **GIF** or **WebM** and the size (the view, 640×480, 1280×720, 1920×1080 or custom). The
+   frames are drawn one by one in the visual style of the view and the file downloads as `<drawing>-<animation>.gif`
+   or `.webm`. The panel shows the progress; **Cancel** stops it.
+
+**Notes**
+
+- Every frame is solved from the starting positions, so going to a time and exporting always give the same result.
+- A joint that cannot be met in some frame is reported once and the animation goes on.
+- Any command that changes the drawing, `U`, or saving also ends the preview and puts the parts back.
+- The video shows the model without the grid or the selection. Texts and dimensions are not drawn in it.
+- In WebM, a frame that takes longer than 1/fps to draw stays on screen longer, and the message at the end says so.
+  GIF timing is always exact. If the browser cannot record WebM, the panel says so and offers GIF.
+- Animations are saved in the `.cota` drawing. `EXPORT` (DXF, DWG, STEP, OBJ) does not write them and says so.
+
+## -ANIMATE
+
+Animations in the command line, for scripts and the keyboard.
+
+**Aliases** `-ANIM` · **Command line only**
+
+**Steps**
+
+1. `Animation option [New/Track/Edit/DElete/List/Play/Time/Stop/eXport] <List>:`
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `New` | Name, duration and frames per second of a new animation. |
+| `Track` | Adds a track to an animation: `Track type [Joint/Orbit/Views/Explode]`. For a joint: its name, `Value [Angle/Offset]`, start and end values (or `Keys` with `0:0, 2:90, 4:0`), `Easing [Linear/Smooth]` and `Repeat [None/Loop/Pingpong]`. `Views` asks for the view names in order (<kbd>Enter</kbd> = all). `Orbit` and `Explode` ask for the start and end (360° and 1 by default). |
+| `Edit` | `[Name/Duration/Fps]` of an animation. |
+| `DElete` | `[Animation/Track]`. |
+| `List` | Each animation with its tracks and keys. |
+| `Play` / `Time` | Open the panel and play, or show one instant, without an undo step. |
+| `Stop` | `[Restore/Keep]`: `Keep` leaves the last frame shown in the drawing. |
+| `eXport` | `Video format [Gif/Webm]` and `Size in pixels as width x height or [View]`. The export starts when the command ends and the panel shows the progress. |
+
+Each change to an animation is one undo step.
+
+**Example**: open a hinge joint named `Revolute1` from 0° to 90° in 2 seconds and export it as a GIF.
+
+```text
+-ANIMATE New Hinge 2 24
+-ANIMATE Track Hinge Joint Revolute1 Angle 0 90 Smooth None
+-ANIMATE eXport Hinge Gif 1280x720
+```
+
 ## BCOUNT
 
 Counts the block references of each block in the selection or the whole drawing, nested ones included: each nested

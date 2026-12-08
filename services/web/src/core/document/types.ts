@@ -1049,6 +1049,8 @@ export interface DocumentData {
   joints?: JointDef[]
   /** Componentes fijos del ensamble (ids de inserciones de primer nivel). */
   grounded?: string[]
+  /** Animaciones del ensamble y de la cámara (ANIMATE), en el orden del panel. */
+  animations?: AnimationDef[]
   /** Tipos de línea cargados; `.cota` previos: se cargan los que usen sus capas. */
   linetypes?: LinetypeDefData[]
   /** Variables de tipo de línea y de sombreado guardadas en el dibujo, como en el DWG. */
@@ -1138,4 +1140,58 @@ export interface JointDef {
   offset?: number
   flip?: boolean
   suppressed?: boolean
+}
+
+/** Suavizado de un tramo entre cuadros clave: `smooth` acelera y frena (ease in/out). */
+export type AnimEasing = 'linear' | 'smooth'
+
+/** Qué hace una pista después de su último cuadro clave: queda, vuelve a empezar o va y vuelve. */
+export type AnimRepeat = 'none' | 'loop' | 'pingpong'
+
+/** Cuadro clave: instante en segundos desde el comienzo de la animación y valor (radianes, unidades o factor). */
+export interface AnimKey {
+  t: number
+  v: number
+}
+
+interface AnimTrackBase {
+  easing?: AnimEasing
+  repeat?: AnimRepeat
+}
+
+/** Pista de una unión: mueve su ángulo (radianes) o su desplazamiento (unidades del dibujo). */
+export interface JointTrack extends AnimTrackBase {
+  kind: 'joint'
+  joint: string
+  dof: 'angle' | 'offset'
+  keys: AnimKey[]
+}
+
+/** Pista de órbita: giro de la cámara alrededor del eje Z del mundo (radianes, antihorario visto desde arriba). */
+export interface OrbitTrack extends AnimTrackBase {
+  kind: 'orbit'
+  keys: AnimKey[]
+}
+
+/** Pista de vistas: la cámara pasa por vistas guardadas (`-VIEW Save`) en los instantes indicados. */
+export interface ViewsTrack extends AnimTrackBase {
+  kind: 'views'
+  views: Array<{ t: number; view: string }>
+}
+
+/** Pista de explosión: separa los componentes de primer nivel desde el centro del ensamble (0 = armado). */
+export interface ExplodeTrack extends AnimTrackBase {
+  kind: 'explode'
+  keys: AnimKey[]
+}
+
+export type AnimTrack = JointTrack | OrbitTrack | ViewsTrack | ExplodeTrack
+
+/** Animación guardada en el dibujo: duración en segundos, cuadros por segundo y pistas. */
+export interface AnimationDef {
+  id: string
+  name: string
+  duration: number
+  fps: number
+  tracks: AnimTrack[]
 }

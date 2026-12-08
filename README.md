@@ -93,8 +93,9 @@ Cota is young, and it is better to know this before you rely on it:
 - **No sketch constraints** yet: profiles are edited by redrawing them. The
   [solid history](docs/guides/3d-modeling.md#solid-history) edits parameters, suppresses and rolls back operations,
   but does not reorder them (constraints are on the [roadmap](ROADMAP.md) as an idea).
-- **No motion yet**: [joints](docs/reference/insert.md#joint) place the parts of an assembly and their angle can be
-  changed by hand, but a mechanism cannot be played or animated yet (planned).
+- **Motion is kinematic only**: [joints](docs/reference/insert.md#joint) and
+  [animations](docs/reference/insert.md#animate) move the parts, but there are no collision checks, physics or
+  joint limits yet.
 - **The AI agent panel is in beta.** Check the geometry it proposes.
 
 If one of these blocks you, say so in [Discussions](https://github.com/mxchristian17/cota/discussions): it helps

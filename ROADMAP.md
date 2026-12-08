@@ -86,9 +86,9 @@ discussion.
 | done | **Assembly browser**: `ASSEMBLY` shows the component tree of the blocks with solids, with quantities, selects, isolates or hides a component, and lists the parts with a CSV download; `BCOUNT` counts block references, nested ones included (2.57.0). |
 | done | **Joints between parts**: `JOINT` joins two components with a rigid, revolute, slider or cylindrical joint, or a coincident, concentric, distance or angle constraint; the `ASSEMBLY` dialog changes the angle or offset and the parts move, with grounded parts and redundant or conflicting joints reported (2.61.0). |
 | planned | **More joints and limits**: planar joints, parallel and tangent constraints, and travel and angle limits on each joint. |
-| planned | **Mechanisms**: crank–slider, four-bar linkages, cams; drive a joint and watch the assembly move. |
+| done | **Animations and video**: `ANIMATE` drives joint angles and offsets, orbits the camera or goes through saved views, and explodes the assembly, with keyframes, easing and repeat; play it in the drawing and export it as GIF or WebM (2.62.0). |
+| planned | **Mechanisms**: ready-made crank–slider, four-bar linkage and cam setups, and a joint that drives the others by a ratio. |
 | planned | **Gear contact**: a gear rolling against another gear or a rack, with the correct ratio. |
-| planned | **Animations**: play a mechanism through its motion, animate the camera (orbits, fly-throughs) and exploded views, and export the result as a video or GIF. |
 | idea | Interference and collision checks while the mechanism moves. |
 | idea | Exploded views and a bill of materials in layouts. |
 
