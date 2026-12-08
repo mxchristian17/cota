@@ -87,6 +87,8 @@ agent reads Cota's guide first (`read_doc` "intro") and works with scripts of co
 - To change an existing solid it reads its history with `describe_object` and changes one value with `set_params`
   (approved like a script, one undo step; fillets follow their edges); `pick_edges` gives the edge points for
   FILLETEDGE and CHAMFEREDGE. See [editing solids by parameters](guides/agent.md#editing-solids-by-parameters).
+- The bridge does not offer `delegate` ([sub-agents](guides/agent.md#sub-agents) of the panel's agent): your agent
+  has its own.
 
 ## Options
 

@@ -28,6 +28,9 @@ const ids = { type: 'array', items: { type: 'string' }, description: 'Object ids
 const vec = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }
 const boxArg = (description: string) => ({ type: 'object', properties: { min: vec, max: vec }, required: ['min', 'max'], description })
 
+/** Herramienta de los sub-agentes: no está en el catálogo fijo; la ofrece el ciclo (`subagents.ts`). */
+export const DELEGATE = 'delegate'
+
 export const AGENT_TOOLS: ToolDef[] = [
   {
     name: 'run_commands',

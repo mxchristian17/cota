@@ -31,6 +31,14 @@ describe('summarizeTurn', () => {
     expect(summaryLines(t)).toEqual(['No changes to the drawing.'])
     expect(usageLine(t)).toBe('1 call · 12 s · 0 tokens')
   })
+
+  it('counts the sub-agents of the turn; their calls and tokens are already in the totals', () => {
+    const h = makeEngine()
+    const t = summarizeTurn(h.doc, spaceTypes(h.doc), [], [], { calls: 7, input: 5000, output: 200, subagents: 2 }, 3000)
+    expect(t.subagents).toBe(2)
+    expect(usageLine(t)).toBe('7 calls · 3.0 s · 5,200 tokens · 2 sub-agents')
+    expect(usageLine({ ...t, subagents: 1 })).toBe('7 calls · 3.0 s · 5,200 tokens · 1 sub-agent')
+  })
 })
 
 describe('exportConversation', () => {

@@ -4,6 +4,30 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+### Added
+- **Sub-agents for the modeling agent**: with at least one model profile, the agent can hand independent parts of
+  the work to sub-agents with the new `delegate` tool. Up to 3 run at once, one level deep (they cannot delegate or
+  undo), each with its own conversation, optional model profile and context boxes, and a cap of 12 model calls and
+  150,000 tokens. They return a summary and the ids they created or changed, which count in the turn card, **Show**
+  and the end-of-turn checks. Model calls run in parallel; every step on the drawing, with its approval and preview,
+  waits its turn one at a time. **Stop** stops them all and **Undo turn** undoes their work too. Without profiles
+  nothing changes. The bridge for external agents does not offer `delegate`.
+- **Sub-agent models** in the agent settings: up to 3 model profiles (name, provider, model, base URL). In the browser
+  each one uses the key saved for its provider; with the optional server each one has its own encrypted key.
+- **Collapsible sub-agent threads in the agent panel**: who it is (number, profile and model), its task and how it is
+  going; opened, each step and what it returned. In *Ask before running* the approval card says which sub-agent asks
+  and how many steps are waiting, and the turn card adds «· N sub-agents».
+- Server: `PUT /ai/profiles` saves the sub-agent model profiles (the whole list, up to 3) in the user's AI config,
+  without a migration; `GET /ai/config` lists them without keys and `PUT /ai/config` keeps them. A profile sent
+  without `api_key` keeps its saved key only if its provider and base URL stay the same. `/agent/step` accepts
+  `profile` and counts every sub-agent step in the same per-minute limit.
+- A parallel sub-agent case in the agent evaluation set (38 in all), with one cassette thread per sub-agent and a new
+  `used` check.
+
+### Changed
+- The live agent evaluation leaves the sub-agent cases out unless they are asked for with `--cases`, and requests
+  that arrive together take the quota one at a time.
+
 ## [2.54.0] — 2026-12-08
 
 ### Added

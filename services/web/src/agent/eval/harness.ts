@@ -1,4 +1,6 @@
 import { runAgentTurn, type AgentEvent } from '../loop'
+import { createSubagents } from '../subagents'
+import { createScheduler } from '../scheduler'
 import type { AgentError, AgentErrorClass } from '../errors'
 import type { ProviderConfig } from '../providers'
 import type { AgentHost } from '../tools'
@@ -150,6 +152,11 @@ interface TurnLog {
 function turnLog(): { log: TurnLog; onEvent: (e: AgentEvent) => void } {
   const log: TurnLog = { tools: [], texts: [], calls: 0, tokens: { input: 0, output: 0 } }
   const onEvent = (e: AgentEvent): void => {
+    // Lo de los sub-agentes cuenta en el turno: sus llamadas, tokens y herramientas; no su texto.
+    if (e.kind === 'sub') {
+      if (e.event.kind === 'usage' || e.event.kind === 'tool') onEvent(e.event)
+      return
+    }
     if (e.kind === 'usage') {
       log.calls++
       log.tokens.input += e.input
@@ -203,7 +210,9 @@ export async function runEvalCase(c: EvalCase, source: ModelSource, opts: Harnes
   const restore = useFetch(source.fetch)
   let turn: Awaited<ReturnType<typeof runAgentTurn>>
   try {
-    turn = await runAgentTurn([], c.prompt, { cfg: source.cfg, host, mode: 'auto', approve: async () => true, onEvent, maxSteps: c.budget })
+    // Con perfiles hay `delegate`: los sub-agentes usan el mismo modelo, cada uno su hilo del cassette.
+    const subagents = c.profiles ? { subagents: createSubagents({ profiles: c.profiles, resolve: (p?: string) => ({ cfg: source.cfg, label: p ?? source.cfg.model }) }), scheduler: createScheduler() } : {}
+    turn = await runAgentTurn([], c.prompt, { cfg: source.cfg, host, mode: 'auto', approve: async () => true, onEvent, maxSteps: c.budget, ...subagents })
   } finally {
     restore()
   }

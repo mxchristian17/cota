@@ -112,6 +112,15 @@ async function requestRaw(path: string, contentType: string, body: BodyInit): Pr
   return res
 }
 
+/** Perfil de modelo de sub-agentes guardado en el servidor, sin su key. */
+export interface ServerProfile {
+  name: string
+  provider: string
+  api_base: string | null
+  model: string
+  has_key: boolean
+}
+
 /** `GET /agent/usage`. `requests` = pasos del agente que pasaron los límites, salieran bien o no. */
 export interface AgentUsage {
   today: { requests: number; tokens: number }
@@ -142,11 +151,13 @@ export const api = {
     request<{ data: Record<string, unknown> }>('PUT', '/config', { data }),
   // IA / LLM. La api key vive en el backend por usuario (no vuelve al cliente).
   getAiConfig: () =>
-    request<{ provider: string; api_base: string | null; model: string; has_key: boolean }>('GET', '/ai/config'),
+    request<{ provider: string; api_base: string | null; model: string; has_key: boolean; profiles?: ServerProfile[] }>('GET', '/ai/config'),
   putAiConfig: (cfg: { provider: string; api_base: string | null; model: string; api_key: string }) =>
     request<{ provider: string; api_base: string | null; model: string; has_key: boolean }>('PUT', '/ai/config', cfg),
+  /** Perfiles de modelo de los sub-agentes: la lista entera; sin `api_key`, el perfil conserva la suya. */
+  putAiProfiles: (profiles: Array<Omit<ServerProfile, 'has_key'> & { api_key?: string }>) => request<ServerProfile[]>('PUT', '/ai/profiles', { profiles }),
   // Agente en modo servidor: cada llamada al modelo la hace el backend con la key guardada; las herramientas corren acá.
-  agentStep: (body: { system: string; messages: unknown[]; tools: unknown[] }) =>
+  agentStep: (body: { system: string; messages: unknown[]; tools: unknown[]; profile?: string }) =>
     request<{ text: string; tool_calls: Array<{ id: string; name: string; args: Record<string, unknown> }>; usage: { input: number; output: number }; raw?: unknown }>('POST', '/agent/step', body),
   /** Uso del agente en modo servidor: hoy y los últimos 30 días UTC, con los límites (0 = sin límite). */
   agentUsage: () => request<AgentUsage>('GET', '/agent/usage'),

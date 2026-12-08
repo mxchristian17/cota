@@ -42,7 +42,7 @@ def test_ai_config_roundtrip_masks_key(client: TestClient, monkeypatch: pytest.M
 
     # GET enmascarado
     r = client.get("/ai/config", headers=h)
-    assert r.json() == {"provider": "openai", "api_base": "https://x/v1", "model": "m", "has_key": True}
+    assert r.json() == {"provider": "openai", "api_base": "https://x/v1", "model": "m", "has_key": True, "profiles": []}
 
 
 def test_config_does_not_leak_ai_key(client: TestClient) -> None:

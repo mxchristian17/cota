@@ -1,9 +1,11 @@
 import { callModel, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResultMsg } from './providers'
-import { AGENT_TOOLS, modelPart, runTool, toolScript, type AgentHost, type ToolResult } from './tools'
+import { AGENT_TOOLS, DELEGATE, modelPart, runTool, toolScript, type AgentHost, type ToolDef, type ToolResult } from './tools'
 import { SYSTEM_PROMPT } from './systemPrompt'
 import { checkEntities, type GeometryWarning } from './checks'
 import { classifyError, loopError, type AgentError } from './errors'
 import { scriptPolicy } from './policy'
+import type { Scheduler } from './scheduler'
+import type { SubagentRunner, SubEvent } from './subagents'
 
 /** Modos de aplicación: el agente ejecuta solo, o cada lote de comandos se aprueba antes (como los permisos de Claude Code). */
 export type ApplyMode = 'auto' | 'ask'
@@ -14,17 +16,26 @@ export type AgentEvent =
   | { kind: 'usage'; input: number; output: number }
   /** Advertencias de la geometría: de un lote (`batch`) o de todo lo tocado, al cerrar el turno (`turn`). */
   | { kind: 'check'; scope: 'batch' | 'turn'; warnings: GeometryWarning[] }
+  /** Lo que pasa en el hilo del sub-agente `n`: su inicio, cada evento suyo y su fin. */
+  | { kind: 'sub'; n: number; event: SubEvent }
 
 export interface TurnOptions {
   cfg: ProviderConfig
   host: AgentHost
   mode: ApplyMode
-  /** Pide aprobación de un lote (modo `ask`); false = rechazado. */
-  approve: (script: string) => Promise<boolean>
+  /** Pide aprobación de un lote (modo `ask`); false = rechazado. `from`: el sub-agente que lo pide. */
+  approve: (script: string, from?: string) => Promise<boolean>
   onEvent?: (e: AgentEvent) => void
   signal?: AbortSignal
   /** Máximo de llamadas al modelo por turno: al llegar, el turno se pausa (`max_steps`) y se puede continuar. */
   maxSteps?: number
+  /** System prompt y herramientas del turno (un sub-agente tiene los suyos); sin ellos, los del agente principal. */
+  system?: string
+  tools?: ToolDef[]
+  /** Sub-agentes: con ellos el modelo tiene `delegate`. Un sub-agente no los tiene (profundidad 1). */
+  subagents?: SubagentRunner
+  /** Cola que ordena las herramientas y las aprobaciones de los agentes del turno (`scheduler.ts`). */
+  scheduler?: Scheduler
 }
 
 /** Llamadas al modelo por turno antes de pausar. */
@@ -48,6 +59,7 @@ export interface TurnResult {
 
 const REJECTED = 'The user rejected this script. Do not run it again; ask what to change.'
 const STOPPED = 'Stopped by the user.'
+const NO_DELEGATE = 'delegate is not available here: sub-agents cannot delegate. Do this part yourself.'
 
 /** ¿El lote necesita el OK del usuario? En *Ask* siempre; en *Auto*, si tiene un comando sensible (`policy.ts`). */
 export const needsApproval = (script: string, mode: TurnOptions['mode'], host: AgentHost): boolean =>
@@ -58,15 +70,21 @@ export const needsApproval = (script: string, mode: TurnOptions['mode'], host: A
  * o su resultado (un error de la herramienta es texto).
  */
 async function execTool(c: ToolCall, o: TurnOptions): Promise<ToolResult> {
-  if (o.signal?.aborted) return { text: STOPPED, isError: true }
-  // `run_commands` y `set_params` (que corre SOLIDPARAM) cambian el dibujo: pasan por la aprobación.
-  const script = toolScript(c.name, c.args, o.host.doc)
-  if (script !== null && needsApproval(script, o.mode, o.host) && !(await o.approve(script))) return { text: REJECTED, isError: true }
-  try {
-    return await runTool(o.host, c.name, c.args)
-  } catch (err) {
-    return { text: `Tool error: ${(err as Error).message}`, isError: true }
+  // `delegate` no entra en la cola: lo que hace el sub-agente sí, herramienta por herramienta.
+  if (c.name === DELEGATE) return o.subagents ? o.subagents.run(c, o) : { text: NO_DELEGATE, isError: true }
+  if (o.tools && !o.tools.some((t) => t.name === c.name)) return { text: `The tool ${c.name} is not available to you.`, isError: true }
+  const work = async (): Promise<ToolResult> => {
+    if (o.signal?.aborted) return { text: STOPPED, isError: true }
+    // `run_commands` y `set_params` (que corre SOLIDPARAM) cambian el dibujo: pasan por la aprobación.
+    const script = toolScript(c.name, c.args, o.host.doc)
+    if (script !== null && needsApproval(script, o.mode, o.host) && !(await o.approve(script))) return { text: REJECTED, isError: true }
+    try {
+      return await runTool(o.host, c.name, c.args)
+    } catch (err) {
+      return { text: `Tool error: ${(err as Error).message}`, isError: true }
+    }
   }
+  return o.scheduler ? o.scheduler.run(work) : work()
 }
 
 /** Lo que se acumula en un turno: objetos tocados y fallas por llamada (herramienta + argumentos). */
@@ -86,8 +104,10 @@ const callKey = (c: ToolCall): string => `${c.name} ${JSON.stringify(c.args, (_k
 async function runToolCalls(calls: ToolCall[], o: TurnOptions, st: TurnState): Promise<{ results: ToolResultMsg[]; looped?: string }> {
   const results: ToolResultMsg[] = []
   let looped: string | undefined
+  // Los `delegate` de una respuesta arrancan juntos (sub-agentes en paralelo); los resultados vuelven en orden.
+  const started = new Map(o.subagents ? calls.filter((c) => c.name === DELEGATE).map((c) => [c, execTool(c, o)] as const) : [])
   for (const c of calls) {
-    const res = await execTool(c, o)
+    const res = await (started.get(c) ?? execTool(c, o))
     for (const id of res.touched ?? []) st.touched.add(id)
     o.onEvent?.({ kind: 'tool', name: c.name, args: c.args, result: res.text, isError: res.isError })
     if (res.warnings?.length) o.onEvent?.({ kind: 'check', scope: 'batch', warnings: res.warnings })
@@ -117,11 +137,13 @@ export async function runAgentTurn(history: ChatMessage[], userText: string | nu
     return { messages, context, touched: [...st.touched], warnings, ...(error ? { error } : {}) }
   }
   const max = o.maxSteps ?? MAX_STEPS
+  const tools = [...(o.tools ?? AGENT_TOOLS), ...(o.subagents ? [o.subagents.tool] : [])]
+  const system = (o.system ?? SYSTEM_PROMPT) + (o.subagents?.prompt ?? '')
   for (let step = 0; step < max; step++) {
     if (o.signal?.aborted) return end(loopError('aborted'))
     let r: Awaited<ReturnType<typeof callModel>>
     try {
-      r = await callModel(o.cfg, SYSTEM_PROMPT, messages, AGENT_TOOLS, o.signal)
+      r = await callModel(o.cfg, system, messages, tools, o.signal)
     } catch (err) {
       // El turno se corta (cupo agotado, red…) pero lo hecho queda en la conversación: con otro modelo o más tarde,
       // Continue retoma desde acá.

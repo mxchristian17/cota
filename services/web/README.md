@@ -43,7 +43,12 @@ subfolder: `COTA_BASE=/cota/ npm run build`.
   whose fillets and chamfers find their edges again by signature (`reanchorEdge` in `core/editing/topology.ts`).
   Agent turns go to TRACEBACK as `agent` events (`traceAgent` in `core/session/traceLog.ts`) and each batch as the
   store action `runAgentScript`; `tools/replay-traceback.mjs` replays them, one undo step per turn.
-- `src/agent/eval/` — the AI agent evaluation set: 37 cases with automatic checks, replayed by `npm test` from
+  Sub-agents (`subagents.ts`): with at least one model profile (`ui/AgentProfiles.tsx`; in server mode saved with
+  `PUT /ai/profiles` and sent as `profile` to `/agent/step`) the agent gets `delegate`, up to 3 sub-agents at once,
+  one level deep (no `delegate` or `undo`), capped at 12 model calls and 150,000 tokens each. Their model calls run in
+  parallel; every tool, approval and preview goes through the turn's queue (`scheduler.ts`), one at a time. Each one
+  shows as a collapsible thread (`ui/AgentThread.tsx`).
+- `src/agent/eval/` — the AI agent evaluation set: 38 cases with automatic checks, replayed by `npm test` from
   recorded answers (no network, no keys).
 - `tools/agent-eval/` — the live runner and recorder for that set.
 

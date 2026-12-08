@@ -61,6 +61,19 @@ describe('QuotaTracker', () => {
     expect(q.today().requests).toBe(3)
   })
 
+  it('sub-agentes en paralelo: los pedidos que llegan juntos se reparten la cuota, de a uno', async () => {
+    const clock = fakeClock()
+    const q = new QuotaTracker('k', { ...LIMITS, rpd: 0 }, memoryUsageStore(), clock)
+    const got = await Promise.all([q.acquire(), q.acquire(), q.acquire()])
+    expect(got).toEqual([
+      { ok: true, waitedMs: 0 },
+      { ok: true, waitedMs: 6000 },
+      { ok: true, waitedMs: 6000 },
+    ])
+    expect(clock.slept).toEqual([6000, 6000])
+    expect(q.today().requests).toBe(3)
+  })
+
   it('respeta TPM en una ventana de 60 s con los tokens reales', async () => {
     const clock = fakeClock()
     const q = new QuotaTracker('k', { ...LIMITS, rpm: 0, rpd: 0 }, memoryUsageStore(), clock)
