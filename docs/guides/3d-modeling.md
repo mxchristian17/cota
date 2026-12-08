@@ -75,6 +75,20 @@ Right… views also set their UCS, so in Front the part turns about the axis tha
 relative to it: `UCS W` (or the Top view) goes back to World. With `UCSORTHO` = 0 the views never change the UCS
 and ROTATE always turns about the vertical axis of World.
 
+## Joints between parts
+
+Parts of an assembly are blocks with solids and their block references (a STEP file opens that way; with your own
+parts, `BLOCK` and `INSERT`). [`JOINT`](../reference/insert.md#joint) joins two of them. A hinge, step by step:
+
+1. `JOINT` › `Revolute`. Click the bottom face of the lid (the part that moves), then the top face of the base. The lid
+   sits on the base without turning: its current angle is kept.
+2. `ASSEMBLY` › **Joints** › `Revolute1`: type another angle (Enter) or drag the slider. The lid turns about the normal
+   through the picked points. Ctrl+Z (or `U`) undoes the change in one step.
+3. To keep the base still when the assembly is solved, pick it in the tree and choose **Ground** (or `JOINT` ›
+   `Ground`).
+4. A `redundant` joint adds nothing to the others; a `conflict` cannot be met together with them: delete it or change
+   its value. After moving a part with `MOVE`, `JOINT` › `Update` places it again.
+
 ## Looking at the model
 
 - **Views:** the **unfolded view cube** (top-right corner) or `VIEW` with `TOP`, `BOTTOM`, `FRONT`, `BACK`, `LEFT`,

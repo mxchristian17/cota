@@ -80,6 +80,8 @@ import type { StepReadResult } from '../core/io/stepRead'
 import { stepAssemblyOf } from '../core/io/stepTree'
 import { solidsAsAcis } from '../render/acisExport'
 import { attachXref, xrefCandidates, xrefsOf } from '../core/io/xref'
+import { applyJointSolve } from '../core/assembly/joints'
+import { refreshJointRefs } from '../core/assembly/jointRefs'
 import { cadReadsInFlight, dwgErrorMessage, dwgVersion, dxfTextToDwg, importCadInWorker } from '../core/io/dwg'
 import {
   ensurePermission,
@@ -516,6 +518,13 @@ export interface AppState {
   closeAssembly: () => void
   /** Desde el diálogo ASSEMBLY: seleccionar, aislar u ocultar esos objetos, o mostrar todo; cierra el diálogo. */
   assemblyAct: (action: 'select' | 'isolate' | 'hide' | 'show', ids: string[]) => void
+  /** Uniones del ensamble desde el diálogo: invertir, suprimir, borrar, fijar un componente o actualizar; un paso de deshacer. */
+  jointAct: (action: 'flip' | 'suppress' | 'delete' | 'ground' | 'update', id: string) => void
+  /**
+   * Cambia el ángulo o el desplazamiento de una unión y resuelve. `live`: parte de un gesto (deslizador), que
+   * deja un solo paso de deshacer hasta el `end`. Es lo que va a llamar una animación con el tiempo.
+   */
+  setJointValue: (id: string, patch: { angle?: number; offset?: number }, phase?: 'live' | 'end') => void
   /** QSELECT ▸ OK: deja seleccionados esos objetos (o los suma a la selección actual). */
   applyQselect: (ids: string[], append: boolean) => void
   /** Opciones del último PLOT del modelo (se recuerdan en la sesión). */
@@ -1319,6 +1328,8 @@ export const useStore = create<AppState>((set, get) => {
   let attResolve: ((values: string[] | null) => void) | null = null
   let textResolve: ((r: TextEditState | null | 'lines') => void) | null = null
 
+  /** Gesto en curso sobre el valor de una unión (deslizador del diálogo ASSEMBLY): un solo paso de deshacer. */
+  let jointGesture = false
   /** Lotes de multicomandos en curso: sus comandos no dejan pasos de deshacer propios (el lote deja uno). */
   let scriptDepth = 0
   /** Corre una vista previa del agente: sus comandos no guardan variables en la config del usuario. */
@@ -1326,6 +1337,7 @@ export const useStore = create<AppState>((set, get) => {
   /** Revisiones que sumaron las vistas previas (el dibujo vuelve igual): no cuentan como cambios encima de un turno. */
   let previewBumps = 0
   const pushSnapshot = (label?: string) => {
+    jointGesture = false
     const snap = doc.toJSON()
     if (label) undoLabels.set(snap, label)
     undoStack.push(snap)
@@ -2246,7 +2258,10 @@ export const useStore = create<AppState>((set, get) => {
     },
     openQselect: () => set({ qselectOpen: true }),
     openAssembly: () => set({ assemblyOpen: true }),
-    closeAssembly: () => set({ assemblyOpen: false }),
+    closeAssembly: () => {
+      jointGesture = false
+      set({ assemblyOpen: false })
+    },
     assemblyAct: (action, ids) => {
       if (action === 'show') print(endIsolation() ? 'Object isolation ended.' : 'No objects are isolated or hidden.')
       else if (action === 'hide') {
@@ -2258,6 +2273,28 @@ export const useStore = create<AppState>((set, get) => {
         print(`${ids.length} object(s) isolated.`)
       } else print(`${ids.length} object(s) selected.`)
       set({ assemblyOpen: false, selection: action === 'select' ? ids : [] })
+      bump()
+    },
+    jointAct: (action, id) => {
+      pushSnapshot('JOINT')
+      jointGesture = false
+      if (action === 'ground') {
+        const g = new Set(doc.grounded)
+        if (!g.delete(id)) g.add(id)
+        doc.setGrounded([...g])
+      } else if (action === 'delete') doc.setJoints(doc.joints.filter((j) => j.id !== id))
+      else if (action === 'update') {
+        const { lost } = refreshJointRefs(doc)
+        if (lost) print(`${lost} joint reference(s) no longer found on the part: their saved position is used.`)
+      } else doc.setJoints(doc.joints.map((j) => (j.id !== id ? j : action === 'flip' ? { ...j, flip: !j.flip } : { ...j, suppressed: !j.suppressed })))
+      if (action !== 'delete') applyJointSolve(doc)
+      bump()
+    },
+    setJointValue: (id, patch, phase) => {
+      if (!jointGesture) pushSnapshot('JOINT')
+      jointGesture = phase === 'live'
+      doc.setJoints(doc.joints.map((j) => (j.id === id ? { ...j, ...patch } : j)))
+      applyJointSolve(doc)
       bump()
     },
     closeQselect: () => set({ qselectOpen: false }),
@@ -3589,6 +3626,9 @@ export const useStore = create<AppState>((set, get) => {
         setTimeout(() => URL.revokeObjectURL(url), 1000)
         print(`<Exported "${name}">`)
       }
+      // Las uniones del ensamble no viajan en ningún formato de exportación: sí las posiciones de los componentes.
+      const joints = doc.joints.length
+      if (joints) print(`${joints} joint(s) not written: ${format} keeps the component positions, not the joints (save the drawing to keep them).`)
       if (format === 'STEP') {
         // El ensamble del modelo (o del bloque abierto) con sus formas exactas: un componente por inserción, las piezas
         // compartidas por sus instancias, con nombres y colores; los sólidos sueltos, «Solid n».

@@ -87,6 +87,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`NOTE`](reference/insert.md#note) | `STICKY` | Paste a sticky note on the drawing (kept only in .cota files) |
 | [`IMAGE`](reference/insert.md#image) | `IM` | Load the files of the pictures the drawing uses (a DXF stores only their path) |
 | [`ASSEMBLY`](reference/insert.md#assembly) | `ASM` | Assembly browser: the component tree with quantities, the parts list (CSV) and select, isolate or hide a component |
+| [`JOINT`](reference/insert.md#joint) | `MATE` | Joint two assembly components (rigid, revolute, slider, cylindrical, coincident, concentric, distance or angle); edit, flip, ground, delete, update or list joints |
 | [`BCOUNT`](reference/insert.md#bcount) | — | Count the block references by name, nested ones included, in the selection or the whole drawing |
 | [`LAYOUT`](reference/insert.md#layout) | `LO` | Manage layouts [Copy/Delete/New/Template/Rename/SAveas/Set/?] |
 | [`VIEWBASE`](reference/insert.md#viewbase) | — | Create a base view of the model in a layout, then its projected views |

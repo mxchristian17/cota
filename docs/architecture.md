@@ -179,6 +179,21 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
 - `core/assembly/structure.ts` (pure) gives the component tree, the block counts with nested references multiplied
   (`BCOUNT`) and the parts list with its CSV; `ui/AssemblyDialog.tsx` (`ASSEMBLY`) selects, isolates or hides the
   top-level block references through `core/editing/isolation.ts`.
+- Joints (`JOINT`): `core/assembly/jointRefs.ts` turns a picked face, edge or point of a component into a plane, axis
+  or point; `core/assembly/jointSolver.ts` (pure) places the components: in sequence for chains and trees (exact for
+  frame joints, the smallest move for constraints), then Levenberg–Marquardt for loops, and reports redundant or
+  conflicting joints. `core/assembly/joints.ts` reads the components and joints of the drawing (`joints` and
+  `grounded` in the document) and writes the new block reference matrices in one undo step; the `ASSEMBLY` dialog
+  edits the joint values live.
+
+```mermaid
+flowchart LR
+  pick[JOINT: face, edge or point] --> refs[jointRefs: plane / axis / point]
+  refs --> doc[(Drawing: joints, grounded)]
+  dlg[ASSEMBLY: angle, offset] --> doc
+  doc --> solver[jointSolver: sequential + LM]
+  solver --> mats[Block reference matrices, one undo step]
+```
 - `core/io/fileSystem.ts` uses the File System Access API for a working folder on disk.
 - `core/io/apiClient.ts` talks to the server same-origin under `/api` (the Vite dev server or Nginx proxies it),
   so no CORS setup is needed. `core/io/backend.ts` turns the server features off when the app is built with
