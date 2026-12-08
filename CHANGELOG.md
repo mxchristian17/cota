@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.58.0] — 2026-12-08
+
 ### Added
 - **Solid history panel** (`SOLIDHISTORY`, alias `SHISTORY`, in Modify › Solid editing): the operations of the
   selected 3D solid in the order they were made, the base at the top and the tools of each boolean nested below it.
