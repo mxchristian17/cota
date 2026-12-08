@@ -4,6 +4,22 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.61.0] — 2026-12-08
+
+### Added
+- **Joints between the parts of an assembly** (`JOINT`, alias `MATE`, Insert › Assemblies): pick a face, edge or
+  point on the part that moves and one on the part it attaches to. Rigid, revolute, slider and cylindrical joints keep
+  an angle and an offset; coincident, concentric, distance and angle constraints fix part of the motion. The part
+  moves as little as possible when the joint is created. Options `Value`, `Flip`, `Ground`, `Delete`, `Update` and
+  `List`.
+- The assembly is solved with grounded parts, chains and trees placed in sequence, and loops solved together;
+  redundant and conflicting joints are reported.
+- **Joints in the `ASSEMBLY` dialog**: a *Joints* row with the state of each joint; the angle (with a slider) and the
+  offset move the parts live, one undo step per change; *Flip*, *Suppress*, *Delete*, *Ground* and *Update*.
+- Joints are saved in the drawing. `EXPORT` (DXF, DWG, STEP, OBJ) writes the positions of the parts and says that the
+  joints are not exported.
+- Docs: `JOINT` reference, *Joints between parts* in the 3D modeling guide, architecture, ROADMAP and README.
+
 ## [2.60.1] — 2026-12-08
 
 ### Fixed
