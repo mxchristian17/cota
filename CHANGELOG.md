@@ -4,6 +4,8 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.54.0] — 2026-12-08
+
 ### Added
 - **Geometry checks for the modeling agent**: after each batch of commands Cota checks what the agent created or
   changed (coordinates that are not finite, zero length, radius or area, invalid or empty solids, exact duplicates,
