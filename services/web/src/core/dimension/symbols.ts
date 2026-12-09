@@ -66,8 +66,9 @@ function withPrefix(base: string, prefix: string): string {
  * cantidad (count), la profundidad (depth) o la clase ISO 286 (fit). Devuelve null para «none» (vuelve a la medida).
  * Lanza un error si falta o es inválido el valor que el símbolo necesita.
  */
-/** Cotas que llevan símbolos de medida: no las directrices ni los marcos de tolerancia y referencias. */
-const NO_SYMBOL = new Set<DimensionProps['dimType']>(['LEADER', 'MLEADER', 'TOLERANCE', 'DATUM'])
+/** Cotas que llevan símbolos de medida: no las directrices, los marcos de tolerancia y referencias ni los símbolos
+ * de fabricación. */
+const NO_SYMBOL = new Set<DimensionProps['dimType']>(['LEADER', 'MLEADER', 'TOLERANCE', 'DATUM', 'SURFACE', 'WELD', 'EDGE'])
 export const takesDimSymbol = (dimType: DimensionProps['dimType']): boolean => !NO_SYMBOL.has(dimType)
 
 export function applyDimSymbol(override: string | null | undefined, kind: DimSymbolKind, dimType: DimensionProps['dimType'], arg?: string): string | null {

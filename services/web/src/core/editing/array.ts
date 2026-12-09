@@ -12,6 +12,7 @@ import { viewportRing } from '../layout/viewport'
 import { rotationAbout, transformEntity } from './rigid'
 import { mapOwnThreads } from '../thread/geometry'
 import { mapNote, noteRing } from '../geom/note'
+import { turnsWithRotation } from '../dimension/annoSymbols'
 
 /** Offsets (dx,dy) de un array rectangular, excluyendo la celda original (0,0). */
 export function rectangularOffsets(rows: number, cols: number, dRow: number, dCol: number): { dx: number; dy: number }[] {
@@ -276,8 +277,9 @@ export function rotateEntityInput(e: Entity, center: Vec3, ang: number): EntityI
         // Una lineal rotada gira con la cota; una H/V queda H/V (como el CAD clásico).
         ...(e.props.rotation !== undefined ? { rotation: e.props.rotation + (Math.atan2(sin, cos) * 180) / Math.PI } : {}),
       }
-      // Un marco de tolerancia o una referencia en planta giran su dirección X, como la entidad TOLERANCE.
-      if ((p.dimType === 'TOLERANCE' || p.dimType === 'DATUM') && (!p.normal || (Math.abs(p.normal[0]) < 1e-12 && Math.abs(p.normal[1]) < 1e-12 && p.normal[2] > 0))) {
+      // Un marco de tolerancia, una referencia o un símbolo de fabricación en planta giran su dirección X, como
+      // la entidad TOLERANCE.
+      if (turnsWithRotation(p.dimType) && (!p.normal || (Math.abs(p.normal[0]) < 1e-12 && Math.abs(p.normal[1]) < 1e-12 && p.normal[2] > 0))) {
         const h = ((((p.hdir ?? 0) + (Math.atan2(sin, cos) * 180) / Math.PI) % 360) + 360) % 360
         if (Math.abs(h) < 1e-9 || Math.abs(h - 360) < 1e-9) delete p.hdir
         else p.hdir = h
