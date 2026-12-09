@@ -49,6 +49,7 @@ discussion.
 |---|---|
 | planned | **Faster command line**: smarter autocomplete (by usage, aliases and system variables), searchable history, and editable aliases in a file. |
 | planned | Dynamic input next to the cursor (length, angle and coordinates typed in place) with keyboard-only workflows end to end. |
+| done | **Point filters** (`.X`, `.Y`, `.Z`, `.XY`, `.XZ`, `.YZ`): build a point from coordinates of other points at any point prompt, for example to copy a part only along X; also on the right-click menu (2.64.0). |
 | done | **Scripts**: several commands as one operation (one undo step), pasted in the command line, typed in `SCRIPT`, loaded from a `.scr` file or shared as a link (2.6.0). |
 | idea | Recording macros from what you do. |
 | done | **TRIM and EXTEND by window**: a click on empty space opens a crossing window, and object snap markers stay hidden while picking what to trim (2.40.0). |

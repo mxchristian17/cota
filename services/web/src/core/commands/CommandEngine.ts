@@ -105,6 +105,24 @@ export function stripUnderscore(text: string): string {
   return text.trim().replace(/^_+/, '')
 }
 
+/** Ejes de la UCS que toma un filtro de punto. */
+type Axis = 'x' | 'y' | 'z'
+const AXES: readonly Axis[] = ['x', 'y', 'z']
+const FILTER_RE = /^\.[xyz]{1,3}$/i
+/** Filtro o número: lo que acepta el último `(need X):` de un filtro de punto. */
+const FILTER_OR_NUMBER_RE = /^(\.[xyz]{1,3}|[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?)$/i
+
+/**
+ * Filtro de punto del CAD clásico (`.X`, `.Y`, `.Z`, `.XY`, `.XZ`, `.YZ`, `.XYZ`): los ejes de la UCS que se toman del
+ * próximo punto. Devuelve null si el texto no es un filtro (letras repetidas o fuera de X/Y/Z).
+ */
+export function pointFilterAxes(text: string): Axis[] | null {
+  const s = text.trim().toLowerCase()
+  if (!FILTER_RE.test(s)) return null
+  const axes = [...s.slice(1)] as Axis[]
+  return new Set(axes).size === axes.length ? AXES.filter((a) => axes.includes(a)) : null
+}
+
 /** Una entrada de un comando, para rehacerlo: texto, punto (con su pick) u objetos elegidos. */
 type Step = string | { pt: Pt; snapped: boolean; pick?: PointPick } | { ids: string[] }
 
@@ -825,16 +843,71 @@ export class CommandEngine {
     const ask = (msg: string, base: Pt | null): Promise<PointResult> => this.requestPoint(msg, { base, snapEntities: outer.snapEntities })
     const a = await ask(kind === 'm2p' ? 'First point of mid: ' : 'Base point: ', null)
     const b = a.kind === 'point' ? await ask(kind === 'm2p' ? 'Second point of mid: ' : '<Offset>: ', a.point) : a
-    if (a.kind !== 'point' || b.kind !== 'point') {
-      this.pending = null
-      this.setPrompt(prompt)
-      outer.resolve({ kind: 'cancel' })
-      return
-    }
+    if (a.kind !== 'point' || b.kind !== 'point') return this.abortModifier(outer, prompt)
     const p = kind === 'm2p' ? { x: (a.point.x + b.point.x) / 2, y: (a.point.y + b.point.y) / 2, z: (a.point.z + b.point.z) / 2 } : b.point
     this.lastPoint = p
     this.setPrompt(prompt)
     outer.resolve({ kind: 'point', point: p })
+  }
+
+  /**
+   * Filtros de punto (`.X`, `.XY`…, CAD clásico): arma el punto con coordenadas de varios puntos, en la UCS activa.
+   * `of:` pide el punto (clic, snap o tecleado) del que se toman los ejes del filtro; `(need YZ):` pide los que faltan,
+   * de otro punto o de otro filtro, y cuando falta uno solo acepta el número. La vista previa del comando sigue al
+   * cursor con los ejes ya tomados fijos; `@` es el punto base del comando. El resultado responde el prompt pendiente;
+   * Esc o Enter cancelan el comando.
+   */
+  private async pointFilter(outer: Extract<Pending, { type: 'point' }>, first: Axis[]): Promise<void> {
+    const prompt = this.currentPrompt
+    const ucs = this.deps.currentUcs()
+    const known: Partial<Record<Axis, number>> = {}
+    const missing = () => AXES.filter((a) => known[a] === undefined)
+    const compose = (cursor: Pt): Pt => {
+      const l = worldToUcs(cursor, ucs)
+      return ucsToWorld({ x: known.x ?? l.x, y: known.y ?? l.y, z: known.z ?? l.z }, ucs)
+    }
+    const preview = outer.preview ? (c: Pt) => outer.preview!(compose(c)) : undefined
+    // `@` en los pasos del filtro es el punto base del comando (o el último): `.X` de otro punto y `@` desplazan sólo en X.
+    const at = outer.base ?? this.lastPoint
+    const ask = (msg: string, textKeyword?: RegExp) => {
+      this.lastPoint = at
+      return this.requestPoint(msg, { base: null, snapEntities: outer.snapEntities, preview, textKeyword })
+    }
+    const take = (p: Pt, axes: Axis[]) => {
+      const l = worldToUcs(p, ucs)
+      for (const a of axes) known[a] = l[a]
+    }
+    let axes: Axis[] | null = first
+    while (axes || missing().length) {
+      if (axes) {
+        for (const a of axes) delete known[a] // un filtro repetido toma el eje de nuevo
+        const r = await ask('of: ')
+        if (r.kind !== 'point') return this.abortModifier(outer, prompt)
+        take(r.point, axes)
+        axes = null
+        continue
+      }
+      const need = missing()
+      const r = await ask(`(need ${need.join('').toUpperCase()}): `, need.length === 1 ? FILTER_OR_NUMBER_RE : FILTER_RE)
+      if (r.kind === 'keyword') {
+        axes = pointFilterAxes(r.keyword)
+        if (!axes) known[need[0]] = Number(r.keyword)
+        continue
+      }
+      if (r.kind !== 'point') return this.abortModifier(outer, prompt)
+      take(r.point, need)
+    }
+    const p = ucsToWorld({ x: known.x!, y: known.y!, z: known.z! }, ucs)
+    this.lastPoint = p
+    this.setPrompt(prompt)
+    outer.resolve({ kind: 'point', point: p })
+  }
+
+  /** Un modificador de punto cancelado: vuelve el prompt del comando y lo cancela. */
+  private abortModifier(outer: Extract<Pending, { type: 'point' }>, prompt: string): void {
+    this.pending = null
+    this.setPrompt(prompt)
+    outer.resolve({ kind: 'cancel' })
   }
 
   private requestAngle(prompt: string, opts: GetAngleOptions): Promise<AngleResult> {
@@ -1176,6 +1249,13 @@ export class CommandEngine {
     if (pending.type === 'point' && pending.textKeyword?.test(trimmed)) {
       this.pending = null
       pending.resolve({ kind: 'keyword', keyword: trimmed })
+      return
+    }
+
+    // Filtros de punto (.X, .Y, .Z, .XY, .XZ, .YZ, .XYZ): el punto se arma con ejes tomados de otros puntos.
+    const filter = pending.type === 'point' ? pointFilterAxes(trimmed) : null
+    if (pending.type === 'point' && filter) {
+      void this.pointFilter(pending, filter)
       return
     }
 
