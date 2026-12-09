@@ -16,3 +16,21 @@ export function clearChildren(group: THREE.Object3D): void {
     group.dispatchEvent({ type: 'childremoved', child })
   }
 }
+
+/**
+ * Saca de `group` los hijos desde el índice `from` (lo recién agregado) en tiempo lineal y los devuelve sin padre, para
+ * pasarlos a otro grupo. `remove` de a uno busca cada hijo en la lista: al pasar miles de objetos elegidos al resaltado
+ * era cuadrático (1,1 s con 2000 inserciones). Avisa como `remove`.
+ */
+export function takeChildren(group: THREE.Object3D, from: number): THREE.Object3D[] {
+  const kids = group.children
+  if (from >= kids.length) return []
+  const taken = kids.slice(from)
+  kids.length = from
+  for (const child of taken) {
+    child.parent = null
+    child.dispatchEvent({ type: 'removed' })
+    group.dispatchEvent({ type: 'childremoved', child })
+  }
+  return taken
+}
