@@ -214,6 +214,8 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`THREAD`](reference/dimension.md#thread) | `COSMETICTHREAD` | Cosmetic thread (ISO/IRAM): 3/4 arc on a circle or thread texture on a cylindrical face, nearest standard size and optional leader |
 | [`DIMINSPECT`](reference/dimension.md#diminspect) | — | Add or remove inspection information (label, value, inspection rate) on dimensions |
 | [`DIMJOGLINE`](reference/dimension.md#dimjogline) | `DJL` | Add or remove a jog line on a linear or aligned dimension |
+| [`TOLERANCE`](reference/dimension.md#tolerance) | `TOL` | Geometric tolerance feature control frame (ISO 1101) |
+| [`DATUM`](reference/dimension.md#datum) | `DATUMSYMBOL` | Datum feature symbol: letter in a frame joined to a datum triangle (ISO 5459) |
 | [`DIMEDIT`](reference/dimension.md#dimedit) | `DED`, `DIMED` | Edit dimension text and extension lines: Home, New text, Rotate text, Oblique extension lines |
 | [`DIMTEDIT`](reference/dimension.md#dimtedit) | `DIMTED` | Move or rotate dimension text: new location, Left, Right, Center, Home or Angle |
 | [`DIMOVERRIDE`](reference/dimension.md#dimoverride) | `DOV`, `DIMOVER` | Override dimension variables on selected dimensions, or Clear their overrides |
@@ -282,6 +284,7 @@ Dash versions run without dialogs, for scripts and power users.
 | [`-ANIMATE`](reference/insert.md#-animate) | `-ANIM` | Animations from the command line: new, track, edit, delete, list, play, show a time, stop (restore or keep the frame), export video |
 | [`-TOOLBAR`](reference/command-line.md#-toolbar) | `-TO` | Show, hide, dock or float a toolbar from the command line (or ALL toolbars) |
 | [`-PLOT`](reference/command-line.md#-plot) | `-PRINT` | Plot to PDF right away with the last PLOT settings (no dialog) |
+| [`-TOLERANCE`](reference/dimension.md#-tolerance) | — | Geometric tolerance frame from the command line: rows typed as POS\|D0.1(M)\|A\|B |
 | [`-DIMSTYLE`](reference/command-line.md#-dimstyle) | — | Dimension styles from the command line [ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] (LOad adds the standard IRAM/ISO styles missing from the drawing) |
 | [`-LAYER`](reference/command-line.md#-layer) | `-LA` | Layers from the command line: ?/Make/Set/New/Rename/ON/OFF/Color/Ltype/LWeight/Plot/Freeze/Thaw/LOck/Unlock |
 | [`-LINETYPE`](reference/command-line.md#-linetype) | `-LT` | Linetypes from the command line: ?, Create, Load, Set |

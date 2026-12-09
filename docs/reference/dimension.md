@@ -566,7 +566,7 @@ conditions and datums.
 
 The same as `TOLERANCE`, from the command line.
 
-**Command line only**
+**Aliases** none · **Command line only**
 
 **Steps**
 
