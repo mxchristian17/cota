@@ -753,12 +753,12 @@ describe('entidades de DWG/DXF que Cota dibuja con piezas simples', () => {
     expect(r.entities[2].props).toMatchObject({ text: 'Nota \nuno', height: 3, position: [20, 10, 0] })
   })
 
-  it('TOLERANCE: marco con una casilla por valor y el símbolo dibujado', () => {
+  it('TOLERANCE: cuadro de control nativo, con su texto, su estilo y sus tres casillas', () => {
     const r = importDxf(dxf(rec('TOLERANCE', [3, 'Standard'], [10, 0], [20, 0], [30, 0], [1, '{\\Fgdt;j}%%v0.2%%vA'], [11, 1], [21, 0], [31, 0])))
-    const types = r.entities.map((e) => e.type)
-    expect(types.filter((t) => t === 'POLYLINE')).toHaveLength(3) // tres casillas
-    expect(types).toContain('CIRCLE') // el círculo del símbolo de posición
-    expect(r.entities.filter((e) => e.type === 'TEXT').map((e) => (e.props as { text: string }).text)).toEqual(['0.2', 'A'])
+    expect(r.entities.map((e) => e.type)).toEqual(['DIMENSION'])
+    const p = r.entities[0].props as DimensionProps
+    expect(p).toMatchObject({ dimType: 'TOLERANCE', textOverride: '{\\Fgdt;j}%%v0.2%%vA', textPos: [0, 0, 0], styleName: 'Standard' })
+    expect(formatDim(p)).toBe('⌖ | 0.2 | A')
   })
 
   it('MTEXT con sangría de párrafo: alineado a la izquierda, el texto empieza corrido (en altos de texto)', () => {

@@ -4,6 +4,28 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.66.0] — 2026-12-09
+
+### Added
+- **Geometric tolerances.** `TOLERANCE` (`TOL`) places a feature control frame (ISO 1101) from the **Geometric
+  Tolerance** dialog: the 14 characteristics, ⌀, value and material condition (Ⓜ, Ⓛ, Ⓢ) for two tolerances, three
+  datums, projected tolerance zone (Ⓟ) and datum identifier, with a live preview. Double-click a frame to edit it.
+  `-TOLERANCE` takes typed rows such as `POS|D0.1(M)|A|B`, and scripts and AI agents use that path. See
+  [TOLERANCE](docs/reference/dimension.md#tolerance).
+- **Datum symbols.** `DATUM` (`DATUMSYMBOL`) places a datum feature symbol (ISO 5459): it proposes the next free
+  letter and draws a filled or open triangle.
+- **Frames on leaders.** `LEADER` (Enter at the first text line › `Tolerance`) and `QLEADER` (`Settings` ›
+  `Tolerance`) end in a frame.
+- Frames and datum symbols use the dimension style, move, copy, rotate, scale and mirror (a mirrored frame stays
+  readable), and show their content in the Properties palette. Dimension toolbar buttons and a **Geometric
+  tolerances** section in the Dimension menu.
+
+### Changed
+- **DXF and DWG:** `TOLERANCE` entities open as editable frames instead of being broken into lines and text, and
+  frames are saved as native `TOLERANCE` entities with six cells per row, as classic desktop CAD writes them. Datum
+  symbols and frame leaders also go as lines and solids for other programs.
+- `LEADER` asks for one more <kbd>Enter</kbd> when you leave the annotation empty (`[Tolerance/None] <None>`).
+
 ## [2.65.0] — 2026-12-09
 
 ### Added

@@ -181,7 +181,7 @@ export function entityGrips(e: Entity): Grip[] {
 }
 
 /** Cotas cuyo texto está en `textPos` (un solo grip para texto y ubicación). */
-const DIM_TEXT_AT_TEXTPOS = new Set(['RADIUS', 'DIAMETER', 'JOGGED', 'ORDINATE', 'LEADER', 'MLEADER', 'CENTER', 'CENTERLINE'])
+const DIM_TEXT_AT_TEXTPOS = new Set(['RADIUS', 'DIAMETER', 'JOGGED', 'ORDINATE', 'LEADER', 'MLEADER', 'CENTER', 'CENTERLINE', 'TOLERANCE', 'DATUM'])
 
 /**
  * Desplaza en paralelo la línea de una cota lineal/alineada según el arrastre `from → to` (sólo la

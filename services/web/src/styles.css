@@ -2542,6 +2542,43 @@ div.lt-row {
   font-size: 12px;
 }
 
+/* TOLERANCE: diálogo de tolerancias geométricas. */
+.gdt-modal { width: min(720px, calc(100vw - 32px)); }
+.gdt-grid {
+  display: grid;
+  grid-template-columns: 40px repeat(2, minmax(0, 1.4fr)) repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+}
+.gdt-head { color: var(--muted); font-size: 11px; }
+.gdt-cell { display: flex; gap: 2px; min-width: 0; }
+.gdt-cell input { min-width: 0; width: 100%; padding: 2px 4px; }
+.gdt-sym {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 28px; padding: 0;
+  border: 1px solid var(--border); border-radius: 3px;
+  background: transparent; color: var(--text); cursor: pointer;
+}
+.gdt-sym.on { border-color: var(--accent-hover); background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.gdt-dia {
+  flex: none; width: 22px; padding: 0;
+  border: 1px solid var(--border); border-radius: 3px;
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.gdt-dia.on { color: var(--text); border-color: var(--accent-hover); background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.gdt-mc { flex: none; width: 50px; padding: 0 2px; }
+.gdt-symbols { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; }
+.gdt-none { width: auto; padding: 0 8px; font-size: 11px; }
+.gdt-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0 6px; font-size: 12px; }
+.gdt-extra label { display: inline-flex; align-items: center; gap: 6px; }
+.gdt-extra input:not([type='checkbox']) { width: 64px; padding: 2px 4px; }
+.gdt-preview {
+  display: block; width: 100%; height: 96px; margin-top: 4px;
+  border: 1px solid var(--border); border-radius: 3px; color: var(--text);
+}
+.gdt-preview.empty { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+
 /* OPTIONS: pestañas como el diálogo de opciones del CAD clásico. */
 .options-modal { width: min(620px, calc(100vw - 32px)); }
 .options-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--c-line); overflow-x: auto; }

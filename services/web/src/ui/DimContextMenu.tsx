@@ -3,7 +3,7 @@ import { useStore } from '../store/store'
 import type { DimensionEntity, DimensionProps } from '../core/document/types'
 import { entityGrips } from '../core/editing/grips'
 import { flipArrowNear } from '../core/dimension/dimGeometry'
-import { applyDimSymbol, type DimSymbolKind } from '../core/dimension/symbols'
+import { applyDimSymbol, takesDimSymbol, type DimSymbolKind } from '../core/dimension/symbols'
 import { focusCommandLine } from './focus'
 import { openGeneralMenu } from './ContextMenu'
 import type { Pt } from '../core/math'
@@ -157,7 +157,7 @@ function DimMenuBody({ x, y, world }: { x: number; y: number; world: [number, nu
       <Sub label="Symbol" testId="dim-menu-symbol">
         {SYMBOL_ITEMS.map(([kind, label]) => (
           <button key={kind} data-testid={`dim-menu-sym-${kind}`} onClick={edit((p) => {
-              p.textOverride = applyDimSymbol(p.textOverride, kind, p.dimType)
+              if (takesDimSymbol(p.dimType)) p.textOverride = applyDimSymbol(p.textOverride, kind, p.dimType)
             })}>
             {label}
           </button>

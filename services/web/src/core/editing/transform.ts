@@ -14,6 +14,7 @@ import { planeAngle } from './rigid'
 import { insertXDir } from './block'
 import { mapOwnThreads } from '../thread/geometry'
 import { mapNote, unflipNote } from '../geom/note'
+import { gdtParts } from '../dimension/dimGeometry'
 
 /**
  * ROTATE / MIRROR.
@@ -224,6 +225,17 @@ function mirrorArc3d(a: ArcProps, ax: MirrorAxis): ArcProps {
  * El texto se refleja en **posición** pero conserva su rotación, que es el comportamiento del CAD clásico
  * con `MIRRTEXT = 0` (texto legible).
  */
+const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+/** Centro del recuadro de un marco de tolerancia (sin la directriz). */
+function frameCenter(p: DimensionProps): Vec3 {
+  const pts = gdtParts(p).frame.flat()
+  if (!pts.length) return p.textPos
+  const lo = [0, 1, 2].map((i) => Math.min(...pts.map((q) => q[i])))
+  const hi = [0, 1, 2].map((i) => Math.max(...pts.map((q) => q[i])))
+  return [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
+}
+
 export function mirrorEntityInput(e: Entity, ax: MirrorAxis): EntityInput | null {
   const props = structuredClone(e.props)
   switch (e.type) {
@@ -354,6 +366,12 @@ export function mirrorEntityInput(e: Entity, ax: MirrorAxis): EntityInput | null
         ...(e.props.textAt ? { textAt: mirrorPoint(e.props.textAt, ax) } : {}),
         ...(e.props.normal ? { normal: mirrorDirection(e.props.normal, ax) } : {}),
         ...(e.props.rotation !== undefined ? { rotation: (mirrorAngle((e.props.rotation * Math.PI) / 180, ax) * 180) / Math.PI } : {}),
+      }
+      // Un marco de tolerancia sigue legible (como MIRRTEXT = 0): se refleja el centro del cuadro, no su esquina.
+      if (p.dimType === 'TOLERANCE') {
+        const c = mirrorPoint(frameCenter(e.props), ax)
+        const off = sub3(frameCenter(p), p.textPos)
+        p.textPos = sub3(c, off)
       }
       return { type: 'DIMENSION', layer: e.layer, props: p }
     }

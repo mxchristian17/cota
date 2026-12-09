@@ -1,5 +1,5 @@
 import type { DimensionEntity } from '../../document/types'
-import { applyDimSymbol, type DimSymbolKind } from '../../dimension/symbols'
+import { applyDimSymbol, takesDimSymbol, type DimSymbolKind } from '../../dimension/symbols'
 import { askKeyword } from '../ask'
 import type { Command } from '../types'
 
@@ -35,7 +35,7 @@ export const dimSymbolCommand: Command = {
     'Standard dimension symbols (ISO 129-1 / IRAM 4513): diameter, spherical (SR/S⌀), square □, reference (), count 4×, chamfer × 45°, depth ↧, counterbore ⌴, countersink ⌵, ISO 286 class (H7, g6) [Diameter/Spherical/sQuare/Reference/Count/CHamfer/DEpth/CBore/CSink/Fit/None]',
   async run(ctx) {
     const ids = await ctx.getSelection('Select dimensions: ')
-    const dims = (ids ?? []).map((id) => ctx.doc.getEntity(id)).filter((e): e is DimensionEntity => e?.type === 'DIMENSION' && e.props.dimType !== 'LEADER' && e.props.dimType !== 'MLEADER')
+    const dims = (ids ?? []).map((id) => ctx.doc.getEntity(id)).filter((e): e is DimensionEntity => e?.type === 'DIMENSION' && takesDimSymbol(e.props.dimType))
     if (!dims.length) return ctx.print('No dimensions selected.')
     const kw = await askKeyword(ctx, `Enter symbol [${KEYWORDS.join('/')}] <Diameter>: `, KEYWORDS, 'Diameter')
     if (!kw) return

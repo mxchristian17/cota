@@ -51,9 +51,17 @@ geometry changes, and the text is saved as it is to DXF and DWG. You can also ty
 - **Limits:** `DIMLIM` shows the upper and lower sizes stacked, the upper one on top.
 - **Basic dimensions:** a negative `DIMGAP` draws the value in a box.
 
+## Geometric tolerances and datums
+
+- [TOLERANCE](../reference/dimension.md#tolerance) places a feature control frame (ISO 1101 / IRAM 4515) with the 14
+  characteristics, ⌀, material conditions (Ⓜ, Ⓛ, Ⓢ), up to three datums, a projected tolerance zone (Ⓟ) and a
+  datum identifier. Each row is 2 × `DIMTXT` high (ISO 7083).
+- [DATUM](../reference/dimension.md#datum) places a datum feature symbol (ISO 5459) with a filled or open triangle.
+- [LEADER](../reference/dimension.md#leader) and [QLEADER](../reference/dimension.md#qleader) can end in a frame.
+- Frames are saved to DXF and DWG as native `TOLERANCE` entities, so another CAD program opens them as frames.
+
 ## Not covered yet
 
-- Geometric tolerances (the feature control frame of ISO 1101) and datum symbols.
 - Surface texture, welding and edge symbols.
 - Computing the deviations of an ISO 286 class: type them with `DIMTP` and `DIMTM`.
 - Out-of-scale dimensions (underlined value).
