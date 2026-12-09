@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import '../../render/csg'
 import type { SolidProps } from '../document/types'
-import { buildTopology, edgeChain, edgeLoop, edgeMidpoint, endTangent, nearestEdge, rayEdge, solidTopology } from './topology'
+import { buildTopology, weld, edgeChain, edgeLoop, edgeMidpoint, endTangent, nearestEdge, rayEdge, solidTopology } from './topology'
 
 const box: SolidProps = { op: 'BOX', origin: [0, 0, 0], width: 10, depth: 10, height: 10 }
 const cyl: SolidProps = { op: 'CYLINDER', base: [0, 0, 0], radius: 5, height: 10, segments: 48 }
@@ -183,5 +183,70 @@ describe('superficie de cada triángulo después de descartar astillas', () => {
     }
     t.tris.forEach((tr, i) => expect(t.triSurf![i]).toBe(surfOf.get(tr.map((v) => key(t.verts[v])).sort().join('|'))))
     expect(buildTopology(pos).triSurf).toBeUndefined()
+  })
+})
+
+describe('soldado de vértices con clave exacta', () => {
+  /** El soldado de antes: siempre por el hash espacial (celdas de lado `tol`, 27 vecinas, primer punto a ≤ tol). */
+  function weldRef(pos: ArrayLike<number>, tol: number): { verts: number[][]; idx: number[] } {
+    const verts: number[][] = []
+    const idx: number[] = []
+    const map = new Map<number, number[]>()
+    const c = (v: number) => Math.floor(v / tol)
+    const key = (i: number, j: number, k: number) => ((i * 73856093) ^ (j * 19349663) ^ (k * 83492791)) | 0
+    for (let p = 0; p + 2 < pos.length; p += 3) {
+      const v = [pos[p], pos[p + 1], pos[p + 2]]
+      let id = -1
+      search: for (let di = -1; di <= 1; di++)
+        for (let dj = -1; dj <= 1; dj++)
+          for (let dk = -1; dk <= 1; dk++)
+            for (const q of map.get(key(c(v[0]) + di, c(v[1]) + dj, c(v[2]) + dk)) ?? [])
+              if (Math.hypot(verts[q][0] - v[0], verts[q][1] - v[1], verts[q][2] - v[2]) <= tol) {
+                id = q
+                break search
+              }
+      if (id < 0) {
+        id = verts.length
+        verts.push(v)
+        const k = key(c(v[0]), c(v[1]), c(v[2]))
+        map.set(k, [...(map.get(k) ?? []), id])
+      }
+      idx.push(id)
+    }
+    return { verts, idx }
+  }
+
+  /** Generador determinista (sin `Math.random`, para que un fallo se repita). */
+  function rng(seed: number): () => number {
+    let s = seed >>> 0
+    return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32)
+  }
+
+  it('da los mismos vértices e índices que el soldado de antes: puntos repetidos, casi repetidos y entre dos', () => {
+    const tol = 1e-3
+    for (const seed of [1, 2, 3, 7, 42]) {
+      const r = rng(seed)
+      const base: number[][] = Array.from({ length: 400 }, () => [r() * 2, r() * 2, r() * 2].map((x) => Math.round(x / (tol * 1.5)) * tol * 1.5))
+      const pos: number[] = []
+      for (let i = 0; i < 6000; i++) {
+        const b = base[Math.floor(r() * base.length)]
+        const kind = r()
+        // Exacto (lo común en una sopa), corrido menos de tol, corrido entre tol y 2·tol, o -0 en vez de 0.
+        const jitter = kind < 0.6 ? 0 : kind < 0.85 ? tol * 0.9 : tol * 1.6
+        pos.push(...b.map((x) => (kind > 0.97 && x === 0 ? -0 : x + (r() - 0.5) * jitter)))
+      }
+      const got = weld(new Float32Array(pos), tol)
+      const ref = weldRef(new Float32Array(pos), tol)
+      expect(got.idx).toEqual(ref.idx)
+      expect(got.verts).toEqual(ref.verts)
+    }
+  })
+
+  it('buildTopology de una caja y un cilindro no cambia', () => {
+    for (const s of [box, cyl]) {
+      const t = solidTopology(s)
+      expect(t?.verts.length).toBeGreaterThan(0)
+      expect(t?.faceCount).toBe(s === box ? 6 : 3)
+    }
   })
 })
