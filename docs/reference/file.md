@@ -149,6 +149,9 @@ Exports the drawing to another format.
   blocks and the same sheets. The whole drawing is exported even from a layout tab or the Block Editor, with the name
   of the drawing. `BLOCKEXPORT 1` (*Explode blocks* in OPTIONS) exports as before: inserts expanded and, from a layout
   tab, only that layout, flattened.
+- An [external reference](insert.md#xattach) to a DWG or DXF file is written as an external reference, with its path
+  and type and without its content, so the other program reads the part from its own file. One to a `.cota` drawing
+  or a STEP part is written as an ordinary block with its content.
 - STEP keeps the assembly: each block with 3D solids is a part (or a subassembly when it has block references
   inside), written once and shared by all its block references; each block reference is a component with its
   position and rotation, its name (`BLOCK:n`) and its color; loose solids are parts named «Solid n». The root is an

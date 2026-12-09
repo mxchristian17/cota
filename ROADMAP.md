@@ -88,6 +88,7 @@ discussion.
 | done | **Joints between parts**: `JOINT` joins two components with a rigid, revolute, slider or cylindrical joint, or a coincident, concentric, distance or angle constraint; the `ASSEMBLY` dialog changes the angle or offset and the parts move, with grounded parts and redundant or conflicting joints reported (2.61.0). |
 | planned | **More joints and limits**: planar joints, parallel and tangent constraints, and travel and angle limits on each joint. |
 | done | **Animations and video**: `ANIMATE` drives joint angles and offsets, orbits the camera or goes through saved views, and explodes the assembly, with keyframes, easing and repeat; play it in the drawing and export it as GIF or WebM (2.62.0). |
+| done | **Linked parts**: `XATTACH` attaches a `.cota` drawing, DWG, DXF or STEP part as an external reference (Attachment or Overlay, relative, full or no path) and `XREF` shows its status and reloads, unloads, detaches, binds or repaths it. The drawing keeps the link and a copy; changed files are reloaded on open and announced while you work, and reloading keeps block references, layer changes and joints (2.65.0). |
 | planned | **Mechanisms**: ready-made crank–slider, four-bar linkage and cam setups, and a joint that drives the others by a ratio. |
 | planned | **Gear contact**: a gear rolling against another gear or a rack, with the correct ratio. |
 | idea | Interference and collision checks while the mechanism moves. |

@@ -453,9 +453,44 @@ function attributeDxf(type: 'ATTDEF' | 'ATTRIB', t: Entity, a: Extract<Entity, {
   return `0\n${type}\n` + text.slice('0\nTEXT\n'.length) + p(2, d.tag) + (type === 'ATTDEF' ? p(3, d.prompt) : '') + p(70, flags)
 }
 
-export function exportDxf(entities: Entity[], layers: Layer[], currentLayer?: string, dimStyles?: DimStyleDef[], lt: DxfLinetypeOptions = {}): string {
+/**
+ * Referencias externas a un DWG/DXF: se escriben como referencias (el que abre el archivo las resuelve con su
+ * ruta), sin su contenido ni sus capas y bloques dependientes (`NOMBRE|…`). Las de un `.cota` o un STEP, que otros
+ * programas no leen, van como bloques comunes con su contenido.
+ */
+export const isLinkedXref = (b: BlockDef): boolean => !!b.xref && /\.(dwg|dxf)$/i.test(b.xref.path || b.xref.file || '')
+
+/** Qué se omite al escribir las referencias externas: sus bloques dependientes y las capas dependientes sin uso. */
+function xrefOmissions(entities: Entity[], layers: Layer[], lt: DxfLinetypeOptions): { linked: Set<string>; dependent: (name: string) => boolean; skipLayers: Set<string> } {
+  const linked = new Set((lt.blocks ?? []).filter(isLinkedXref).map((b) => b.name))
+  const prefixes = [...linked].map((n) => `${n}|`.toLowerCase())
+  const dependent = (name: string) => prefixes.some((x) => name.toLowerCase().startsWith(x))
+  const skipLayers = new Set<string>()
+  if (!linked.size) return { linked, dependent, skipLayers }
+  // Capas que usa lo que sí se escribe (también lo de un bloque dependiente insertado afuera, que sale desarmado).
+  const used = new Set<string>()
+  const byName = new Map((lt.blocks ?? []).map((b) => [b.name, b]))
+  const seen = new Set<string>()
+  const walk = (list: Entity[]) => {
+    for (const e of list) {
+      used.add(e.layer)
+      if (e.type !== 'INSERT' || !dependent(e.props.name) || seen.has(e.props.name)) continue
+      seen.add(e.props.name)
+      walk(byName.get(e.props.name)?.entities ?? [])
+    }
+  }
+  walk(entities)
+  for (const l of lt.layouts ?? []) walk(l.entities)
+  for (const b of lt.blocks ?? []) if (!linked.has(b.name) && !dependent(b.name)) walk(b.entities)
+  for (const l of layers) if (prefixes.some((x) => l.name.toLowerCase().startsWith(x)) && !used.has(l.id)) skipLayers.add(l.id)
+  return { linked, dependent, skipLayers }
+}
+
+export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?: string, dimStyles?: DimStyleDef[], lt: DxfLinetypeOptions = {}): string {
   const hs = new Handles()
-  const nameById = new Map(layers.map((l) => [l.id, l.name]))
+  const xr = xrefOmissions(entities, allLayers, lt)
+  const layers = xr.skipLayers.size ? allLayers.filter((l) => !xr.skipLayers.has(l.id)) : allLayers
+  const nameById = new Map(allLayers.map((l) => [l.id, l.name]))
   const clayer = currentLayer ? nameById.get(currentLayer) : undefined
   const v = lt.vars ?? {}
   let hv = clayer ? p(9, '$CLAYER') + p(8, clayer) : ''
@@ -505,7 +540,7 @@ export function exportDxf(entities: Entity[], layers: Layer[], currentLayer?: st
   const insertDxf = (e: Extract<Entity, { type: 'INSERT' }>, layerName: string): string => {
     const def = defs.get(e.props.name)
     if (!def) return '' // sin definición no se dibuja nada (como al desarmarla)
-    if (def.xref) return body(expandEntities([e], lt.blocks)) // referencias externas: desarmadas, como antes
+    if (xr.dependent(e.props.name)) return body(expandEntities([e], lt.blocks)) // un bloque de una referencia, afuera: desarmado
     const { name, position, scale, rotation, normal } = e.props
     const n: Vec3 = normal ?? [0, 0, 1]
     const plan = isWorldExtrusion(n)
@@ -579,8 +614,12 @@ export function exportDxf(entities: Entity[], layers: Layer[], currentLayer?: st
 
   const modelBody = body(entities)
   const own: DxfBlockOut[] = (lt.blocks ?? [])
-    .filter((b) => !b.xref)
-    .map((b) => ({ name: b.name, flags: b.entities.some((x) => x.type === 'ATTDEF' && !x.props.constant) ? 2 : 0, body: body(b.entities) }))
+    .filter((b) => !xr.dependent(b.name))
+    .map((b) =>
+      xr.linked.has(b.name)
+        ? { name: b.name, flags: 4 | (b.xref!.overlay ? 8 : 0), body: '', xrefPath: b.xref!.path }
+        : { name: b.name, flags: b.entities.some((x) => x.type === 'ATTDEF' && !x.props.constant) ? 2 : 0, body: body(b.entities) },
+    )
   // Los espacios con su LAYOUT: el modelo y cada hoja (la primera es `*Paper_Space`, en ENTITIES; las demás,
   // `*Paper_Space0…` en BLOCKS). Sin hojas, el papel lleva una vacía, como cualquier DWG.
   const layouts: DxfLayoutOut[] = [{ name: 'Model', handle: hs.take(), block: '*Model_Space', width: 420, height: 297, margins: [0, 0, 0, 0], order: 0, plotFlags: 1024 + 688, styleSheet: '' }]

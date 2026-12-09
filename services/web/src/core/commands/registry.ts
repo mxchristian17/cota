@@ -75,6 +75,7 @@ import { distCommand } from './impl/dist'
 import { groupCliCommand, groupCommand, hideObjectsCommand, isolateObjectsCommand, pickstyleCommand, qselectCommand, ungroupCommand, unisolateObjectsCommand } from './impl/group'
 import { assemblyCommand, bcountCommand } from './impl/assembly'
 import { jointCommand } from './impl/joint'
+import { xattachCommand, xattachPromptCommand, xrefCommand, xrefPromptCommand } from './impl/xref'
 import { animateCommand, dashAnimateCommand } from './impl/animate'
 import { purgeCommand } from './impl/purge'
 import { threadCommand } from './impl/thread'
@@ -180,6 +181,8 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   for (const c of [groupCommand, ungroupCommand, groupCliCommand, qselectCommand, isolateObjectsCommand, hideObjectsCommand, unisolateObjectsCommand]) engine.register(c)
   // Ensambles.
   for (const c of [assemblyCommand, bcountCommand, jointCommand]) engine.register(c)
+  // Referencias externas (piezas vinculadas).
+  for (const c of [xattachCommand, xattachPromptCommand, xrefCommand, xrefPromptCommand]) engine.register(c)
   // Animaciones y video.
   for (const c of [animateCommand, dashAnimateCommand]) engine.register(c)
   registerVariable(engine, pickstyleCommand)
