@@ -18,7 +18,8 @@ import { LayerService } from '../core/layers/LayerService'
 import { CommandEngine } from '../core/commands/CommandEngine'
 import { registerDefaultCommands } from '../core/commands/registry'
 import { applySysvars, persistedSysvars, sysvars, type PersistedSysvars } from '../core/commands/sysvars'
-import type { AppHooks, Command, ImportedModel, Measure } from '../core/commands/types'
+import type { AppHooks, Command, ImportedModel, Measure, XrefChoice, XrefDefaults, XrefOp, XrefPick, XrefRow } from '../core/commands/types'
+import type { XrefPathType } from '../core/document/types'
 import type { AnimationDef, DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, ImageEntity, ImageProps, LayoutDef, LineType, NoteColor, PageSetup } from '../core/document/types'
 import { IMAGE_EXTS, imageFileName, isImageFile } from '../core/geom/image'
 import { drawingImages } from '../core/commands/impl/image'
@@ -75,11 +76,13 @@ import { PAPER_SIZES, defaultPageSetup } from '../core/layout/paper'
 import { newViewportProps } from '../core/layout/viewport'
 import { fieldContextFor, resolveFieldTexts } from '../core/fields/context'
 import { exportObj, importObj, type ObjMesh } from '../core/io/obj'
-import { exportDxf, importDxf, type DxfEntitySpec, type DxfImportResult, type DxfLinetypeOptions } from '../core/io/dxf'
+import { exportDxf, importDxf, isLinkedXref, type DxfEntitySpec, type DxfImportResult, type DxfLinetypeOptions } from '../core/io/dxf'
 import type { StepReadResult } from '../core/io/stepRead'
 import { stepAssemblyOf } from '../core/io/stepTree'
 import { solidsAsAcis } from '../render/acisExport'
-import { attachXref, xrefCandidates, xrefsOf } from '../core/io/xref'
+import { attachXref, XREF_EXTS, xrefCandidates, xrefsOf } from '../core/io/xref'
+import { contentOfDrawing, contentOfImport, type XrefContent } from '../core/io/xrefLink'
+import { createXrefController, type XrefNotice, type XrefSource } from './xrefs'
 import { applyJointSolve } from '../core/assembly/joints'
 import { refreshJointRefs } from '../core/assembly/jointRefs'
 import { ANIM_IDLE, createAnimationController, type AnimExportOptions, type AnimUiState } from './animation'
@@ -163,6 +166,14 @@ export interface AppState {
   welcomeOpen: boolean
   /** Referencias externas que faltan al abrir un DWG/DXF: el diálogo deja elegir sus archivos antes de terminar. */
   xrefAsk: XrefAsk | null
+  /** Piezas vinculadas: sube con cada cambio del estado de las referencias (el administrador lo mira). */
+  xrefRev: number
+  /** Aviso no bloqueante: una fuente cambió o faltan fuentes al abrir. */
+  xrefNotice: XrefNotice | null
+  /** Administrador External References (XREF). */
+  xrefManagerOpen: boolean
+  /** Diálogo de XATTACH: archivos de la carpeta de trabajo y lo elegido; null = cerrado. */
+  xattach: XattachState | null
   /** Sólidos de un DWG/DXF recién abierto: el diálogo pregunta si se convierten todos o quedan como mallas. */
   solidImportAsk: { solids: number } | null
   /** Avance de la conversión completa de los sólidos importados (con cancelar). */
@@ -356,6 +367,24 @@ export interface AppState {
   xrefBrowse: (name: string) => void
   /** Termina de abrir el dibujo con las referencias que se eligieron (las demás quedan vacías). */
   xrefFinish: () => void
+  openXrefManager: () => void
+  closeXrefManager: () => void
+  /** Filas del administrador de referencias externas. */
+  xrefRows: () => XrefRow[]
+  /** Reload, Unload, Detach, Bind o Insert desde el administrador o el aviso (un paso de deshacer). */
+  xrefAct: (op: XrefOp, names: string[]) => Promise<void>
+  /** Tipo de ruta guardada (la fuente tiene que estar en la carpeta de trabajo). */
+  xrefSetPathType: (name: string, type: XrefPathType) => void
+  /** Otro archivo para una referencia: `path` de la carpeta de trabajo o null = del equipo. */
+  xrefRelink: (name: string, path: string | null) => Promise<void>
+  /** Abre la fuente de una referencia (en esta pestaña). */
+  xrefOpen: (name: string) => void
+  /** Archivos de la carpeta de trabajo que se pueden vincular (rutas relativas a ella). */
+  xrefFiles: () => Promise<string[]>
+  dismissXrefNotice: () => void
+  /** Archivo del diálogo de XATTACH: `path` de la carpeta de trabajo o null = elegir del equipo. */
+  xattachChoose: (path: string | null) => Promise<void>
+  xattachFinish: (choice: XrefChoice | null) => void
   /** Respuesta del diálogo de sólidos: 1 = convertir todos, 2 = como mallas; `remember` la guarda en SOLIDIMPORT. */
   solidImportChoose: (mode: 1 | 2, remember: boolean) => void
   /** Corta la conversión completa: lo que no llegó queda como malla. */
@@ -714,6 +743,14 @@ export interface AgentUndoMark {
 /** Convierte las piezas importadas de una selección (modo mallas); lo arma el store. */
 let selectionConvert: ((ids: string[]) => void) | null = null
 
+/** Lo leído de la fuente de una referencia al abrir un DWG/DXF: el modelo, el archivo, de dónde y su fecha. */
+interface XrefRead {
+  r: DxfImportResult
+  file: string
+  source?: XrefSource
+  stamp?: { modified: number; size?: number }
+}
+
 /** Una referencia externa del diálogo: su bloque, la ruta guardada y el archivo elegido. */
 export interface XrefAskItem {
   name: string
@@ -724,6 +761,15 @@ export interface XrefAskItem {
 }
 export interface XrefAsk {
   items: XrefAskItem[]
+}
+
+/** Diálogo de XATTACH: archivos vinculables de la carpeta de trabajo y el elegido con sus valores. */
+export interface XattachState {
+  files: string[]
+  pick: XrefPick | null
+  defaults: XrefDefaults | null
+  /** Leyendo o eligiendo un archivo. */
+  busy?: boolean
 }
 
 export const useStore = create<AppState>((set, get) => {
@@ -758,25 +804,27 @@ export const useStore = create<AppState>((set, get) => {
   const readCadFile = async (name: string, data: ArrayBuffer): Promise<DxfImportResult> =>
     name.toLowerCase().endsWith('.dwg') ? readDwg(data) : importCadInWorker('dxf', data, { light: isPhone() })
   /** Lo leído de cada referencia externa mientras el diálogo está abierto, y cómo seguir al cerrarlo. */
-  let xrefPending: { results: Map<string, { r: DxfImportResult; file: string }>; done: () => void } | null = null
+  let xrefPending: { results: Map<string, XrefRead>; done: () => void } | null = null
   /**
    * Referencias externas (XREF) de un DWG/DXF antes de terminar de abrirlo: busca cada archivo junto al dibujo si se
    * abrió de la carpeta de trabajo (`folder`), y para las que faltan muestra un diálogo para elegirlas. El contenido de
-   * cada una pasa al bloque que la representa (sus capas `NOMBRE|capa`); las que no se eligen quedan vacías.
+   * cada una pasa al bloque que la representa (sus capas `NOMBRE|capa`); las que no se eligen quedan vacías. Devuelve
+   * de dónde se leyó cada una, para recargarlas y vigilarlas.
    */
-  const resolveXrefs = async (r: DxfImportResult, folder?: string): Promise<void> => {
+  const resolveXrefs = async (r: DxfImportResult, folder?: string): Promise<Map<string, XrefSource>> => {
+    const known = new Map<string, XrefSource>()
     const refs = xrefsOf(r)
-    if (!refs.length) return
-    const results = new Map<string, { r: DxfImportResult; file: string }>()
+    if (!refs.length) return known
+    const results = new Map<string, XrefRead>()
     if (workspaceDir && folder !== undefined) {
       for (const x of refs) {
         for (const c of xrefCandidates(x.path, folder)) {
           const h = await fileHandleAt(workspaceDir, c.folder, c.file).catch(() => null)
           if (!h) continue
           try {
-            const f = await h.getFile()
+            const f = (await h.getFile()) as Awaited<ReturnType<FsFileHandle['getFile']>> & { size?: number }
             const data = f.arrayBuffer ? await f.arrayBuffer() : (new TextEncoder().encode(await f.text()).buffer as ArrayBuffer)
-            results.set(x.name, { r: await readCadFile(c.file, data), file: c.file })
+            results.set(x.name, { r: await readCadFile(c.file, data), file: c.file, source: { kind: 'handle', handle: h, folder: c.folder, fileName: c.file }, stamp: { modified: f.lastModified, ...(f.size !== undefined ? { size: f.size } : {}) } })
             break
           } catch {
             /* ilegible: se pide en el diálogo */
@@ -792,13 +840,15 @@ export const useStore = create<AppState>((set, get) => {
       })
       xrefPending = null
     }
-    for (const [name, { r: x, file }] of results) {
+    for (const [name, { r: x, file, source, stamp }] of results) {
       attachXref(r, name, x)
       const b = r.blocks?.find((q) => q.name === name)
-      if (b?.xref) b.xref = { ...b.xref, file }
+      if (b?.xref) b.xref = { ...b.xref, file, ...(stamp ? { stamp } : {}) }
+      if (source) known.set(name, source)
     }
     const left = refs.length - results.size
     print(`${results.size} external reference(s) loaded${left ? `; ${left} not found (shown empty)` : ''}.`)
+    return known
   }
   const readDwg = async (data: ArrayBuffer): Promise<DxfImportResult> => {
     const version = dwgVersion(data)
@@ -1142,6 +1192,63 @@ export const useStore = create<AppState>((set, get) => {
     // Las vistas proyectadas siguen alineadas con su vista madre.
     if (doc.activeLayout && alignDrawingViews(doc.activeLayout.entities)) doc.touch()
     set((s) => ({ version: s.version + 1 }))
+  }
+
+  /** Contenido de la fuente de una referencia externa, con los lectores de OPEN/IMPORT. */
+  const readXrefSource = async (f: { name: string; text(): Promise<string>; bytes(): Promise<ArrayBuffer> }): Promise<XrefContent> => {
+    const lower = f.name.toLowerCase()
+    if (lower.endsWith(DRAWING_EXT)) return contentOfDrawing(JSON.parse(await f.text()) as DocumentData)
+    if (lower.endsWith('.dwg')) return contentOfImport(await readDwg(await f.bytes()), 'dwg')
+    if (lower.endsWith('.dxf')) return contentOfImport(await importCadInWorker('dxf', await f.bytes(), { light: isPhone() }), 'dxf')
+    if (isStepName(lower)) {
+      const file = new File([await f.bytes()], f.name)
+      const step = await readStepExactFile(file, unitToMm(doc.units))
+      if (step) return contentOfImport(step, 'step')
+      // Sin núcleo exacto: sus cuerpos como mallas, como OPEN.
+      const meshes = await readModelFile(file, lower)
+      return { format: 'step', layers: [], entities: meshes.map((m) => ({ id: '', type: 'MESH3D', layer: '0', props: { vertices: m.vertices, faces: m.faces } }) as Entity), blocks: [], dimStyles: [], linetypes: [] }
+    }
+    throw new Error(`use a ${DRAWING_EXT}, .dwg, .dxf or .step file`)
+  }
+  /** Piezas vinculadas: fuentes, estado, recarga y aviso de cambios de las referencias externas. */
+  const xrefs = createXrefController({
+    doc,
+    print: (line) => print(line),
+    workspace: () => workspaceDir,
+    drawingFolder: () => get().docFolder,
+    drawingPath: () => get().fsFilePath,
+    read: readXrefSource,
+    unitFactor: (units) => (units ? unitToMm(units) / unitToMm(doc.units) : 1),
+    pickDevice: () => chooseFile(fileAccept(XREF_EXTS.join(','))),
+    changed: () => set((s) => ({ xrefRev: s.xrefRev + 1 })),
+    notice: (n) => set({ xrefNotice: n }),
+    setInterval: (cb, ms) => setInterval(cb, ms),
+    clearInterval: (id) => clearInterval(id as ReturnType<typeof setInterval>),
+    visible: () => typeof document === 'undefined' || document.visibilityState === 'visible',
+  })
+  // Al volver a la pestaña o a la ventana se mira enseguida (sólo si hay fuentes vigiladas).
+  if (typeof window !== 'undefined') {
+    const wake = () => {
+      if (xrefs.watching() && document.visibilityState === 'visible') void xrefs.poll()
+    }
+    window.addEventListener('focus', wake)
+    document.addEventListener('visibilitychange', wake)
+  }
+  /** Respuesta del diálogo de XATTACH (lo espera el comando). */
+  let xattachResolve: ((c: XrefChoice | null) => void) | null = null
+  /** Archivos de la carpeta de trabajo que se pueden vincular (sin el dibujo abierto). */
+  const listXrefFiles = async (): Promise<string[]> => {
+    if (!workspaceDir || (await permissionState(workspaceDir).catch(() => 'denied')) !== 'granted') return []
+    const own = get().fsFilePath
+    return (await listDrawings(workspaceDir, XREF_EXTS).catch(() => [])).map((d) => d.path).filter((p) => p !== own)
+  }
+  const openXattach = async (): Promise<XrefChoice | null> => {
+    xattachResolve?.(null)
+    const files = await listXrefFiles()
+    return new Promise((resolve) => {
+      xattachResolve = resolve
+      set({ xattach: { files, pick: null, defaults: null } })
+    })
   }
 
   // --- Undo/redo (snapshots del documento y cambios de vista) ---
@@ -1668,6 +1775,7 @@ export const useStore = create<AppState>((set, get) => {
     exportPdf: () => get().exportPdf(),
     qselect: () => get().openQselect(),
     assembly: () => get().openAssembly(),
+    xrefs: { ...xrefs.hooks, dialog: () => openXattach(), manager: () => get().openXrefManager() },
     animatePanel: () => get().openAnimate(),
     // Después de que termina el comando: la vista previa no deja un paso de deshacer (el comando no cambió el dibujo).
     animatePreview: (id, t) =>
@@ -2160,6 +2268,10 @@ export const useStore = create<AppState>((set, get) => {
     helpOpen: false,
     welcomeOpen: false,
     xrefAsk: null,
+    xrefRev: 0,
+    xrefNotice: null,
+    xrefManagerOpen: false,
+    xattach: null,
     solidImportAsk: null,
     solidConvert: null,
     ortho: false,
@@ -3193,7 +3305,7 @@ export const useStore = create<AppState>((set, get) => {
         if (!file) return
         update({ status: 'loading', file: file.name, message: undefined })
         try {
-          pending.results.set(name, { r: await readCadFile(file.name, await file.arrayBuffer()), file: file.name })
+          pending.results.set(name, { r: await readCadFile(file.name, await file.arrayBuffer()), file: file.name, source: { kind: 'file', file, fileName: file.name }, stamp: { modified: file.lastModified, size: file.size } })
           update({ status: 'loaded' })
         } catch (err) {
           pending.results.delete(name)
@@ -3205,6 +3317,79 @@ export const useStore = create<AppState>((set, get) => {
       if (get().xrefAsk?.items.some((it) => it.status === 'loading')) return
       set({ xrefAsk: null })
       xrefPending?.done()
+    },
+    // --- Piezas vinculadas: administrador, aviso y diálogo de XATTACH ---
+    openXrefManager: () => set((s) => ({ xrefManagerOpen: true, xrefRev: s.xrefRev + 1 })),
+    closeXrefManager: () => set({ xrefManagerOpen: false }),
+    xrefRows: () => xrefs.rows(),
+    xrefAct: async (op, names) => {
+      if (engine.busy) return print('Finish or cancel the current command first.')
+      let stepped = false
+      const lines = await xrefs.run(op, names, () => {
+        pushSnapshot(`XREF ${op}`)
+        stepped = true
+      })
+      for (const line of lines) print(line)
+      if (stepped) bump()
+    },
+    xrefSetPathType: (name, type) => {
+      if (engine.busy) return print('Finish or cancel the current command first.')
+      let stepped = false
+      print(
+        xrefs.setPathType(name, type, () => {
+          pushSnapshot('XREF path')
+          stepped = true
+        }),
+      )
+      if (stepped) bump()
+    },
+    xrefRelink: async (name, path) => {
+      if (engine.busy) return print('Finish or cancel the current command first.')
+      const pick = path === null ? await xrefs.browse() : await xrefs.pickAt(...((): [string, string] => {
+        const i = path.lastIndexOf('/')
+        return i < 0 ? ['', path] : [path.slice(0, i), path.slice(i + 1)]
+      })())
+      if (!pick) return
+      let stepped = false
+      print(
+        await xrefs.relink(name, pick.source as XrefSource, undefined, () => {
+          pushSnapshot('XREF path')
+          stepped = true
+        }),
+      )
+      if (stepped) bump()
+    },
+    xrefOpen: (name) => {
+      const src = xrefs.sourceOf(name)
+      if (!src) return print(`${name}: its file was not found; use Browse to locate it.`)
+      set({ xrefManagerOpen: false })
+      if (src.kind === 'file') return void get().openDeviceFile(src.file as File)
+      const lower = src.fileName.toLowerCase()
+      if (lower.endsWith(DRAWING_EXT) || lower.endsWith('.dxf')) return void get().openLocalDrawing(joinPath(src.folder, src.fileName))
+      void src.handle
+        .getFile()
+        .then((f) => get().openDeviceFile(f as unknown as File))
+        .catch(() => print(`"${src.fileName}" could not be read.`))
+    },
+    dismissXrefNotice: () => set({ xrefNotice: null }),
+    xrefFiles: () => listXrefFiles(),
+    xattachChoose: async (path) => {
+      const cur = get().xattach
+      if (!cur) return
+      set({ xattach: { ...cur, busy: true } })
+      const pick =
+        path === null
+          ? await xrefs.browse()
+          : await xrefs.pickAt(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path)
+      const now = get().xattach
+      if (!now) return
+      set({ xattach: pick ? { ...now, busy: false, pick, defaults: xrefs.hooks.defaults(pick) } : { ...now, busy: false } })
+    },
+    xattachFinish: (choice) => {
+      set({ xattach: null })
+      const done = xattachResolve
+      xattachResolve = null
+      done?.(choice)
     },
     toggleOrtho: () => {
       const next = !get().ortho
@@ -3664,6 +3849,7 @@ export const useStore = create<AppState>((set, get) => {
           print(`Opened "${file.name}" from the device.`)
           warnMissingBlocks()
           offerSolidConversion()
+          await xrefs.resolveOnOpen(null)
         } else if (step) {
           // STEP con el núcleo exacto: un dibujo nuevo con su árbol (bloques con nombre) y sus piezas exactas.
           pushSnapshot('open')
@@ -3673,6 +3859,7 @@ export const useStore = create<AppState>((set, get) => {
           set({ ...detached, viewportLayout: doc.viewportLayout })
           restoreModelUcs()
           print(`Opened "${file.name}" from the device (${stepSummary(step)}).`)
+          xrefs.reset()
         } else if (MODEL_EXTS.some((x) => lower.endsWith(x))) {
           // Modelos 3D (STL, OBJ, STEP sin núcleo exacto, IGES): un dibujo nuevo con cada cuerpo como malla.
           const meshes = await readModelFile(file, lower)
@@ -3683,6 +3870,7 @@ export const useStore = create<AppState>((set, get) => {
           set({ ...detached, viewportLayout: doc.viewportLayout })
           restoreModelUcs()
           print(`Opened "${file.name}" from the device (${meshes.length} mesh(es)).`)
+          xrefs.reset()
         } else if (!lower.endsWith('.dxf') && !lower.endsWith('.dwg')) {
           // Sin filtro en el selector (pantallas táctiles), cualquier archivo puede llegar.
           print(`"${file.name}" cannot be opened: use a ${DRAWING_EXT}, .dxf, .dwg or 3D model (${MODEL_EXTS.join(', ')}) file.`)
@@ -3697,7 +3885,7 @@ export const useStore = create<AppState>((set, get) => {
             print('Reading DXF…')
             r = await importCadInWorker('dxf', await file.arrayBuffer(), { light: isPhone() })
           }
-          await resolveXrefs(r)
+          const known = await resolveXrefs(r)
           pushSnapshot('open')
           doc.reset()
           const n = applyDxf(r, true)
@@ -3705,6 +3893,7 @@ export const useStore = create<AppState>((set, get) => {
           set({ ...detached, viewportLayout: doc.viewportLayout })
           restoreModelUcs()
           print(`Opened "${file.name}" from the device (${n} entities).`)
+          await xrefs.resolveOnOpen(null, known, { quiet: true })
         }
         bump()
         markSaved()
@@ -3809,11 +3998,20 @@ export const useStore = create<AppState>((set, get) => {
           ...(native ? { blocks: defs, layouts: sheets, units: doc.units } : {}),
         })
       // Los sólidos de cada definición se escriben una vez (no por inserción); los del papel, como sus caras.
-      const withSolids = [...entities, ...blocks.flatMap((b) => (b.xref ? [] : b.entities))]
+      // Las referencias a un DWG/DXF se escriben como referencias externas (sin su contenido); las de un dibujo o un STEP,
+      // como bloques comunes.
+      const withSolids = [...entities, ...blocks.flatMap((b) => (b.xref && isLinkedXref(b) ? [] : b.entities))]
       const solids = withSolids.filter((e) => e.type === 'SOLID3D').length
       if (format === 'DWG') print('Writing DWG…')
       if (native && (blocks.length || layouts.some((l) => l.entities.length)))
         print(`${blocks.length} block definition(s) and ${layouts.filter((l) => l.entities.length).length} layout(s) kept as in the drawing (BLOCKEXPORT 1 explodes them).`)
+      const refs = native ? blocks.filter((b) => b.xref) : []
+      if (refs.length) {
+        const linked = refs.filter(isLinkedXref).length
+        print(
+          `External references: ${[linked ? `${linked} written as references to their DWG/DXF files` : '', refs.length - linked ? `${refs.length - linked} written as ordinary blocks (their sources are not DWG/DXF files)` : ''].filter(Boolean).join('; ')}.`,
+        )
+      }
       if (solids && sysvars.SOLIDEXPORT === 1) print(`Writing ${solids} solid(s) as ACIS solids…`)
       void (async () => {
         // Sólidos: las piezas importadas sin cambios, con su modelo; los demás, con el del núcleo exacto (avance cada
@@ -4034,6 +4232,7 @@ export const useStore = create<AppState>((set, get) => {
       const t = readDefaultTemplate()
       if (t) applyTemplate(t, false)
       else doc.reset()
+      xrefs.reset()
       restoreModelUcs()
       currentFile = null // el próximo SAVE crea un archivo nuevo en la carpeta local
       set({
@@ -4241,13 +4440,14 @@ export const useStore = create<AppState>((set, get) => {
           // En el hilo aparte, como al abrir del equipo (también el DXF binario).
           const f = await handle.getFile()
           const r = await importCadInWorker('dxf', f.arrayBuffer ? await f.arrayBuffer() : (new TextEncoder().encode(await f.text()).buffer as ArrayBuffer), { light: isPhone() })
-          await resolveXrefs(r, folder)
+          const known = await resolveXrefs(r, folder)
           pushSnapshot('open')
           doc.reset()
           const n = applyDxf(r, true)
           currentFile = null // un DXF importado se guarda como .cota nuevo
           set({ docId: null, docName: name, docFolder: folder, fsFilePath: null, openOpen: false, selection: [] })
           print(`Imported "${path}" (${n} entities).`)
+          await xrefs.resolveOnOpen(folder, known, { quiet: true })
           await loadFolderImages(folder)
           markSaved()
           frameOpenedDrawing()
@@ -4273,6 +4473,8 @@ export const useStore = create<AppState>((set, get) => {
           print(backupCopy ? `Opened the copy "${path}": SAVE writes it as "${drawingFileName(name, DRAWING_EXT)}".` : `Opened "${path}".`)
           warnMissingBlocks()
           offerSolidConversion()
+          // Las piezas vinculadas, desde sus archivos: las cambiadas se recargan como parte de abrir.
+          await xrefs.resolveOnOpen(folder)
           if (!backupCopy) markSaved()
         }
         bump()
@@ -4297,6 +4499,7 @@ export const useStore = create<AppState>((set, get) => {
           selection: [],
           viewportLayout: doc.viewportLayout,
         })
+        await xrefs.resolveOnOpen(null)
         bump()
         markSaved()
         print(`Opened "${payload.name}".`)

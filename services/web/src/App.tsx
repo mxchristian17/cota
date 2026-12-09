@@ -34,6 +34,8 @@ import { DimStyleDialog } from './ui/DimStyleDialog'
 import { DwgPropsDialog } from './ui/DwgPropsDialog'
 import { SolidConvertBar, SolidImportDialog } from './ui/SolidImportDialog'
 import { XrefDialog } from './ui/XrefDialog'
+import { XattachDialog } from './ui/XattachDialog'
+import { XrefManager, XrefNoticeBar } from './ui/XrefManager'
 import { AttEditDialog } from './ui/AttEditDialog'
 import { PageSetupDialog } from './ui/PageSetupDialog'
 import { TemplateDialog } from './ui/TemplateDialog'
@@ -505,6 +507,9 @@ export default function App() {
       <ContextMenu />
       <DwgPropsDialog />
       <XrefDialog />
+      <XattachDialog />
+      <XrefManager />
+      <XrefNoticeBar />
       <SolidImportDialog />
       <SolidConvertBar />
       <AttEditDialog />

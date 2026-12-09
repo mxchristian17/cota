@@ -1,6 +1,6 @@
 # Insert commands
 
-Commands of the **Insert** menu: blocks, assemblies, drawing views of the 3D model, layouts, fields and images.
+Commands of the **Insert** menu: blocks, assemblies, external references, drawing views of the 3D model, layouts, fields and images.
 
 ## INSERT
 
@@ -181,6 +181,113 @@ drawing: changing its angle or offset moves the parts.
 - Moving a component with `MOVE` does not solve the assembly again: `JOINT` › `Update` does.
 - Each `JOINT` is one undo step. Joints are saved in the `.cota` drawing. `EXPORT` (DXF, DWG, STEP, OBJ) writes the
   positions of the parts, not the joints, and says so.
+
+## XATTACH
+
+Attaches a part or a subassembly that lives in its own file (a `.cota` drawing, DWG, DXF or a STEP part) as an
+**external reference**: a block whose content is read from that file. The drawing keeps the link (the path) and a
+copy of the content, so it still opens when the file is not there. The layers of the part show up as `PART|layer`
+and its blocks as `PART|block`.
+
+**Aliases** `XA` · **Menu** Insert › External references
+
+**Steps**
+
+1. **File**: pick a drawing from the working folder (`.cota`, `.dwg`, `.dxf`, `.step`/`.stp`) or **Browse…** for one on
+   your computer.
+2. **Name**: the file name by default. If the file is already attached, its definition is reused.
+3. **Reference type**: **Attachment** (also shown when this drawing is attached to another one) or **Overlay** (shown
+   only in this drawing).
+4. **Path type**: **Relative path** (from the folder of the drawing, `.\parts\shaft.cota`; the default), **Full path**
+   (from the root of the working folder, `\plant\parts\shaft.cota`) or **No path** (only the name; a file from your
+   computer always goes this way).
+5. **Insertion point** (on screen or X/Y/Z), **Scale** and **Rotation (°)**, then **OK**. A part drawn in other units
+   proposes the scale that converts it. The reference lies on the XY plane of the UCS.
+
+**Notes**
+
+- Each `XATTACH` is one undo step.
+- Nested references (a part that attaches another one) are read from the copy saved in the part when they are
+  **Attachment**; nested **Overlay** references are not shown.
+- `XREF` lists what is attached and reloads, unloads, detaches or binds it.
+
+## -XATTACH
+
+The same as `XATTACH`, from the command line, for scripts (`SCRIPT`).
+
+**Aliases** `-XA` · **Command line only**
+
+**Steps**
+
+1. `Path to file to attach (~ to browse):` a path from the folder of the drawing, one starting with `\` from the root
+   of the working folder, or `~` to pick a file from your computer.
+2. `Reference type [Attachment/Overlay] <Attachment>:`
+3. `Path type [Full/Relative/None] <Relative>:`
+4. Insertion point, scale and rotation.
+
+## XREF
+
+Opens the **External References** manager: one row per external reference with its **Status**, type, number of block
+references, where the file was found and the saved path.
+
+**Aliases** `XR`, `EXTERNALREFERENCES`, `ER` · **Menu** Insert › External references
+
+| Status | Meaning |
+| --- | --- |
+| **Loaded** | Read from its file. |
+| **Not found** | The file is not there: the saved copy is shown. |
+| **Unloaded** | Hidden, with an empty definition; its block references stay. |
+| **Needs reloading** | Its file changed since it was read. |
+| **Could not be read** | The file is there but could not be opened. |
+
+**Actions** (with a reference picked)
+
+| Action | What it does |
+| --- | --- |
+| **Reload** | Reads the file again. Block references keep their id, point, scale and rotation; color and visibility changes on the `PART\|layer` layers are kept, and [joints](#joint) find their faces again and are solved, as `JOINT` › `Update`. |
+| **Unload** | Hides it and empties the definition; its block references stay. |
+| **Detach** | Removes it with its block references and the `PART\|…` layers nothing else uses. |
+| **Bind** | Turns it into an ordinary block, with layers named `PART$0$layer`. |
+| **Insert** | Turns it into an ordinary block with the layers of the part, without a prefix. |
+| **Open** | Opens its file in this tab. |
+| **Path type** | Changes between relative, full and no path. |
+| **File** | Points it to another file, from the working folder or **Browse…**. |
+
+**Attach…** runs `XATTACH`; **Reload all** reloads every reference. Each action is one undo step.
+
+**Change notice**
+
+While there are references loaded from the working folder, Cota checks the date and size of their files every 5
+seconds (only while the tab is visible) and when you come back to the window. When one changes, the reference turns
+**Needs reloading** and **An external reference has changed: PART** › **Reload** shows at the bottom. It does not block
+your work. Without references there is no timer.
+
+When you open a `.cota` drawing from the working folder, files that did not change are not read again and files that
+changed are reloaded as part of opening (the drawing is not left unsaved). Missing files leave the saved copy and a
+notice. Drawings opened from your computer or the cloud do not look for their references.
+
+**Example: an assembly with a linked part**
+
+1. `OPENFOLDER`, then save the part as `parts/shaft.cota`. Open (or save) the assembly in the working folder.
+2. `XATTACH` › **File** `parts/shaft.cota` › **OK** › click where it goes. `XREF` shows `shaft` as **Loaded**.
+3. Open `parts/shaft.cota` in another tab, change it and save it. The assembly shows the notice › **Reload**: the
+   part updates in place and the joints are solved again. Ctrl+Z undoes the reload.
+4. To hand over a single file: `XREF` › pick `shaft` › **Bind**.
+
+## -XREF
+
+External references from the command line, for scripts.
+
+**Aliases** `-XR` · **Command line only**
+
+`Enter an option [?/Bind/Detach/Path/Unload/Reload/Overlay/Attach] <Attach>:`
+
+| Option | What it does |
+| --- | --- |
+| `?` | Lists references. Accepts `*` and `?` wildcards and several names separated by commas. |
+| `Bind`, `Detach`, `Unload`, `Reload` | Ask for the names (wildcards too). `Bind` uses `PART$0$layer` layers; the **Insert** kind is in the `XREF` manager. |
+| `Path` | Asks for the reference and the new path, finds the file and reloads it. |
+| `Overlay`, `Attach` | Continue as `-XATTACH`. |
 
 ## ANIMATE
 
