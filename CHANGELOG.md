@@ -4,6 +4,17 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.64.0] — 2026-12-09
+
+### Added
+- **Point filters** `.X`, `.Y`, `.Z`, `.XY`, `.XZ` and `.YZ`, as in classic desktop CAD. At any point prompt, inside
+  any command, type a filter. `of:` then asks for the point to take those coordinates from (click, snap or typed),
+  and `(need YZ):` asks for the missing ones: from another point, through another filter, or as a number when only
+  one is left. Coordinates are in the current UCS. At these steps `@` is the base point of the command, so `COPY`,
+  a base point, `.X` of another part and `@` copies only along X. The preview follows the cursor with the
+  coordinates already taken held fixed. See [Object snaps](docs/reference/object-snaps.md#point-filters).
+- **Right-click menu at a point prompt**: From, Mid Between 2 Points and Point Filters.
+
 ## [2.63.2] — 2026-12-08
 
 ### Fixed

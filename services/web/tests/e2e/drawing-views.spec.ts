@@ -183,6 +183,25 @@ test.describe('Cota context menu and clipboard', () => {
     await typeCmd(page, '#0,20')
     expect(await store(page, 'const l = s.doc.entities; return l[l.length - 1].props.start')).toEqual([0, 20, 0])
   })
+
+  test('point filters from the right-click menu and typed: .X of one point, the rest of another', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByTestId('command-input')).toBeVisible()
+    const canvas = page.locator('canvas').first()
+    const box = (await canvas.boundingBox())!
+    const at = { x: box.width / 2 + 40, y: box.height / 2 + 40 }
+    await typeCmd(page, 'LINE', '#0,0')
+    await canvas.click({ button: 'right', position: at })
+    await expect(page.getByTestId('ctx-m2p')).toBeVisible()
+    await page.getByTestId('ctx-filters').hover()
+    await page.getByTestId('ctx-filter-x').click()
+    await expect(page.locator('.cmd-output')).toContainText('.X')
+    await typeCmd(page, '#50,3', '#0,9')
+    await expect(page.locator('.cmd-output')).toContainText('(need YZ): #0,9')
+    await typeCmd(page, '.y', '#0,20', '#7,0', '')
+    const ends = await store(page, "return s.doc.entities.filter((e) => e.type === 'LINE').map((e) => [e.props.start, e.props.end])")
+    expect(ends).toEqual([[[0, 0, 0], [50, 9, 0]], [[50, 9, 0], [7, 20, 0]]])
+  })
 })
 
 test.describe('Cota OPEN 3D models', () => {

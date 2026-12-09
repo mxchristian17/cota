@@ -6,7 +6,8 @@ import { focusCommandLine } from './focus'
 
 /**
  * Menú contextual general (clic derecho sin arrastre en un viewport, tecla Menú o Shift+F10), como el CAD clásico:
- * - con un comando en curso: Enter, Cancel, las opciones del prompt y los object snaps puntuales;
+ * - con un comando en curso: Enter, Cancel, las opciones del prompt y los object snaps puntuales; en un prompt de
+ *   punto, también From, Mid Between 2 Points y los filtros de punto (.X, .XY…);
  * - con objetos seleccionados: Repeat, portapapeles, Erase/Move/Copy/Scale/Rotate, Select Similar, Deselect All y
  *   Properties;
  * - sin selección: Repeat, recientes, Paste, Undo/Redo, Pan, Zoom y Options.
@@ -33,6 +34,9 @@ const SNAPS: Array<[string, string]> = [
   ['Nearest', 'NEA'],
   ['None', 'NON'],
 ]
+
+/** Filtros de punto: toman ejes de la UCS de otros puntos (ver `pointFilter` en el motor). */
+const FILTERS = ['.X', '.Y', '.Z', '.XY', '.XZ', '.YZ']
 
 export function ContextMenu() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
@@ -100,6 +104,15 @@ function MenuBody({ x, y, close }: { x: number; y: number; close: () => void }) 
             {sep('s')}
             <Sub label="Snap Overrides" testId="ctx-snaps">
               {snaps.map(([label, code]) => item(label, run(code), `ctx-snap-${code.toLowerCase()}`))}
+            </Sub>
+          </>
+        )}
+        {s.engine.pendingKind() === 'point' && (
+          <>
+            {item('From', run('FROM'), 'ctx-from')}
+            {item('Mid Between 2 Points', run('M2P'), 'ctx-m2p')}
+            <Sub label="Point Filters" testId="ctx-filters">
+              {FILTERS.map((f) => item(f, run(f), `ctx-filter-${f.slice(1).toLowerCase()}`))}
             </Sub>
           </>
         )}

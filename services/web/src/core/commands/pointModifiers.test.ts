@@ -12,6 +12,72 @@ describe('modificadores de punto', () => {
   })
 })
 
+describe('filtros de punto (.X, .Y, .Z, .XY, .XZ, .YZ)', () => {
+  it('.X toma la X de un punto y (need YZ) el resto de otro; los prompts son los del CAD clásico', async () => {
+    const h = makeEngine()
+    await h.run('LINE', '.x', '#10,99', '#3,4', '.y', '#0,7', '#5,0', '')
+    const l = h.ofType('LINE')[0].props as LineProps
+    expect(l.start).toEqual([10, 4, 0])
+    expect(l.end).toEqual([5, 7, 0])
+    expect(h.prints).toContain('of: #10,99')
+    expect(h.prints).toContain('(need YZ): #3,4')
+    expect(h.prints).toContain('(need XZ): #5,0')
+  })
+
+  it('encadenados: .X de un punto, .Y de otro y la Z con un número; .XY y la Z de un tercer punto', async () => {
+    const h = makeEngine()
+    await h.run('LINE', '.x', '#1,50,60', '.y', '#70,2,80', '3', '.xy', '#4,5,90', '#0,0,6', '')
+    const l = h.ofType('LINE')[0].props as LineProps
+    expect(l.start).toEqual([1, 2, 3])
+    expect(l.end).toEqual([4, 5, 6])
+    expect(h.prints).toContain('(need Z): 3')
+  })
+
+  it('con clics y snaps: el punto del clic da los ejes del filtro', async () => {
+    const h = makeEngine()
+    await h.run('LINE', '.y')
+    await h.click(40, 12)
+    await h.click(3, 80)
+    await h.run('#0,0', '')
+    expect((h.ofType('LINE')[0].props as LineProps).start).toEqual([3, 12, 0])
+  })
+
+  it('COPY sólo en X: base en una pieza, segundo punto .X de otra y @ (la base) para Y y Z', async () => {
+    const h = makeEngine()
+    const c = h.add('CIRCLE', { center: [10, 10, 0], radius: 2 })
+    await h.run('COPY', 'Last', '', '#10,10', '.x', '#50,33', '@', '')
+    const copies = h.ofType('CIRCLE').filter((e) => e.id !== c.id)
+    expect(copies.length).toBe(1)
+    expect((copies[0].props as { center: number[] }).center).toEqual([50, 10, 0])
+  })
+
+  it('en la UCS activa: los ejes del filtro son los de la UCS (girada 90°)', async () => {
+    const h = makeEngine()
+    h.setUcs({ origin: { x: 100, y: 0, z: 0 }, x: [0, 1, 0], y: [-1, 0, 0] })
+    // X de la UCS = Y del mundo; el punto UCS (5, 7) es el de mundo (93, 5).
+    await h.run('LINE', '.x', '5,99', '0,7', '#0,0', '')
+    const s = (h.ofType('LINE')[0].props as LineProps).start
+    expect(s[0]).toBeCloseTo(93)
+    expect(s[1]).toBeCloseTo(5)
+  })
+
+  it('la vista previa del comando sigue al cursor con los ejes ya tomados fijos', async () => {
+    const h = makeEngine()
+    await h.run('LINE', '#0,0', '.x', '#50,0')
+    const shapes = h.engine.computePreview({ x: 1, y: 9, z: 0 })
+    expect(shapes).toEqual([{ kind: 'line', a: { x: 0, y: 0, z: 0 }, b: { x: 50, y: 9, z: 0 } }])
+  })
+
+  it('un filtro inválido no es filtro; Enter o Esc en un paso cancelan el comando', async () => {
+    const h = makeEngine()
+    await h.run('LINE', '.xx')
+    expect(h.prints.some((l) => /Invalid point/.test(l))).toBe(true)
+    await h.run('.x', '#1,1', '')
+    expect(h.engine.busy).toBe(false)
+    expect(h.ofType('LINE').length).toBe(0)
+  })
+})
+
 describe('distancia tecleada sobre una trayectoria de tracking', () => {
   it('sin punto base (primer punto de PLINE, centro de CIRCLE) y con él: desde el origen de la trayectoria', async () => {
     const h = makeEngine()
