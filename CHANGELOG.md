@@ -4,6 +4,28 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.69.0] — 2026-12-09
+
+### Added
+- **Surface texture, welding and edge symbols.** Three new commands place the symbols that mechanical drawings use,
+  each with its own dialog and a live preview:
+  - `SURFTEXTURE` (`ROUGHNESS`): surface texture symbol (ISO 21920-1). Choose the process (any, material removal
+    required or not allowed), the requirement lines, manufacturing method, lay, machining allowance and *all around
+    the outline*. Place it rotated or with a leader.
+  - `WELDSYMBOL` (`WELD`): welding symbol (ISO 2553, system A). Arrow side and other side with 14 weld symbols, size,
+    length, surface shape and blended toes; identification line above or below, weld all around, field weld, backing
+    strip and the tail with the welding process.
+  - `EDGESYMBOL` (`EDGESYM`): edge symbol (ISO 13715). Size with its sign or as limits, size position, and the general
+    note for the title block with its exceptions.
+- `-SURFTEXTURE`, `-WELDSYMBOL` and `-EDGESYMBOL` work from the command line, for scripts and agents. The first prompt
+  takes the whole specification, for example `MRR|Ra 3,2|LAY=M`.
+- The symbols are dimensions: they follow the dimension style and work with grips, MOVE, ROTATE, SCALE, MIRROR, the
+  Properties palette (*Symbol*), double-click to edit, PDF output and batched drawing.
+- **DXF and DWG.** Each symbol is saved as an insert of an anonymous block with its geometry, so other programs show
+  it as one object, plus extended data with its content. Cota reads it back as an editable symbol, even after another
+  program moved or rotated it. Drawings without these symbols are saved exactly as before.
+- New buttons on the *Dimension* toolbar and a *Dimension › Surface, weld and edge symbols* menu.
+
 ## [2.68.0] — 2026-12-09
 
 ### Performance

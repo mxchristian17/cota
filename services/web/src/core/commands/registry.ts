@@ -40,6 +40,7 @@ import { boundaryCommand } from './impl/boundary'
 import { regionCommand } from './impl/region'
 import { centerlineCommand, mleaderAlignCommand, mleaderCommand, mleaderEditCommand, mleaderStyleCommand, qleaderCommand } from './impl/mleader'
 import { datumCommand, toleranceCliCommand, toleranceCommand } from './impl/tolerance'
+import { edgeSymbolCliCommand, edgeSymbolCommand, surfTextureCliCommand, surfTextureCommand, weldSymbolCliCommand, weldSymbolCommand } from './impl/annosymbols'
 import { revolveCommand } from './impl/revolve'
 import { intersectCommand, subtractCommand, unionCommand } from './impl/csg'
 import { orthographicCommand, perspectiveCommand, viewCommand } from './impl/view'
@@ -288,6 +289,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   for (const c of [dimEditCommand, dimTeditCommand, dimSpaceCommand, dimBreakCommand, dimJoglineCommand, dimInspectCommand, dimOverrideCommand, matchPropCommand]) engine.register(c)
   for (const c of [mleaderCommand, mleaderEditCommand, mleaderAlignCommand, qleaderCommand, mleaderStyleCommand, centerlineCommand]) engine.register(c)
   for (const c of [toleranceCommand, toleranceCliCommand, datumCommand]) engine.register(c)
+  for (const c of [surfTextureCommand, surfTextureCliCommand, weldSymbolCommand, weldSymbolCliCommand, edgeSymbolCommand, edgeSymbolCliCommand]) engine.register(c)
   engine.register(dimStyleCmdlineCommand)
   engine.register(cannoscaleCommand)
   engine.register(dimSymbolCommand)

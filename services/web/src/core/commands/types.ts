@@ -4,6 +4,7 @@ import type { Entity, ShadeProps, TextProps, XrefPathType } from '../document/ty
 import type { FlatshotOptions } from '../projection/flatshot'
 import type { ViewGenChoice } from '../drawing/viewgen'
 import type { GdtFrame } from '../dimension/gdt'
+import type { AnnoSymbolType } from '../dimension/annoSymbols'
 import type { ProjBasis, ProjItem, ProjSegment } from '../projection/orthographic'
 import type { Pt, Vec3 } from '../math'
 import type { Deferred } from '../geom/tangency'
@@ -349,6 +350,11 @@ export interface AppHooks {
    * (scripts, agentes): el comando lo pide entonces por la línea de comandos.
    */
   toleranceDialog?(initial: GdtFrame): Promise<GdtFrame | null | undefined>
+  /**
+   * Diálogos de los símbolos de fabricación («Surface Texture», «Welding Symbol», «Edge Symbol») con el texto del
+   * símbolo: el elegido, `null` si se canceló o `undefined` si no hay diálogo (scripts, agentes: línea de comandos).
+   */
+  symbolDialog?(type: AnnoSymbolType, initial: string): Promise<string | null | undefined>
   /** FLATSHOT: lo 3D visible proyectado según la vista actual (líneas, arcos y círculos 2D). */
   flatshotProject?(opts: { showObscured: boolean; tangential: boolean }): ProjItem[]
   /** Descarga entidades como DXF; devuelve el nombre del archivo. */
