@@ -4,6 +4,29 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.65.0] — 2026-12-09
+
+### Added
+- **Linked parts (external references).** `XATTACH` (`XA`) attaches a part or subassembly from its own file (a `.cota`
+  drawing, DWG, DXF or STEP part) from the working folder or your computer: Attachment or Overlay, relative path (the
+  default), full path from the root of the working folder or no path, plus point, scale (a part in other units
+  proposes the scale that converts it) and rotation. `-XATTACH` does the same from the command line, for scripts.
+  See [XATTACH](docs/reference/insert.md#xattach).
+- **External References manager.** `XREF` (`XR`, `EXTERNALREFERENCES`, `ER`) lists each reference with its status
+  (Loaded, Not found, Unloaded, Needs reloading) and reloads, unloads, detaches, binds (`PART$0$layer` layers) or
+  inserts it, opens its file, or changes its path type or file. `-XREF` offers `?/Bind/Detach/Path/Unload/Reload/
+  Overlay/Attach`. Each action is one undo step.
+- **The drawing keeps the link and a copy** of each reference. Opening it from the working folder skips the files
+  that did not change, reloads the ones that changed as part of opening, and shows the saved copy with a notice for
+  missing ones.
+- **Change notice.** While references are loaded from the working folder, their files are checked every 5 seconds
+  with the tab visible and when you come back to the window. A changed one shows **An external reference has
+  changed** › **Reload**. Without references there is no timer.
+- **Reload keeps your work**: block references (id, point, scale, rotation), color and visibility of the `PART|layer`
+  layers, and joints, which find their faces again and are solved.
+- **DXF and DWG export** writes a reference to a DWG or DXF file as an external reference with its path and type;
+  one to a `.cota` drawing or a STEP part goes as an ordinary block.
+
 ## [2.64.0] — 2026-12-09
 
 ### Added

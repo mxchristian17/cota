@@ -1,6 +1,6 @@
 import type { TextEditState } from '../text/inplace'
 import type { WindowPlane } from './selectionSets'
-import type { Entity, ShadeProps, TextProps } from '../document/types'
+import type { Entity, ShadeProps, TextProps, XrefPathType } from '../document/types'
 import type { FlatshotOptions } from '../projection/flatshot'
 import type { ViewGenChoice } from '../drawing/viewgen'
 import type { ProjBasis, ProjItem, ProjSegment } from '../projection/orthographic'
@@ -114,6 +114,79 @@ export interface ImportedModel {
 }
 
 /** Hooks de nivel de aplicación (auth, persistencia, undo) que exponen diálogos/acciones. */
+/** Estado de una referencia externa en el administrador. */
+export type XrefStatus = 'loaded' | 'missing' | 'unloaded' | 'changed' | 'error'
+
+/** Texto del estado como en el administrador del CAD clásico. */
+export const XREF_STATUS_TEXT: Record<XrefStatus, string> = { loaded: 'Loaded', missing: 'Not found', unloaded: 'Unloaded', changed: 'Needs reloading', error: 'Could not be read' }
+
+/** Un archivo elegido para vincular: su nombre, su carpeta en la carpeta de trabajo (null = del equipo) y cómo leerlo. */
+export interface XrefPick {
+  fileName: string
+  folder: string | null
+  /** Handle o archivo (lo interpreta el controlador). */
+  source?: unknown
+}
+
+export interface XrefAttachOptions {
+  name: string
+  overlay: boolean
+  pathType: XrefPathType
+}
+
+/** Lo elegido en el diálogo de XATTACH: archivo, opciones y ubicación (`point` null = en pantalla). */
+export interface XrefChoice extends XrefAttachOptions {
+  pick: XrefPick
+  point: Vec3 | null
+  scale: number
+  /** Grados. */
+  rotation: number
+}
+
+export interface XrefDefaults {
+  name: string
+  pathType: XrefPathType
+  pathTypes: XrefPathType[]
+}
+
+/** Una fila del administrador de referencias externas. */
+export interface XrefRow {
+  name: string
+  status: XrefStatus
+  overlay: boolean
+  path: string
+  pathType: XrefPathType
+  /** Dónde se encontró la fuente (ruta en la carpeta de trabajo o nombre del archivo del equipo). */
+  found: string | null
+  instances: number
+  message?: string
+}
+
+export type XrefOp = 'reload' | 'unload' | 'detach' | 'bind' | 'insert'
+
+/** Lo que XATTACH, -XATTACH, XREF y -XREF piden a la app. */
+export interface XrefHooks {
+  /** Diálogo de XATTACH (null = cancelado). */
+  dialog?(): Promise<XrefChoice | null>
+  /** `~` en -XATTACH: selector de archivos del equipo. */
+  browse(): Promise<XrefPick | null>
+  /** Ruta tecleada en -XATTACH, buscada desde la carpeta del dibujo en la carpeta de trabajo. */
+  locate(path: string): Promise<XrefPick | null>
+  defaults(pick: XrefPick): XrefDefaults
+  /**
+   * Lee la fuente y define (o reusa) el bloque de la referencia; `unitFactor` = unidades de la fuente a las del dibujo.
+   * Un texto es el motivo por el que no se pudo.
+   */
+  define(pick: XrefPick, opts: XrefAttachOptions): Promise<{ name: string; created: boolean; unitFactor: number } | string>
+  /** Reload, Unload, Detach, Bind o Bind tipo Insert de esas referencias; devuelve un renglón por cada una. */
+  run(op: XrefOp, names: string[]): Promise<string[]>
+  /** Nueva ruta de una referencia (y la recarga con ella). */
+  setPath(name: string, path: string): Promise<string>
+  rows(): XrefRow[]
+  /** Abre el administrador External References. */
+  manager?(): void
+}
+
 export interface AppHooks {
   newDocument(): void
   /** ¿El dibujo tiene cambios sin guardar? */
@@ -195,6 +268,8 @@ export interface AppHooks {
   exportPdf(): void
   /** QSELECT: abre el diálogo de selección rápida. */
   qselect?(): void
+  /** Referencias externas vivas (XATTACH, XREF): las resuelve el controlador del store (`store/xrefs.ts`). */
+  xrefs?: XrefHooks
   /** ASSEMBLY: abre el diálogo de la estructura del ensamble. */
   assembly?(): void
   /** ANIMATE: abre el panel de animaciones. */

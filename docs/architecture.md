@@ -200,6 +200,13 @@ flowchart LR
   doc --> solver[jointSolver: sequential + LM]
   solver --> mats[Block reference matrices, one undo step]
 ```
+- External references (`XATTACH`, `XREF`): a block definition with `xref` (path, path type, Attachment/Overlay, the
+  file found, its date and size) keeps the link and a copy of the content. `core/io/xref.ts` resolves the path
+  (relative, full from the root of the working folder, or only the name) and `core/io/xrefLink.ts` (pure) reads a
+  `.cota`, DWG, DXF or STEP source into the definition with `PART|layer` layers and `PART|block` blocks, keeping the
+  block references and their joints. `store/xrefs.ts` reloads on open and watches the files (date and size, only while
+  there are references loaded from the working folder and the tab is visible). `EXPORT` writes a reference to a DWG or
+  DXF as an external reference (block flags 4/8 and its path) and the others as ordinary blocks.
 - Animations (`ANIMATE`): `core/animation/timeline.ts` (pure) evaluates an animation at a time `t`: joint values,
   camera orbit or a path through saved views, and the explode factor, from keyframes with easing and repeat.
   `core/animation/apply.ts` solves every frame from the starting positions with the joint solver, so a frame is the

@@ -51,8 +51,10 @@ export function ownedRecords(text: string, owner: string, handles: Handles, opts
 /** Un bloque de la sección BLOCKS: un espacio (`*Model_Space`, `*Paper_Space…`), uno de Cota o el de una cota. */
 export interface DxfBlockOut {
   name: string
-  /** Banderas del BLOCK (70): 1 anónimo, 2 con atributos variables. */
+  /** Banderas del BLOCK (70): 1 anónimo, 2 con atributos variables, 4 referencia externa, 8 superpuesta. */
   flags: number
+  /** Ruta de la referencia externa (1), con las banderas 4/8. */
+  xrefPath?: string
   /** Contenido ya escrito (sin handles: se agregan al armar la sección). */
   body: string
   /** Contenido del espacio papel (67 = 1). */
@@ -85,7 +87,7 @@ export function blocksSection(blocks: DxfBlockOut[], records: Map<string, string
     const rec = records.get(b.name)!
     const paper = b.paper ? p(67, 1) : ''
     out += p(0, 'BLOCK') + p(5, handles.take()) + p(330, rec) + p(100, 'AcDbEntity') + paper + p(8, '0') + p(100, 'AcDbBlockBegin')
-    out += p(2, b.name) + p(70, b.flags) + p(10, 0) + p(20, 0) + p(30, 0) + p(3, b.name) + p(1, '')
+    out += p(2, b.name) + p(70, b.flags) + p(10, 0) + p(20, 0) + p(30, 0) + p(3, b.name) + p(1, b.xrefPath ?? '')
     out += ownedRecords(b.body, rec, handles, { paper: b.paper })
     out += p(0, 'ENDBLK') + p(5, handles.take()) + p(330, rec) + p(100, 'AcDbEntity') + paper + p(8, '0') + p(100, 'AcDbBlockEnd')
   }

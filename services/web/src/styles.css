@@ -3507,6 +3507,66 @@ div.lt-row {
 .xref-status.is-missing {
   color: var(--c-danger);
 }
+/* Piezas vinculadas: administrador, diálogo de XATTACH y aviso de cambios. */
+.xref-status.is-changed {
+  color: var(--c-warn);
+}
+.xref-status.is-unloaded {
+  color: var(--muted);
+}
+.xref-manager .xref-table tbody tr {
+  cursor: pointer;
+}
+.xref-manager .xref-table tr.is-selected td {
+  background: var(--c-ink-soft);
+}
+.xref-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.xref-actions-row,
+.xattach-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.xref-bind {
+  display: inline-flex;
+  gap: 4px;
+}
+.xattach-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.xattach-grid > label,
+.xattach-grid fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.xattach-grid fieldset {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+}
+.xattach-coord {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.xattach-coord input {
+  flex: 1;
+  min-width: 0;
+}
+.xref-notice .btn {
+  flex: none;
+}
 
 /* =====================================================================================================================
    Pasada 2 (2026-11-17): tooltips, línea de comandos con lectura por partes, barra de estado agrupada, paneles.
