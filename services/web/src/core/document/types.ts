@@ -478,6 +478,10 @@ export const DIM_TYPES = [
   'CENTER',
   'MLEADER',
   'CENTERLINE',
+  /** Cuadro de control de tolerancia geométrica (ISO 1101): el texto del cuadro va en `textOverride`. */
+  'TOLERANCE',
+  /** Símbolo de referencia (ISO 5459): la letra va en `textOverride`. */
+  'DATUM',
 ] as const
 export type DimType = (typeof DIM_TYPES)[number]
 
@@ -561,6 +565,8 @@ export interface DimensionProps {
   leaderSizes?: number[]
   /** Multileader con bloque como contenido. */
   blockName?: string
+  /** Símbolo de referencia (`DATUM`) con el triángulo vacío; ausente = lleno. */
+  datumOpen?: boolean
 }
 
 /** Lazo cerrado de un sombreado: vértices y bulges como una LWPOLYLINE cerrada. */

@@ -1,7 +1,8 @@
 # Dimension commands
 
 Commands of the **Dimension** menu: linear, aligned, angular, radial, arc length and ordinate dimensions,
-chains and baselines, automatic dimensioning, leaders, center marks, threads and the tools that edit dimensions.
+chains and baselines, automatic dimensioning, leaders, center marks, threads, geometric tolerances and datum
+symbols, and the tools that edit dimensions.
 
 Dimensions are drawn in the plane you are looking at, with the current dimension style (`DIMSTYLE`). They are
 **associative**: when a dimension is attached to geometry and the geometry changes, the dimension updates. After
@@ -394,9 +395,11 @@ A quick leader: points, then text. It creates a multileader.
 
 **Steps**
 
-1. `Specify first leader point:` the arrow.
+1. `Specify first leader point, or [Settings]:` the arrow. `Settings` asks `Enter annotation type
+   [Mtext/Tolerance/None]`, remembered for the session.
 2. `Specify next point:` the bends; <kbd>Enter</kbd> to stop.
-3. The text lines; an empty line ends.
+3. With `Mtext`, the text lines; an empty line ends. With `Tolerance`, the frame as in [-TOLERANCE](#-tolerance): it
+   sits at the end of the leader, or to the left of the last point when the leader ends leftward.
 
 ## LEADER
 
@@ -408,7 +411,9 @@ A leader line with an annotation: arrow, segments and text.
 
 1. `Specify leader start point:` the arrow.
 2. `Specify next point:` repeats; <kbd>Enter</kbd> ends the line.
-3. `Enter first line of annotation text <none>:` and the following lines; an empty line ends.
+3. `Enter first line of annotation text or <options>:` and the following lines; an empty line ends. <kbd>Enter</kbd>
+   at the first line asks `Enter an annotation option [Tolerance/None] <None>:`. `Tolerance` puts a
+   [geometric tolerance frame](#tolerance) at the end of the leader.
 
 **Notes**
 
@@ -527,6 +532,75 @@ to scale.
 
 1. `Select dimension to add jog or [Remove]:`
 2. `Specify jog location (or press ENTER):` <kbd>Enter</kbd> puts it in the middle.
+
+## TOLERANCE
+
+Places a geometric tolerance: a feature control frame (ISO 1101) with its symbol, tolerance values, material
+conditions and datums.
+
+**Aliases** `TOL` · **Menu** Dimension › Geometric tolerances
+
+**Steps**
+
+1. In the **Geometric Tolerance** dialog, fill one or two rows:
+   - **Sym**: click to choose one of the 14 characteristics (position, concentricity, symmetry, parallelism,
+     perpendicularity, angularity, cylindricity, flatness, circularity, straightness, profile of a surface, profile of
+     a line, circular runout, total runout).
+   - **Tolerance 1** and **Tolerance 2**: the ⌀ button for a circular zone, the value, and the material condition
+     (Ⓜ, Ⓛ or Ⓢ).
+   - **Datum 1**, **Datum 2** and **Datum 3**: the letter and its material condition.
+2. Below: **Height** and **Projected tolerance zone** (Ⓟ, in a box under the frame), and **Datum identifier**. The
+   preview follows what you type.
+3. **OK**, then `Enter tolerance location:` the middle of the left side of the first row.
+
+**Notes**
+
+- Double-click a frame to open the dialog again and edit it.
+- Frames use the current dimension style: each row is 2 × `DIMTXT` high (ISO 7083). They move, copy, rotate, scale
+  and mirror like dimensions; a mirrored frame stays readable.
+- The Properties palette shows the content as **Frame** and the raw text.
+- In scripts and for AI agents, `TOLERANCE` asks on the command line as [-TOLERANCE](#-tolerance) does.
+- A frame at the end of a leader: [LEADER](#leader) or [QLEADER](#qleader) with the `Tolerance` annotation.
+
+## -TOLERANCE
+
+The same as `TOLERANCE`, from the command line.
+
+**Aliases** none · **Command line only**
+
+**Steps**
+
+1. `Enter first row (…):` the cells separated by `|`:
+   - the symbol: `POS`, `CONC`, `SYM`, `PAR`, `PERP`, `ANG`, `CYL`, `FLAT`, `CIRC`, `STR`, `PSURF`, `PLINE`, `RUN`,
+     `TRUN`, or its character;
+   - the tolerances: `D0.1(M)` is ⌀0.1 Ⓜ; `Ø0.1`, `%%c0.1` and `0.1L` work too;
+   - the datums: `A`, `B(M)`, `A-B`.
+
+   For example `POS|D0.1(M)|A|B`.
+2. `Enter second row <none>:`
+3. `Enter projected tolerance zone height <none>:` `10`, or `10P` for the height with Ⓟ.
+4. `Enter datum identifier <none>:`
+5. `Enter tolerance location:`
+
+The raw DXF text of a frame (`{\Fgdt;j}%%v…`) is accepted too and kept as typed.
+
+## DATUM
+
+Places a datum feature symbol (ISO 5459): a box with the letter joined to a triangle on the feature.
+
+**Aliases** `DATUMSYMBOL` · **Menu** Dimension › Geometric tolerances
+
+**Steps**
+
+1. `Enter datum letter <B>:` the next free letter is proposed.
+2. `Specify point on the datum feature or [Triangle]:` `Triangle` chooses `Filled` or `Open` (remembered for the
+   session).
+3. `Specify datum frame location:` where the box goes.
+
+**Notes**
+
+- The triangle is `DIMASZ` high and the letter uses the current dimension style.
+- `DIMSYMBOL` and the **Symbol** submenu leave frames and datum symbols alone.
 
 ## DIMEDIT
 

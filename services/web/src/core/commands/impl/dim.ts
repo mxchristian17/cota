@@ -8,6 +8,8 @@ import { bulgeArc, bulgeAt, polylineSpans } from '../../geom/polyline'
 import type { PreviewShape } from '../../preview'
 import type { Command, CommandContext, PointResult } from '../types'
 import { refFor } from '../../dimension/assoc'
+import { askToleranceText, frameOnLeader } from './tolerance'
+import { askKeyword } from '../ask'
 
 /**
  * Comandos de cota (/E6) con los prompts del CAD clásico: selección de objeto (Enter), opciones
@@ -30,7 +32,7 @@ const norm = (a: Vec3): Vec3 => {
 export const dimNormal = (ctx: CommandContext): Vec3 => ctx.app.facingNormal?.() ?? [0, 0, 1]
 
 /** Props base de una cota nueva: plano de la vista, estilo actual y overrides pendientes. */
-function baseProps(ctx: CommandContext): Pick<DimensionProps, 'normal' | 'style' | 'styleName' | 'overrides' | 'hdir'> {
+export function baseProps(ctx: CommandContext): Pick<DimensionProps, 'normal' | 'style' | 'styleName' | 'overrides' | 'hdir'> {
   const normal = dimNormal(ctx)
   // La horizontal de la cota es la X de la UCS, medida en la base del plano.
   const u = ctx.app.getUcs?.()
@@ -40,7 +42,7 @@ function baseProps(ctx: CommandContext): Pick<DimensionProps, 'normal' | 'style'
 }
 
 /** Vista previa de una cota: líneas, texto y contorno de las flechas. */
-function preview(p: DimensionProps): PreviewShape[] {
+export function preview(p: DimensionProps): PreviewShape[] {
   const d = dimDisplay(p)
   const segs: Array<[Vec3, Vec3]> = [...d.lines]
   for (const st of d.textStrokes) for (let i = 0; i + 1 < st.length; i++) segs.push([st[i], st[i + 1]])
@@ -51,7 +53,7 @@ function preview(p: DimensionProps): PreviewShape[] {
 /** DIMLAYER: capa de las cotas nuevas (vacío = la actual). */
 let dimLayer: string | null = null
 
-function addDim(ctx: CommandContext, p: DimensionProps): DimensionEntity {
+export function addDim(ctx: CommandContext, p: DimensionProps): DimensionEntity {
   const layer = dimLayer && ctx.doc.layers.some((l) => l.id === dimLayer) ? dimLayer : ctx.currentLayerId()
   const e = ctx.doc.addEntity({ type: 'DIMENSION', layer, props: p }) as DimensionEntity
   lastDimId = e.id
@@ -545,8 +547,18 @@ export const leaderCommand: Command = {
       pts.push(toVec3(r.point))
     }
     if (pts.length < 2) return
-    const t = await ctx.getString('Enter first line of annotation text <none>: ', { default: '' })
+    const t = await ctx.getString('Enter first line of annotation text or <options>: ', { default: '' })
     if (t === null) return
+    if (!t) {
+      // Como el CAD clásico: Enter ofrece las anotaciones que no son texto; `Tolerance` pone un marco al final.
+      const opt = await askKeyword(ctx, 'Enter an annotation option [Tolerance/None] <None>: ', ['Tolerance', 'None'], 'None')
+      if (opt === null) return
+      if (opt === 'Tolerance') {
+        const text = await askToleranceText(ctx)
+        if (text) addDim(ctx, frameOnLeader(base, pts, text))
+        return
+      }
+    }
     addDim(ctx, { ...base, dimType: 'LEADER', points: pts, textPos: pts[pts.length - 1], textOverride: t || null })
   },
 }

@@ -1,6 +1,6 @@
 import type { Vec3 } from '../math'
 import type { DimensionEntity, DimensionProps } from '../document/types'
-import { angularSector, dimDisplay, dimScaleFactor, linearDir } from '../dimension/dimGeometry'
+import { angularSector, dimDisplay, dimScaleFactor, gdtParts, linearDir, planeAxes } from '../dimension/dimGeometry'
 import { ARROW_TYPES, BUILTIN_DIM_VARS, DIM_VAR_INFO, resolveDimVars, type ArrowType, type DimStyleDef, type DimVars } from '../dimension/style'
 import { aciToHex, hexToAci } from './dxfColor'
 
@@ -90,6 +90,8 @@ export function dimGeometryDxf(d: ReturnType<typeof dimDisplay>, layer: string, 
 }
 
 const NATIVE = new Set(['LINEAR', 'ALIGNED', 'ANGULAR', 'RADIUS', 'DIAMETER', 'ORDINATE'])
+/** Aplicación del XDATA que escribe Cota. */
+export const COTA_APP = 'COTA'
 const inXY = (pr: DimensionProps) => !pr.normal || (Math.abs(pr.normal[0]) < 1e-9 && Math.abs(pr.normal[1]) < 1e-9 && pr.normal[2] > 0)
 
 /** Acumula los estilos y los bloques `*Dn` de las cotas exportadas. */
@@ -176,6 +178,46 @@ export class DxfDimWriter {
       (pr.oblique !== undefined ? p(52, pr.oblique) : '') +
       (pr.textAngle !== undefined ? p(53, pr.textAngle) : '')
     )
+  }
+
+  /** Se escribió XDATA de Cota (cuadros de tolerancia con directriz o símbolos de referencia): hace falta su APPID. */
+  xdata = false
+
+  /**
+   * Cuadro de control o símbolo de referencia como `TOLERANCE` nativa, la que el CAD clásico edita con su
+   * diálogo; la directriz y el triángulo, como líneas y rellenos (SOLID). Lo que la TOLERANCE no guarda (el tipo, el
+   * triángulo vacío, el centro del recuadro de la referencia y los puntos de la directriz) va en su XDATA de la
+   * aplicación `COTA`; las partes llevan la marca `GDT-PART`: al leer el archivo se descartan y se rehacen.
+   */
+  gdt(e: DimensionEntity, layer: string, common = ''): string | null {
+    const pr = e.props
+    if (pr.dimType !== 'TOLERANCE' && pr.dimType !== 'DATUM') return null
+    const g = gdtParts(pr)
+    const datum = pr.dimType === 'DATUM'
+    const text = (pr.textOverride ?? '').trim()
+    if (!text) return null
+    const n = g.n
+    let out = p(0, 'TOLERANCE') + p(8, layer) + common + p(3, this.styleOf(pr)) + pt(10, g.insertion) + p(1, dxfText(text)) + pt(11, g.u)
+    if (Math.abs(n[0]) > 1e-12 || Math.abs(n[1]) > 1e-12 || n[2] < 0) out += pt(210, n)
+    const pts = datum ? [pr.textPos, ...pr.points.slice(0, 1)] : pr.points
+    if (datum || pts.length) {
+      this.xdata = true
+      out += p(1001, COTA_APP) + p(1000, 'GDT') + p(1000, datum ? 'DATUM' : 'FRAME') + p(1070, pr.datumOpen ? 1 : 0)
+      for (const q of pts) out += pt(1011, q)
+    }
+    const mark = p(1001, COTA_APP) + p(1000, 'GDT-PART')
+    const head = p(8, layer) + common
+    for (const [a, b] of g.leader) out += p(0, 'LINE') + head + pt(10, a) + pt(11, b) + mark
+    for (const poly of g.fills) for (let i = 1; i + 1 < poly.length; i++) out += p(0, 'SOLID') + head + pt(10, poly[0]) + pt(11, poly[i]) + pt(12, poly[i + 1]) + pt(13, poly[i + 1]) + mark
+    return out
+  }
+
+  /** Tabla APPID con `ACAD` y `COTA` (sólo si hubo XDATA de Cota): sin ella el lector de DWG descarta el XDATA. */
+  appidTable(take: () => string): string {
+    if (!this.xdata) return ''
+    const t = take()
+    const rec = (name: string) => p(0, 'APPID') + p(5, take()) + p(330, t) + p(100, 'AcDbSymbolTableRecord') + p(100, 'AcDbRegAppTableRecord') + p(2, name) + p(70, 0)
+    return p(0, 'TABLE') + p(2, 'APPID') + p(5, t) + p(330, 0) + p(100, 'AcDbSymbolTable') + p(70, 2) + rec('ACAD') + rec(COTA_APP) + p(0, 'ENDTAB')
   }
 
   /** Tabla DIMSTYLE (vacía si no hay estilos). */
@@ -317,4 +359,44 @@ export function parseDimension(c: Codes): { props: Omit<DimensionProps, 'style'>
     default:
       return null
   }
+}
+
+/** XDATA de Cota de un registro: los grupos que siguen a `1001 COTA` (hasta otra aplicación). */
+function cotaXdata(c: Codes): Codes | null {
+  const i = c.findIndex(([k, v]) => k === 1001 && v.trim().toUpperCase() === COTA_APP)
+  if (i < 0) return null
+  const end = c.findIndex(([k], j) => j > i && k === 1001)
+  return c.slice(i + 1, end > i ? end : c.length)
+}
+
+/** Parte (directriz, triángulo) de un cuadro de tolerancia o símbolo de referencia de Cota: se rehace desde la TOLERANCE. */
+export const isGdtPart = (c: Codes): boolean => cotaXdata(c)?.some(([k, v]) => k === 1000 && v.trim() === 'GDT-PART') ?? false
+
+/**
+ * TOLERANCE como cota `TOLERANCE` nativa: 10 = medio del lado izquierdo del primer renglón, 11 = eje X,
+ * 210 = normal, 1 = el texto, 3 = estilo de cota. Con el XDATA de Cota vuelven la directriz o el símbolo de referencia.
+ */
+export function parseTolerance(c: Codes): { props: Omit<DimensionProps, 'style'>; styleName: string } {
+  const n: Vec3 = [num(c, 210) ?? 0, num(c, 220) ?? 0, num(c, 230) ?? 1]
+  const plan = Math.abs(n[0]) < 1e-9 && Math.abs(n[1]) < 1e-9 && n[2] > 0
+  let dir = vec(c, 11)
+  if (Math.hypot(...dir) < 1e-12) dir = [1, 0, 0]
+  const [px, py] = planeAxes(plan ? [0, 0, 1] : n)
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const hdir = (Math.atan2(dot(dir, py), dot(dir, px)) * 180) / Math.PI
+  const x = cotaXdata(c)
+  const datum = x?.some(([k, v]) => k === 1000 && v.trim() === 'DATUM') ?? false
+  const pts: Vec3[] = []
+  for (const [k, v] of x ?? []) {
+    if (k === 1011) pts.push([Number(v), 0, 0])
+    else if (k === 1021 && pts.length) pts[pts.length - 1][1] = Number(v)
+    else if (k === 1031 && pts.length) pts[pts.length - 1][2] = Number(v)
+  }
+  const open = x?.find(([k]) => k === 1070)?.[1].trim() === '1'
+  // `^ ` es la «^» escapada del DXF: la conversión a DWG la escribe así en el `^J` que separa los renglones.
+  const text = fromDxfText(c.find(([k]) => k === 1)?.[1] ?? '').replace(/\^ /g, '^').trim()
+  const base = { ...(plan ? {} : { normal: n }), ...(Math.abs(hdir) > 1e-9 ? { hdir } : {}), textOverride: text }
+  const styleName = str(c, 3) || 'Standard'
+  if (datum && pts.length) return { props: { dimType: 'DATUM', points: pts.slice(1, 2), textPos: pts[0], ...base, ...(open ? { datumOpen: true } : {}) }, styleName }
+  return { props: { dimType: 'TOLERANCE', points: datum ? [] : pts, textPos: vec(c, 10), ...base }, styleName }
 }

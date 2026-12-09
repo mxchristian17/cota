@@ -5,6 +5,7 @@ import { layoutText, textWidth, type Pt2, type Stroke } from '../text/strokeFont
 import { arrowGeometry, isTick } from './arrows'
 import { dimTextContent, formatAngle, formatLinear, type DimTextContent } from './format'
 import { BUILTIN_DIM_VARS, type ArrowType, type DimVars } from './style'
+import { datumBoxLayout, gdtLayout, gdtPlain, parseGdt } from './gdt'
 
 /**
  * Geometría de las cotas: un único cálculo para pantalla, PDF, snaps y DXF, con las variables
@@ -209,6 +210,8 @@ function rawMeasure(p: DimensionProps): number {
     case 'MLEADER':
     case 'CENTER':
     case 'CENTERLINE':
+    case 'TOLERANCE':
+    case 'DATUM':
       return 0
   }
 }
@@ -232,6 +235,10 @@ export function dimContent(p: DimensionProps): DimTextContent {
     case 'LEADER':
     case 'MLEADER':
       return { main: decodeTextCodes(p.textOverride ?? ''), boxed: false }
+    case 'TOLERANCE':
+      return { main: gdtPlain(parseGdt(p.textOverride ?? '')), boxed: false }
+    case 'DATUM':
+      return { main: `[${(p.textOverride ?? '').trim()}]`, boxed: false }
     case 'CENTER':
     case 'CENTERLINE':
       return { main: '', boxed: false }
@@ -461,6 +468,10 @@ export function dimDisplay(p: DimensionProps, ctx?: DimContext): DimDisplay {
     case 'LEADER':
     case 'MLEADER':
       n = leader(b, p, s, k)
+      break
+    case 'TOLERANCE':
+    case 'DATUM':
+      n = gdtSymbol(b, p, s, k)
       break
     case 'CENTERLINE':
       n = normalOf(p)
@@ -1039,6 +1050,91 @@ function leader(b: Builder, p: DimensionProps, s: DimVars, k: number): Vec3 {
   } else if (tb.w > 0) placeText(b, tb, content.main, h, add(landing, scale(px, sideX * (gap + tb.w / 2))), u, v, gap)
   if (!b.textBox) b.text = { pos: landing, value: content.main, height: h, dir: u, up: v }
   return n
+}
+
+// --- TOLERANCE / DATUM ---------------------------------------------------------------------------------
+
+/** Partes de un cuadro de control o de un símbolo de referencia: el recuadro con su texto y la directriz con su punta. */
+export interface GdtParts {
+  frame: [Vec3, Vec3][]
+  strokes: Vec3[][]
+  leader: [Vec3, Vec3][]
+  fills: Vec3[][]
+  /** Punto de inserción de la TOLERANCE del CAD clásico: el medio del lado izquierdo del primer renglón. */
+  insertion: Vec3
+  u: Vec3
+  v: Vec3
+  n: Vec3
+}
+
+/**
+ * Geometría de una cota `TOLERANCE` o `DATUM`. El cuadro va en los ejes de la cota (`hdir`) con el alto de letra del
+ * estilo (`DIMTXT` × escala). `TOLERANCE`: `textPos` es el medio del lado izquierdo del primer renglón y, si tiene
+ * directriz (`points`, de la punta al último quiebre), ésta se une al costado más cercano del primer renglón, con la
+ * flecha de directriz del estilo (`DIMLDRBLK`). `DATUM` (ISO 5459): `textPos` es el centro del recuadro con la letra y
+ * `points[0]`, el punto del elemento donde se apoya la base del triángulo (de alto `DIMASZ`), que apunta al recuadro.
+ */
+export function gdtParts(p: DimensionProps, ctx?: DimContext): GdtParts {
+  return gdtPartsAt(p, dimScaleFactor(p.style, ctx))
+}
+
+function gdtPartsAt(p: DimensionProps, k: number): GdtParts {
+  const s = p.style
+  const n = normalOf(p)
+  const [u, v] = dimAxes(p)
+  const h = s.DIMTXT * k
+  const asz = s.DIMASZ * k
+  const out: GdtParts = { frame: [], strokes: [], leader: [], fills: [], insertion: p.textPos, u, v, n }
+  const map = (o: Vec3) => ([x, y]: Pt2): Vec3 => add(o, add(scale(u, x), scale(v, y)))
+  if (p.dimType === 'DATUM') {
+    const c = p.textPos
+    const box = datumBoxLayout((p.textOverride ?? '').trim(), h)
+    const P = map(c)
+    out.frame = box.segs.map(([a, e]) => [P(a), P(e)])
+    out.strokes = box.strokes.map((st) => st.map(P))
+    out.insertion = P([-box.w / 2, 0])
+    const f = p.points[0]
+    if (!f) return out
+    const d = sub(onPlane(f, c, n), c)
+    const L = len(d)
+    if (L < 1e-9) return out
+    const dir = scale(d, 1 / L)
+    const exit = halfAlong(dir, u, v, box.w / 2, box.H / 2)
+    if (L - asz > exit) out.leader.push([add(c, scale(dir, exit)), add(c, scale(dir, L - asz))])
+    const tri = arrowGeometry(p.datumOpen ? '_DATUMBLANK' : '_DATUMFILLED', add(c, d), dir, n, asz)
+    out.leader.push(...tri.lines)
+    // El triángulo lleno también con su contorno: así cuenta para la extensión y la selección por ventana.
+    for (const t of tri.fills) out.leader.push(...t.map((q, i) => [q, t[(i + 1) % t.length]] as [Vec3, Vec3]))
+    out.fills.push(...tri.fills)
+    return out
+  }
+  const lay = gdtLayout(parseGdt(p.textOverride ?? ''), h)
+  const P = map(p.textPos)
+  out.frame = lay.segs.map(([a, e]) => [P(a), P(e)])
+  out.strokes = lay.strokes.map((st) => st.map(P))
+  if (p.points.length >= 1) {
+    const last = p.points[p.points.length - 1]
+    const [l, r] = [P([0, 0]), P([lay.width, 0])]
+    const end = len(sub(l, last)) <= len(sub(r, last)) ? l : r
+    const poly = len(sub(end, last)) > 1e-9 ? [...p.points, end] : p.points
+    for (let i = 0; i + 1 < poly.length; i++) out.leader.push([poly[i], poly[i + 1]])
+    if (poly.length >= 2) {
+      const g = arrowGeometry(s.DIMLDRBLK, poly[0], norm(sub(poly[0], poly[1])), n, asz)
+      out.leader.push(...g.lines)
+      out.fills.push(...g.fills)
+    }
+  }
+  return out
+}
+
+function gdtSymbol(b: Builder, p: DimensionProps, s: DimVars, k: number): Vec3 {
+  const g = gdtPartsAt(p, k)
+  b.lines.push(...g.frame, ...g.leader)
+  b.fills.push(...g.fills)
+  b.textStrokes.push(...g.strokes)
+  const c = p.dimType === 'DATUM' ? p.textPos : g.insertion
+  b.text = { pos: c, value: '', height: s.DIMTXT * k, dir: g.u, up: g.v }
+  return g.n
 }
 
 /**
