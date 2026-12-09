@@ -47,6 +47,44 @@ Typed at a point prompt, they build the point from other points:
 | From | `FROM`, `FRO` | `Base point:` then `<Offset>:` such as `@10,5`: the point is relative to the base point, not to the last point. |
 | None | `NON`, `NONE` | No snap for this point. |
 
+Point modifiers are also on the right-click menu while a command asks for a point: **From**, **Mid Between 2
+Points** and **Point Filters**.
+
+### Point filters
+
+Point filters build a point from coordinates of other points, in the axes of the current UCS. Type one at any point
+prompt, inside any command:
+
+| Filter | Takes from the next point |
+| --- | --- |
+| `.X`, `.Y`, `.Z` | That coordinate. |
+| `.XY`, `.XZ`, `.YZ` | Those two coordinates. |
+
+After the filter, `of:` asks for the point to take them from: click it, snap to it (for example type `mid` first) or
+type it. Then `(need YZ):` (or whichever axes are missing) asks for the rest:
+
+- another point gives all the missing coordinates;
+- another filter takes some of them from yet another point: `.Y`, `of:`, then `(need Z):`;
+- when only one coordinate is missing, you can type the number.
+
+At these steps `@` is the base point of the command. While you pick, the preview follows the cursor with the
+coordinates already taken held fixed. <kbd>Enter</kbd> or <kbd>Esc</kbd> at a filter step cancels the command.
+
+**Example**: copy a part only along X, to line it up with another one.
+
+```text
+COPY            select the part, Enter
+                base point: click a point on the part
+.X              of: click (or snap to) the point of the other part that gives the X
+@               (need YZ): Y and Z of the base point, so the copy moves only along X
+```
+
+Typed, a line that starts at the X of `10,99` and the Y of `0,4`, that is at `10,4`:
+
+```text
+LINE .X 10,99 0,4 30,4 ""
+```
+
 **Example**: a circle centered between the ends of two lines, and a line starting 10 to the right of a corner.
 
 ```text
