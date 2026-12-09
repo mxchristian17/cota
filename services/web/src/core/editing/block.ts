@@ -296,9 +296,13 @@ export function transformEntity(e: Entity, ins: InsertProps, mesh?: MeshMap): En
       return { ...e, props: { ...e.props, position: P(e.props.position), height: e.props.height * sr, rotation: e.props.rotation + ins.rotation, normal: D(e.props.normal) } }
     case 'ATTDEF':
       return { ...e, props: { ...e.props, position: P(e.props.position), height: e.props.height * sr, rotation: e.props.rotation + ins.rotation, normal: D(e.props.normal) } }
-    case 'DIMENSION':
+    case 'DIMENSION': {
       // La escala de la inserción agranda la cota entera (como DIMSCALE).
-      return { ...e, props: { ...structuredClone(e.props), points: e.props.points.map(P), textPos: P(e.props.textPos), ...(e.props.textAt ? { textAt: P(e.props.textAt) } : {}), ...(e.props.normal ? { normal: dirBy(P, e.props.normal) } : {}), style: { ...e.props.style, DIMSCALE: (e.props.style.DIMSCALE || 1) * sr } } }
+      const props = { ...structuredClone(e.props), points: e.props.points.map(P), textPos: P(e.props.textPos), ...(e.props.textAt ? { textAt: P(e.props.textAt) } : {}), ...(e.props.normal ? { normal: dirBy(P, e.props.normal) } : {}), style: { ...e.props.style, DIMSCALE: (e.props.style.DIMSCALE || 1) * sr } }
+      // Un cuadro de tolerancia o un símbolo de referencia gira con la inserción.
+      if ((e.props.dimType === 'TOLERANCE' || e.props.dimType === 'DATUM') && Math.abs(ins.rotation) > 1e-12) props.hdir = (e.props.hdir ?? 0) + (ins.rotation * 180) / Math.PI
+      return { ...e, props }
+    }
     case 'SOLID3D':
       return { ...e, props: transformSolid(e.props, P, sr, sz, plan, flip) }
     case 'MESH3D':

@@ -9,7 +9,7 @@ import { BYBLOCK, BYLAYER, CONTINUOUS, linetypeLabel, patternLength } from '../l
 import { hatchDxf, parseHatch } from './dxfHatch'
 import { dimDisplay } from '../dimension/dimGeometry'
 import { aciToHex, hexToAci, hexToTruecolor, truecolorToHex } from './dxfColor'
-import { DxfDimWriter, dimGeometryDxf, parseDimension, parseDimStyle } from './dxfDim'
+import { DxfDimWriter, dimGeometryDxf, isGdtPart, parseDimension, parseDimStyle, parseTolerance } from './dxfDim'
 import { resolveDimVars, type DimStyleDef } from '../dimension/style'
 import { angleFromOcs, angleToOcs, fromOcs, isWorldExtrusion, toOcs } from './dxfOcs'
 import { normAngle } from '../geom/arc'
@@ -23,7 +23,7 @@ import { fontLook, mtextLead, mtextRuns, type FontLook } from './dxfFont'
 import { paperSizeMm } from '../layout/paper'
 import { unitToMm } from '../layout/scale'
 import { Handles, blockRecordHandles, blockRecordTable, blocksSection, objectsSection, ownedRecords, type DxfBlockOut, type DxfLayoutOut } from './dxfStructure'
-import { image, wipeout, infiniteLine, mline, multileader, oleFrame, tolerance, underlay, viewBasis, type Piece } from './dxfExtra'
+import { image, wipeout, infiniteLine, mline, multileader, oleFrame, underlay, viewBasis, type Piece } from './dxfExtra'
 
 /**
  * DXF ASCII (subconjunto R2000/AC1015) **sin dependencias**. Exporta/importa las
@@ -582,7 +582,7 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
         out += acisDxf(e, layerName, solid)
         continue
       }
-      const dxf = (e.type === 'DIMENSION' ? dims.dimension(e, layerName, commonCodes(e)) : null) ?? entityDxf(e, layerName)
+      const dxf = (e.type === 'DIMENSION' ? (dims.gdt(e, layerName, commonCodes(e)) ?? dims.dimension(e, layerName, commonCodes(e))) : null) ?? entityDxf(e, layerName)
       if (dxf) out += dxf
     }
     return out
@@ -641,7 +641,7 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
   })
   const blocks: DxfBlockOut[] = [...spaces, ...own, ...dims.blocks]
   const records = blockRecordHandles(blocks, hs)
-  tables += dims.table() + blockRecordTable(blocks, records, hs) + p(0, 'ENDSEC')
+  tables += dims.appidTable(() => hs.take()) + dims.table() + blockRecordTable(blocks, records, hs) + p(0, 'ENDSEC')
   const blocksText = blocksSection(blocks, records, hs)
   const ents = p(0, 'SECTION') + p(2, 'ENTITIES') + ownedRecords(modelBody, records.get('*Model_Space')!, hs) + ownedRecords(activePaper, records.get('*Paper_Space')!, hs, { paper: true }) + p(0, 'ENDSEC')
   let images = ''
@@ -1087,11 +1087,6 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
         if (h && f) externalFiles.set(h.toUpperCase(), f)
       }
     }
-  /** Alto del texto de un estilo de cota (DIMTXT × DIMSCALE), para las tolerancias. */
-  const dimTextHeight = (name: string | undefined): number => {
-    const r = dimStyleRecs.find((d) => (str(d.codes, 2) ?? '').toUpperCase() === (name ?? '').toUpperCase())
-    return r ? num(r.codes, 140, 2.5) * (num(r.codes, 40, 1) || 1) : 2.5
-  }
   const noteSimplified = (type: string) => (simplified[type] = (simplified[type] ?? 0) + 1)
   const empty: Record<string, number> = {}
   /** Objeto vacío: no se dibuja ni se avisa como no soportado. */
@@ -1112,8 +1107,11 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
       case 'MULTILEADER':
       case 'MLEADER':
         return multileader(c, plainMtext)
-      case 'TOLERANCE':
-        return tolerance(c, dimTextHeight(str(c, 3)))
+      case 'TOLERANCE': {
+        // Cuadro de control nativo: una cota TOLERANCE con el estilo que nombra.
+        const t = parseTolerance(c)
+        return [{ type: 'DIMENSION', props: { ...t.props, styleName: t.styleName } as unknown as EntityProps }]
+      }
       case '3DLINE': {
         const line = parseEntity({ type: 'LINE', codes: c })
         return line ? [line] : null
@@ -1204,6 +1202,8 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
   const specsOf = (rec: Rec, inBlock = false): DxfEntitySpec[] | null => {
     // Un atributo invisible (70 bit 1) no se dibuja, como en el CAD clásico.
     if ((rec.type === 'ATTRIB' || rec.type === 'ATTDEF') && num(rec.codes, 70, 0) & 1) return []
+    // Directriz o triángulo de un cuadro de tolerancia de Cota: lo rehace su TOLERANCE.
+    if ((rec.type === 'LINE' || rec.type === 'SOLID') && isGdtPart(rec.codes)) return []
     const one = rec.type === 'HATCH' ? hatchSpec(rec) : rec.type === 'ATTRIB' ? parseEntity(attribAsText(rec.codes)) : (solidMesh(rec) ?? parseEntity(rec))
     const pieces = one ? [one] : piecesOf(rec)
     if (!pieces) return null
@@ -1467,6 +1467,11 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
     // Fuente del texto: la del estilo de texto de la cota (o el de su estilo de cota) si es TrueType.
     const ts = styleHandles.get(dp.textStyle ?? dimTextStyles.get(dp.styleName ?? 'Standard') ?? '')
     delete dp.textStyle
+    // Cuadro de tolerancia o símbolo de referencia: sólo el estilo; su texto es el del cuadro, sin formato de MTEXT.
+    if (dp.dimType === 'TOLERANCE' || dp.dimType === 'DATUM') {
+      dp.style = resolveDimVars(vars, dp.overrides)
+      return
+    }
     const font = ts ? textStyles.get(ts.toUpperCase())?.look.font : undefined
     if (font) dp.textFont = font
     // Altura fija de su estilo de texto: si su estilo de texto o su DIMSCALE propios cambian el resultado del estilo de

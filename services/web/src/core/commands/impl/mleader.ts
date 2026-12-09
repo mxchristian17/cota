@@ -4,7 +4,9 @@ import { dimDisplay } from '../../dimension/dimGeometry'
 import type { PreviewShape } from '../../preview'
 import { askKeyword } from '../ask'
 import type { Command, CommandContext } from '../types'
-import { dimNormal } from './dim'
+import { addDim, baseProps, dimNormal } from './dim'
+import { askToleranceText, frameOnLeader } from './tolerance'
+import { recall, remember } from '../memory'
 import { askAttributeValues } from './attribs'
 import { expandEntities } from '../../editing/block'
 import { entityBounds } from '../../editing/bounds'
@@ -251,14 +253,26 @@ export const mleaderAlignCommand: Command = {
   },
 }
 
+const QLEADER_ANNOTATIONS = ['Mtext', 'Tolerance', 'None'] as const
+
 export const qleaderCommand: Command = {
   name: 'QLEADER',
   aliases: ['LE'],
   description: 'Quick leader: points and text (creates a multileader)',
   async run(ctx) {
     const base = { normal: dimNormal(ctx), ...ctx.doc.newDimStyleProps(), dimType: 'MLEADER' as const }
-    const a = await ctx.getPoint('Specify first leader point: ')
+    // `Settings`: tipo de anotación, recordado en la sesión como en el diálogo del CAD clásico.
+    let a
+    for (;;) {
+      a = await ctx.getPoint('Specify first leader point, or [Settings]: ', { keywords: ['Settings'] })
+      if (a.kind !== 'keyword') break
+      const cur = QLEADER_ANNOTATIONS[recall('QLEADER.annotation') ?? 0] ?? 'Mtext'
+      const k = await askKeyword(ctx, `Enter annotation type [Mtext/Tolerance/None] <${cur}>: `, [...QLEADER_ANNOTATIONS], cur)
+      if (k === null) return
+      remember('QLEADER.annotation', QLEADER_ANNOTATIONS.indexOf(k as (typeof QLEADER_ANNOTATIONS)[number]))
+    }
     if (a.kind !== 'point') return
+    const annotation = QLEADER_ANNOTATIONS[recall('QLEADER.annotation') ?? 0] ?? 'Mtext'
     const pts: Vec3[] = [toVec3(a.point)]
     for (;;) {
       const prev = pts[pts.length - 1]
@@ -270,7 +284,13 @@ export const qleaderCommand: Command = {
       pts.push(toVec3(r.point))
     }
     if (pts.length < 2) return
-    const text = await askLines(ctx)
+    if (annotation === 'Tolerance') {
+      // La directriz termina en un marco de tolerancia geométrica (cota `TOLERANCE`, no un multileader).
+      const text = await askToleranceText(ctx)
+      if (text) addDim(ctx, frameOnLeader(baseProps(ctx), pts, text))
+      return
+    }
+    const text = annotation === 'None' ? '' : await askLines(ctx)
     if (text === null) return
     const landing = pts.pop() as Vec3
     ctx.doc.addEntity({ type: 'DIMENSION', layer: ctx.currentLayerId(), props: { ...base, points: pts, leaderSizes: [pts.length], textPos: landing, textOverride: text || null } })

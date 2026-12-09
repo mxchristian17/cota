@@ -3,6 +3,7 @@ import type { WindowPlane } from './selectionSets'
 import type { Entity, ShadeProps, TextProps, XrefPathType } from '../document/types'
 import type { FlatshotOptions } from '../projection/flatshot'
 import type { ViewGenChoice } from '../drawing/viewgen'
+import type { GdtFrame } from '../dimension/gdt'
 import type { ProjBasis, ProjItem, ProjSegment } from '../projection/orthographic'
 import type { Pt, Vec3 } from '../math'
 import type { Deferred } from '../geom/tangency'
@@ -343,6 +344,11 @@ export interface AppHooks {
   template?(action: 'save' | 'open' | 'default' | 'clear' | 'status'): Promise<string>
   /** Diálogo de VIEWGEN: esquema de vistas de Monge para elegir cuáles generar. */
   viewGenDialog?(initial: ViewGenChoice): Promise<ViewGenChoice | null>
+  /**
+   * Diálogo «Geometric Tolerance»: el cuadro elegido, `null` si se canceló o `undefined` si no hay diálogo
+   * (scripts, agentes): el comando lo pide entonces por la línea de comandos.
+   */
+  toleranceDialog?(initial: GdtFrame): Promise<GdtFrame | null | undefined>
   /** FLATSHOT: lo 3D visible proyectado según la vista actual (líneas, arcos y círculos 2D). */
   flatshotProject?(opts: { showObscured: boolean; tangential: boolean }): ProjItem[]
   /** Descarga entidades como DXF; devuelve el nombre del archivo. */
