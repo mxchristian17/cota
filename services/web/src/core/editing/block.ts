@@ -12,6 +12,7 @@ import { sweepStartRef } from './solid'
 import { mapOwnThreads } from '../thread/geometry'
 import { mapNote } from '../geom/note'
 import { meshVerticesRev } from './mesh'
+import { turnsWithRotation } from '../dimension/annoSymbols'
 
 /**
  * Bloques: transformación de la geometría de una definición al mundo según un INSERT
@@ -299,8 +300,8 @@ export function transformEntity(e: Entity, ins: InsertProps, mesh?: MeshMap): En
     case 'DIMENSION': {
       // La escala de la inserción agranda la cota entera (como DIMSCALE).
       const props = { ...structuredClone(e.props), points: e.props.points.map(P), textPos: P(e.props.textPos), ...(e.props.textAt ? { textAt: P(e.props.textAt) } : {}), ...(e.props.normal ? { normal: dirBy(P, e.props.normal) } : {}), style: { ...e.props.style, DIMSCALE: (e.props.style.DIMSCALE || 1) * sr } }
-      // Un cuadro de tolerancia o un símbolo de referencia gira con la inserción.
-      if ((e.props.dimType === 'TOLERANCE' || e.props.dimType === 'DATUM') && Math.abs(ins.rotation) > 1e-12) props.hdir = (e.props.hdir ?? 0) + (ins.rotation * 180) / Math.PI
+      // Un cuadro de tolerancia, un símbolo de referencia o de fabricación gira con la inserción.
+      if (turnsWithRotation(e.props.dimType) && Math.abs(ins.rotation) > 1e-12) props.hdir = (e.props.hdir ?? 0) + (ins.rotation * 180) / Math.PI
       return { ...e, props }
     }
     case 'SOLID3D':

@@ -482,6 +482,12 @@ export const DIM_TYPES = [
   'TOLERANCE',
   /** Símbolo de referencia (ISO 5459): la letra va en `textOverride`. */
   'DATUM',
+  /** Estado superficial (ISO 21920-1): `MRR|Ra 3,2|…` en `textOverride`, vértice en `textPos`. */
+  'SURFACE',
+  /** Símbolo de soldadura (ISO 2553): `ARROW=a5 FILLET|…` en `textOverride`, línea de referencia desde `textPos`. */
+  'WELD',
+  /** Símbolo de aristas (ISO 13715): `-0,3|A2|…` en `textOverride`, esquina en `textPos`. */
+  'EDGE',
 ] as const
 export type DimType = (typeof DIM_TYPES)[number]
 

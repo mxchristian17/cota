@@ -10,6 +10,8 @@ import { hatchDxf, parseHatch } from './dxfHatch'
 import { dimDisplay } from '../dimension/dimGeometry'
 import { aciToHex, hexToAci, hexToTruecolor, truecolorToHex } from './dxfColor'
 import { DxfDimWriter, dimGeometryDxf, isGdtPart, parseDimension, parseDimStyle, parseTolerance } from './dxfDim'
+import { parseSymbolInsert, symbolDxf } from './dxfSymbols'
+import { isAnnoSymbol } from '../dimension/annoSymbols'
 import { resolveDimVars, type DimStyleDef } from '../dimension/style'
 import { angleFromOcs, angleToOcs, fromOcs, isWorldExtrusion, toOcs } from './dxfOcs'
 import { normAngle } from '../geom/arc'
@@ -558,6 +560,9 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
     s += p(10, q[0]) + p(20, q[1]) + p(30, q[2]) + p(41, scale[0]) + p(42, scale[1]) + p(43, scale[2]) + p(50, deg) + extrusion(n)
     return attribs ? s + attribs + p(0, 'SEQEND') + p(8, layerName) : s
   }
+  /** Una cota: TOLERANCE nativa, símbolo de fabricación en bloque o DIMENSION nativa; null = explotada. */
+  const dimDxf = (e: Extract<Entity, { type: 'DIMENSION' }>, layerName: string): string | null =>
+    dims.gdt(e, layerName, commonCodes(e)) ?? symbolDxf(dims, e, layerName, commonCodes(e)) ?? dims.dimension(e, layerName, commonCodes(e))
   const body = (list: Entity[]): string => {
     let out = ''
     for (const e of list) {
@@ -582,7 +587,7 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
         out += acisDxf(e, layerName, solid)
         continue
       }
-      const dxf = (e.type === 'DIMENSION' ? (dims.gdt(e, layerName, commonCodes(e)) ?? dims.dimension(e, layerName, commonCodes(e))) : null) ?? entityDxf(e, layerName)
+      const dxf = (e.type === 'DIMENSION' ? dimDxf(e, layerName) : null) ?? entityDxf(e, layerName)
       if (dxf) out += dxf
     }
     return out
@@ -1224,6 +1229,12 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
     const props = { ...d.props, styleName: d.styleName, ...dimShown(rec) } as unknown as EntityProps
     return { type: 'DIMENSION', layerName: str(rec.codes, 8) ?? '0', props, ...ownColorWeight(rec.codes) }
   }
+  /** Símbolo de fabricación de Cota: un INSERT con su XDATA vuelve como la cota (su bloque no se usa). */
+  const symSpec = (rec: Rec): DxfEntitySpec | null => {
+    const d = rec.type === 'INSERT' ? parseSymbolInsert(rec.codes) : null
+    if (!d) return null
+    return { type: 'DIMENSION', layerName: str(rec.codes, 8) ?? '0', props: { ...d.props, styleName: d.styleName } as unknown as EntityProps, ...ownColorWeight(rec.codes) }
+  }
   /** Cota sin formato propio (de arco, de radio grande): se dibuja con su bloque anónimo. */
   const blockDim = (rec: Rec): Rec | null => {
     if (rec.type !== 'ARC_DIMENSION' && rec.type !== 'LARGE_RADIAL_DIMENSION') return null
@@ -1361,7 +1372,10 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
         const own = ownerOf(rec)
         if (own) listOwner.set(block.items, own)
       } else if (rec.type === 'ENDBLK') block = null
-      else if (block && rec.type === 'INSERT') block.items.push({ insert: rec })
+      else if (block && rec.type === 'INSERT') {
+        const sym = symSpec(rec)
+        block.items.push(sym ? { spec: sym } : { insert: rec })
+      }
       else if (block && rec.type === 'VIEWPORT') block.items.push({ viewport: rec })
       else if (block && rec.type === 'ATTDEF') block.items.push({ attdef: rec })
       else if (block) {
@@ -1399,7 +1413,9 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
       const n0 = items.length
       const own = ownerOf(rec)
       if (own) listOwner.set(items, own)
+      const sym = symSpec(rec)
       if (rec.type === 'VIEWPORT') items.push({ viewport: rec })
+      else if (sym) items.push({ spec: sym })
       else if (rec.type === 'INSERT') items.push({ insert: rec })
       else if (rec.type === 'DIMENSION') {
         const d = dimSpec(rec)
@@ -1416,6 +1432,12 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
     }
     modelOwner ??= ownerOf(rec)
     const tag = { fi: fileIndex++, h: str(rec.codes, 5)?.toUpperCase() }
+    const sym = symSpec(rec)
+    if (sym) {
+      entities.push(sym)
+      drawTag.set(sym, tag)
+      continue
+    }
     const insertRec = rec.type === 'INSERT' ? rec : (blockDim(rec) ?? (rec.type === 'ACAD_TABLE' ? tableInsert(rec) : null))
     if (insertRec) {
       inserts.push(insertRec)
@@ -1467,8 +1489,9 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
     // Fuente del texto: la del estilo de texto de la cota (o el de su estilo de cota) si es TrueType.
     const ts = styleHandles.get(dp.textStyle ?? dimTextStyles.get(dp.styleName ?? 'Standard') ?? '')
     delete dp.textStyle
-    // Cuadro de tolerancia o símbolo de referencia: sólo el estilo; su texto es el del cuadro, sin formato de MTEXT.
-    if (dp.dimType === 'TOLERANCE' || dp.dimType === 'DATUM') {
+    // Cuadro de tolerancia o símbolo de referencia o de fabricación: sólo el estilo; su texto es el del símbolo, sin
+    // formato de MTEXT.
+    if (dp.dimType === 'TOLERANCE' || dp.dimType === 'DATUM' || isAnnoSymbol(dp.dimType)) {
       dp.style = resolveDimVars(vars, dp.overrides)
       return
     }

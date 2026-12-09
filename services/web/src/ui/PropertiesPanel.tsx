@@ -163,6 +163,9 @@ function Row({ r, ids, ents }: { r: GridRow; ids: string[]; ents: Entity[] }) {
  * Primary Units, Alternate Units, Tolerances*). Edita una o varias cotas a la vez; lo que difiere del
  * estilo (override) se marca, y volver al valor del estilo quita el override.
  */
+/** Cotas cuyo contenido es el texto (marcos, referencias y símbolos): el nombre del renglón que lo muestra. */
+const CONTENT_KEY: Partial<Record<string, string>> = { TOLERANCE: 'Frame', DATUM: 'Datum', SURFACE: 'Symbol', WELD: 'Symbol', EDGE: 'Symbol' }
+
 function DimensionPanel({ dims }: { dims: DimensionEntity[] }) {
   const doc = useStore((s) => s.doc)
   const setStyle = useStore((s) => s.setDimensionsStyle)
@@ -195,9 +198,9 @@ function DimensionPanel({ dims }: { dims: DimensionEntity[] }) {
       {dims.length === 1 && (
         <>
           <div className="prop-row prop-ro">
-            {/* Marco de tolerancia o referencia: su contenido en vez de una medida. */}
-            <span className="prop-key">{first.props.dimType === 'TOLERANCE' ? 'Frame' : first.props.dimType === 'DATUM' ? 'Datum' : 'Measurement'}</span>
-            <span className="prop-value">{formatDim(first.props.dimType === 'TOLERANCE' || first.props.dimType === 'DATUM' ? first.props : { ...first.props, textOverride: null })}</span>
+            {/* Marco de tolerancia, referencia o símbolo: su contenido en vez de una medida. */}
+            <span className="prop-key">{CONTENT_KEY[first.props.dimType] ?? 'Measurement'}</span>
+            <span className="prop-value">{formatDim(CONTENT_KEY[first.props.dimType] ? first.props : { ...first.props, textOverride: null })}</span>
           </div>
           <label className="prop-row">
             <span className="prop-key">Text override</span>

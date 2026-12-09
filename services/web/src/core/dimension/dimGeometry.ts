@@ -6,6 +6,8 @@ import { arrowGeometry, isTick } from './arrows'
 import { dimTextContent, formatAngle, formatLinear, type DimTextContent } from './format'
 import { BUILTIN_DIM_VARS, type ArrowType, type DimVars } from './style'
 import { datumBoxLayout, gdtLayout, gdtPlain, parseGdt } from './gdt'
+import { symbolLocal, symbolPlain, type AnnoSymbolType } from './annoSymbols'
+import { arcPoints, textStrokes, type SymLayout } from './symbolDraw'
 
 /**
  * Geometría de las cotas: un único cálculo para pantalla, PDF, snaps y DXF, con las variables
@@ -212,6 +214,9 @@ function rawMeasure(p: DimensionProps): number {
     case 'CENTERLINE':
     case 'TOLERANCE':
     case 'DATUM':
+    case 'SURFACE':
+    case 'WELD':
+    case 'EDGE':
       return 0
   }
 }
@@ -239,6 +244,10 @@ export function dimContent(p: DimensionProps): DimTextContent {
       return { main: gdtPlain(parseGdt(p.textOverride ?? '')), boxed: false }
     case 'DATUM':
       return { main: `[${(p.textOverride ?? '').trim()}]`, boxed: false }
+    case 'SURFACE':
+    case 'WELD':
+    case 'EDGE':
+      return { main: symbolPlain(p.dimType, p.textOverride ?? ''), boxed: false }
     case 'CENTER':
     case 'CENTERLINE':
       return { main: '', boxed: false }
@@ -472,6 +481,11 @@ export function dimDisplay(p: DimensionProps, ctx?: DimContext): DimDisplay {
     case 'TOLERANCE':
     case 'DATUM':
       n = gdtSymbol(b, p, s, k)
+      break
+    case 'SURFACE':
+    case 'WELD':
+    case 'EDGE':
+      n = annoSymbol(b, p, s, k)
       break
     case 'CENTERLINE':
       n = normalOf(p)
@@ -1134,6 +1148,61 @@ function gdtSymbol(b: Builder, p: DimensionProps, s: DimVars, k: number): Vec3 {
   b.textStrokes.push(...g.strokes)
   const c = p.dimType === 'DATUM' ? p.textPos : g.insertion
   b.text = { pos: c, value: '', height: s.DIMTXT * k, dir: g.u, up: g.v }
+  return g.n
+}
+
+// --- SURFACE / WELD / EDGE -----------------------------------------------------------------------------
+
+/** Símbolo de fabricación en sus ejes (`local`, origen en `o`) y esos ejes en el mundo. */
+export interface SymbolParts {
+  local: SymLayout
+  o: Vec3
+  u: Vec3
+  v: Vec3
+  n: Vec3
+  /** Alto de letra (DIMTXT × escala). */
+  h: number
+}
+
+/**
+ * Geometría de una cota `SURFACE`, `WELD` o `EDGE`: el símbolo con el alto de letra del estilo, en los ejes de la cota
+ * (`hdir`) con el anclaje en `textPos`, y la directriz (`points`, desde la punta) con la flecha `DIMLDRBLK` de DIMASZ.
+ */
+export function symbolParts(p: DimensionProps, ctx?: DimContext): SymbolParts {
+  return symbolPartsAt(p, dimScaleFactor(p.style, ctx))
+}
+
+function symbolPartsAt(p: DimensionProps, k: number): SymbolParts {
+  const s = p.style
+  const n = normalOf(p)
+  const [u, v] = dimAxes(p)
+  const o = p.textPos
+  const h = s.DIMTXT * k
+  const leader = p.points.map((q): Pt2 => {
+    const d = sub(q, o)
+    return [dot(d, u), dot(d, v)]
+  })
+  const local = symbolLocal(p.dimType as AnnoSymbolType, p.textOverride ?? '', h, s.DIMASZ * k, s.DIMLDRBLK, leader)
+  return { local, o, u, v, n, h }
+}
+
+function annoSymbol(b: Builder, p: DimensionProps, s: DimVars, k: number): Vec3 {
+  const g = symbolPartsAt(p, k)
+  const P = ([x, y]: Pt2): Vec3 => add(g.o, add(scale(g.u, x), scale(g.v, y)))
+  const l = g.local
+  for (const [a, e] of l.segs) b.lines.push([P(a), P(e)])
+  for (const a of l.arcs) {
+    const pts = arcPoints(a).map(P)
+    for (let i = 0; i + 1 < pts.length; i++) b.lines.push([pts[i], pts[i + 1]])
+  }
+  for (const f of l.fills) {
+    const poly = f.map(P)
+    b.fills.push(poly)
+    // También su contorno: así cuenta para la extensión y la selección por ventana.
+    b.lines.push(...poly.map((q, i) => [q, poly[(i + 1) % poly.length]] as [Vec3, Vec3]))
+  }
+  for (const t of l.texts) b.textStrokes.push(...textStrokes(t).map((st) => st.map(P)))
+  b.text = { pos: g.o, value: '', height: s.DIMTXT * k, dir: g.u, up: g.v }
   return g.n
 }
 

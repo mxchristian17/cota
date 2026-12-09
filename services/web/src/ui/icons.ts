@@ -183,6 +183,13 @@ export const ICONS: Record<string, IconDraw> = {
   tolerance: (g) =>
     g.r(0.5, 4.5, 15.5, 12.5) + g.l(6.5, 4.5, 6.5, 12.5) + g.l(11.5, 4.5, 11.5, 12.5) + g.c(3.5, 8.5, 1.5, 'a') + g.l(3.5, 6.5, 3.5, 10.5, 'a') + g.l(1.5, 8.5, 5.5, 8.5, 'a') + g.l(7.5, 8.5, 10.5, 8.5) + g.txt(12, 6, 'A'),
   datum: (g) => g.r(4.5, 0.5, 10.5, 7.5) + g.txt(6, 2, 'A') + g.l(7.5, 7.5, 7.5, 11.5, 'a') + g.pg([3.5, 15.5, 11.5, 15.5, 7.5, 11.5], 'fa') + g.l(0.5, 15.5, 15.5, 15.5),
+  // Símbolos de fabricación: estado superficial sobre la superficie, soldadura en ángulo sobre la línea de
+  // referencia (con la de identificación en guiones) y esquina de aristas con su valor y la directriz a la pieza.
+  surftexture: (g) => g.l(0.5, 14.5, 15.5, 14.5) + g.p([2.5, 9.5, 5.5, 14.5, 11.5, 4.5, 15.5, 4.5], 'a') + g.l(2.5, 9.5, 8.5, 9.5, 'a'),
+  weldsymbol: (g) =>
+    g.arrow(1.5, 14.5, 135) + g.l(2.5, 13.5, 6.5, 9.5, 'a') + g.l(6.5, 9.5, 15.5, 9.5, 'a') + g.l(6.5, 12.5, 15.5, 12.5, 'd') + g.pg([9.5, 9.5, 9.5, 4.5, 14.5, 9.5], 'a'),
+  edgesymbol: (g) =>
+    g.p([0.5, 9.5, 6.5, 9.5, 6.5, 15.5]) + g.arrow(6.5, 9.5, 135) + g.l(7.5, 8.5, 9.5, 6.5, 'a') + g.p([9.5, 0.5, 9.5, 6.5, 15.5, 6.5], 'a') + g.l(11.5, 3.5, 14.5, 3.5, 'a'),
   dimcenter: (g) =>
     g.c(7.5, 7.5, 5) + g.l(5.5, 7.5, 9.5, 7.5, 'a') + g.l(7.5, 5.5, 7.5, 9.5, 'a') + g.l(0.5, 7.5, 3.5, 7.5, 'a') + g.l(11.5, 7.5, 14.5, 7.5, 'a') + g.l(7.5, 0.5, 7.5, 3.5, 'a') + g.l(7.5, 11.5, 7.5, 14.5, 'a'),
   centerline: (g) => g.l(1.5, 3.5, 14.5, 3.5) + g.l(1.5, 11.5, 14.5, 11.5) + g.l(0.5, 7.5, 15.5, 7.5, 'a cl'),

@@ -3,6 +3,7 @@ import { DimContextMenu } from './ui/DimContextMenu'
 import { ContextMenu } from './ui/ContextMenu'
 import { ViewGenDialog } from './ui/ViewGenDialog'
 import { GeometricToleranceDialog } from './ui/GeometricToleranceDialog'
+import { AnnotationSymbolDialog } from './ui/AnnotationSymbolDialog'
 import { useEffect, useRef, useState } from 'react'
 import { ViewportView } from './ui/ViewportView'
 import { FloatingToolbars, ToolbarDialog, ToolbarDock } from './ui/Toolbar'
@@ -530,6 +531,7 @@ export default function App() {
       <ScriptDialog />
       <ViewGenDialog />
       <GeometricToleranceDialog />
+      <AnnotationSymbolDialog />
       <Tooltip />
     </div>
     </>

@@ -602,6 +602,124 @@ Places a datum feature symbol (ISO 5459): a box with the letter joined to a tria
 - The triangle is `DIMASZ` high and the letter uses the current dimension style.
 - `DIMSYMBOL` and the **Symbol** submenu leave frames and datum symbols alone.
 
+## SURFTEXTURE
+
+Places a surface texture symbol (ISO 21920-1): the process, the roughness requirements, the manufacturing method, the
+lay and the machining allowance.
+
+**Aliases** `ROUGHNESS` · **Menu** Dimension › Surface, weld and edge symbols
+
+**Steps**
+
+1. In the **Surface Texture** dialog, choose the process: **Any process allowed**, **Material removal required** or
+   **Material removal not allowed**.
+2. Type up to four requirement lines (`Ra 3,2`, `U Rz 12,5`), and optionally the manufacturing method, the lay
+   (`=`, `⊥`, `X`, `M`, `C`, `R`, `P`), the machining allowance and **All around the outline**. The preview follows
+   what you type.
+3. **OK**, then `Specify symbol location or [Leader]:` the vertex of the symbol, and `Specify rotation angle <0>:` to
+   set it on a sloped face. With `Leader`: `Specify arrow point:` and `Specify symbol location:`.
+
+**Notes**
+
+- Double-click a symbol to open the dialog again and edit it.
+- Symbols use the current dimension style: the text height is `DIMTXT`, and a leader ends in the `DIMLDRBLK` arrow
+  of size `DIMASZ`. They move, copy, rotate, scale and mirror like dimensions, with grips at the arrow tip and at the
+  symbol.
+- The Properties palette shows the content as **Symbol** and the raw text. `DIMSYMBOL` leaves symbols alone.
+- In scripts and for AI agents, `SURFTEXTURE` asks on the command line as [-SURFTEXTURE](#-surftexture) does.
+- In DXF and DWG files a symbol is a block reference with its lines, arcs, fills and texts, so other programs show it
+  and can move it. Cota stores the content with it and opens it again as an editable symbol, even after another
+  program moved or rotated it.
+
+## -SURFTEXTURE
+
+The same as `SURFTEXTURE`, from the command line.
+
+**Aliases** none · **Command line only**
+
+**Steps**
+
+1. `Enter material removal [Any/Required/Prohibited] <Required>:` You can also type the whole symbol here, as the
+   Properties palette shows it, for example `MRR|Ra 3,2|U Rz 12,5|METHOD=Ground|LAY=M|ALLOW=0,5|AROUND`, and go
+   straight to the location.
+2. `Enter surface texture requirement (e.g. Ra 3,2) <none>:` then `Enter next requirement <done>:` until you press
+   Enter on an empty line.
+3. `Enter manufacturing method <none>:`, `Enter lay symbol (=, PERP, X, M, C, R, P) <none>:`,
+   `Enter machining allowance <none>:` and `All around the outline? [Yes/No] <No>:`
+4. The location, as in `SURFTEXTURE`.
+
+## WELDSYMBOL
+
+Places a welding symbol (ISO 2553, system A): the arrow line, the reference line with its dashed identification
+line, the weld symbols with their sizes and lengths, and the tail.
+
+**Aliases** `WELD` · **Menu** Dimension › Surface, weld and edge symbols
+
+**Steps**
+
+1. In the **Welding Symbol** dialog, fill **Arrow side** and **Other side**: the weld symbol (fillet, square butt,
+   single-V, single-bevel, single-U, single-J, broad-root V and bevel, plug or slot, spot, seam, backing run,
+   surfacing, edge weld), the size (`a5`), the length (`100`, or `3×50 (100)` for intermittent welds), the surface
+   shape (flush, convex, concave) and **Toes blended smoothly**.
+2. Optionally: identification line above, weld all around, field weld, backing strip (`M` or `MR`) and the tail with
+   the welding process (ISO 4063, for example `111`).
+3. **OK**, then `Specify arrow point:` and `Specify reference line start:`. The reference line stays horizontal and
+   runs away from the arrow; the dashed line is left out when both sides are the same.
+
+**Notes**
+
+- Double-click, style, editing, the Properties palette, scripts and DXF/DWG work as in [SURFTEXTURE](#surftexture).
+
+## -WELDSYMBOL
+
+The same as `WELDSYMBOL`, from the command line.
+
+**Aliases** none · **Command line only**
+
+**Steps**
+
+1. `Enter arrow side weld (size SYMBOL length, e.g. a5 FILLET 100) <none>:` The symbol is one of `FILLET`, `SQUARE`,
+   `V`, `BEVEL`, `U`, `J`, `Y`, `HY`, `PLUG`, `SPOT`, `SEAM`, `BACKRUN`, `SURFACING` or `EDGE`; add `FLUSH`, `CONVEX`
+   or `CONCAVE` for the surface shape and `TOES` for toes blended smoothly. You can also type the whole symbol, for example
+   `ARROW=a5 FILLET 100|OTHER=a5 FILLET|TAIL=111|FIELD`.
+2. `Enter other side weld <none>:`
+3. `Enter tail (welding process, e.g. 111) <none>:`
+4. `Enter supplementary symbols (FIELD, AROUND, M, MR, DASHABOVE) <none>:`
+5. `Specify arrow point:` and `Specify reference line start:`
+
+## EDGESYMBOL
+
+Places an edge symbol (ISO 13715): the size of a burr or an undercut with its direction, or the general note for the
+title block.
+
+**Aliases** `EDGESYM` · **Menu** Dimension › Surface, weld and edge symbols
+
+**Steps**
+
+1. In the **Edge Symbol** dialog, type the size with its sign: `+0,3` allows a burr, `-0,3` asks for an undercut,
+   `±0,05` allows either; two values are the limits. Choose where the size goes (A1, A2 horizontal, A3 vertical).
+2. For the note in the title block, check **General note for the title block** and add the exceptions (`(+0,3)`).
+3. **OK**, then `Specify point on the edge or [General]:` and `Specify symbol location:`. The general note asks only
+   for its location.
+
+**Notes**
+
+- Double-click, style, editing, the Properties palette, scripts and DXF/DWG work as in [SURFTEXTURE](#surftexture).
+
+## -EDGESYMBOL
+
+The same as `EDGESYMBOL`, from the command line.
+
+**Aliases** none · **Command line only**
+
+**Steps**
+
+1. `Enter edge size (e.g. +0,3, -0,3, ±0,05; two values = limits):` You can also type the whole symbol, for example
+   `-0,3|A2` or `-0,3|GENERAL|(+0,3)`.
+2. `Enter size position [A1/A2/A3] <A1>:`
+3. `Specify point on the edge or [General]:` then `Specify symbol location:`. With `General`:
+   `Enter exceptions (e.g. +0,3 -0,1) <none>:` then `Specify note location:`.
+
 ## DIMEDIT
 
 Edits the text and extension lines of dimensions.
