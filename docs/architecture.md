@@ -130,7 +130,10 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
   drawn on top as an overlay without rebuilding the batches. `DocumentModel` keeps a lazy id → entity index (rebuilt
   when the spaces being searched change), so a command on 10,000 objects no longer scans every list per object.
   Opening adopts the freshly parsed file without copying it, saving serializes without a deep copy, and the scene is
-  emptied in linear time (`render/sceneClear.ts`).
+  emptied in linear time (`render/sceneClear.ts`). Texts and dimensions with a TrueType font keep their HTML labels
+  in place: a pick recolors them (`TextLabel.sel`) and draws the picked geometry on top, and `takeChildren` moves the
+  new objects to the highlight in one step. Silhouettes of 3D solids are cached per part and reused while the view
+  and the part's mesh or topology stay the same.
 
 ## Annotation and drawing production
 

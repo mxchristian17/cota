@@ -51,7 +51,7 @@ import { imageClip, imageFileName, imagePoint, imageRing, imageUv } from '../cor
 import { isDoubleTap, isTap, pinchStep, touchConfig, TOUCH_AIM_OFFSET, type TouchPt } from './touchGesture'
 import { NOTE_COLORS, fitNoteText, notePoint, noteRing } from '../core/geom/note'
 import { shadeTriangleCount, shadeTriangles } from '../core/projection/shade'
-import { clearChildren } from './sceneClear'
+import { clearChildren, takeChildren } from './sceneClear'
 
 /** Distancia máxima (px) del cursor a una línea para tomarla con un clic. */
 const PICK_LINE_PX = 10
@@ -210,6 +210,21 @@ export const VIEW_HISTORY = 10
 
 const BG_COLOR = 0x1e1e1e
 const HIGHLIGHT = 0x00e5ff
+
+/** Etiqueta HTML de un texto con fuente: el elemento se crea sólo cuando se ve (`make`). */
+interface TextLabel {
+  id: string
+  sel: boolean
+  el: HTMLDivElement | null
+  make: () => HTMLDivElement
+  pos: THREE.Vector3
+  height: number
+  u: THREE.Vector3
+  v: THREE.Vector3
+  justify: string
+  widthFactor: number
+  em: number
+}
 /** Textos más chicos que esto (en px de alto) no se dibujan; y no más que tantos a la vez (ver `updateTextLabels`). */
 const MIN_TEXT_PX = 3
 /**
@@ -323,6 +338,13 @@ export class Viewport {
   private readonly silhouetteGroup = new THREE.Group()
   private silhouetteKey = ''
   private silhouetteMs = 0
+  /**
+   * Siluetas de cada pieza en la última pasada, relativas al origen, con la malla o topología de la que salieron: con la
+   * misma vista (`silhouetteView`) y la misma fuente se reusan, así que cambiar la selección o editar una pieza sólo
+   * recalcula lo que cambió. Se vacía al cambiar la vista, el estilo o el origen.
+   */
+  private silhouetteCache = new Map<string, { src: object; seg: Float32Array }>()
+  private silhouetteView = ''
   private readonly previewGroup = new THREE.Group()
   /** Fantasma y marcas del agente, encima del dibujo y fuera del pick. */
   private readonly agentGroup = new THREE.Group()
@@ -478,7 +500,10 @@ export class Viewport {
    * Textos en pantalla: cada uno crea su elemento recién cuando se ve y tiene un tamaño que se puede leer, y lo suelta al
    * salir (un ensamble con 45 mil atributos creaba 45 mil elementos y no entraba en la memoria de un teléfono).
    */
-  private textLabels: { el: HTMLDivElement | null; make: () => HTMLDivElement; pos: THREE.Vector3; height: number; u: THREE.Vector3; v: THREE.Vector3; justify: string; widthFactor: number; em: number }[] = []
+  /** Etiquetas HTML de los textos con fuente: `id` = entidad (o inserción) y `sel` = resaltada (ver `showSelectionOverlay`). */
+  private textLabels: TextLabel[] = []
+  /** Armando el resaltado encima de un dibujo grande: los textos no agregan etiquetas ni cajas de pick (ya las tienen). */
+  private overlayBuild = false
   private grid!: THREE.GridHelper
   private bgColor = new THREE.Color(BG_COLOR)
   private visualStyle: VisualStyle = DEFAULT_VISUAL_STYLE
@@ -1782,16 +1807,31 @@ export class Viewport {
   /** Resalta la selección encima de los lotes (armados sin selección), sin rehacerlos. */
   private showSelectionOverlay(selection: string[], layers: Layer[]): void {
     this.disposeGroup(this.selOverlay)
-    if (!selection.length) return
     const want = new Set(selection)
+    // Las etiquetas de los textos (y de las cotas con fuente) se recolorean en su lugar: se rehacen al verse.
+    for (const l of this.textLabels) {
+      const sel = want.has(l.id)
+      if (sel === l.sel) continue
+      l.sel = sel
+      if (l.el) {
+        l.el.remove()
+        l.el = null
+      }
+    }
+    if (!selection.length) return
     const layerMap = new Map(layers.map((l) => [l.id, l]))
     const from = this.entityGroup.children.length
-    for (const e of this.expanded ?? []) if (want.has(e.id)) this.buildEntity(e, layerMap, want)
-    // Lo recién armado pasa al grupo del resaltado: encima de todo y fuera del pick (el lote ya tiene la pieza).
-    for (const c of this.entityGroup.children.slice(from)) {
+    this.overlayBuild = true
+    try {
+      for (const e of this.expanded ?? []) if (want.has(e.id)) this.buildEntity(e, layerMap, want)
+    } finally {
+      this.overlayBuild = false
+    }
+    // Lo recién armado pasa al grupo del resaltado: encima de todo y fuera del pick (el lote ya tiene la pieza). De una
+    // vez (`takeChildren`): sacarlos de a uno era cuadrático con miles de objetos elegidos.
+    for (const c of takeChildren(this.entityGroup, from)) {
       if (c.userData.raster) {
         // Los píxeles de una imagen ya están debajo del dibujo: encima taparían todo. Se resalta su marco.
-        this.entityGroup.remove(c)
         const m = c as THREE.Mesh
         m.geometry.dispose()
         ;(m.material as THREE.Material).dispose()
@@ -2448,8 +2488,11 @@ export class Viewport {
     const lift = baselineAt - BASELINE_DROP * t.height
     const css =
       `position:absolute;pointer-events:none;white-space:pre;${font}${t.bold ? 'font-weight:bold;' : ''}${t.italic ? 'font-style:italic;' : ''}line-height:${lh};` +
-      `text-align:${t.justify};transform-origin:top left;color:${selected ? '#00e5ff' : '#' + color.getHexString()};z-index:4`
+      `text-align:${t.justify};transform-origin:top left;z-index:4`
+    const normal = '#' + color.getHexString()
+    let labelRef: TextLabel | null = null
     const make = (): HTMLDivElement => {
+      const selected = labelRef?.sel ?? false
       const el = document.createElement('div')
       if (segments) {
         // FIELDDISPLAY=1: los campos evaluados llevan fondo gris (sólo en pantalla, no se plotea).
@@ -2474,11 +2517,17 @@ export class Viewport {
         }
       } else el.textContent = t.text
       el.style.cssText = css
+      el.style.color = selected ? '#00e5ff' : normal
       return el
     }
-    const ax = textAxes(t)
+    // En el resaltado encima, la etiqueta y la caja de pick ya existen: `showSelectionOverlay` recolorea la etiqueta.
+    if (this.overlayBuild) return
     if (!(t.stroke && !runsOk)) {
-      this.textLabels.push({
+      // La etiqueta se arma sólo si se usa (un texto con trazo no la lleva): `make` la lee al crear el elemento.
+      const ax = textAxes(t)
+      const label: TextLabel = {
+        id: e.id,
+        sel: selected,
         el: null,
         make,
         pos: new THREE.Vector3(...textTop(t)).addScaledVector(new THREE.Vector3(...ax.v), lift),
@@ -2488,7 +2537,9 @@ export class Viewport {
         justify: t.justify,
         widthFactor: t.widthFactor && t.widthFactor > 0 ? t.widthFactor : 1,
         em,
-      })
+      }
+      labelRef = label
+      this.textLabels.push(label)
     }
     // Plano invisible (2 triángulos sobre la caja) para selección por click.
     const c = textCorners(t)
@@ -3296,12 +3347,13 @@ export class Viewport {
     const dir = new THREE.Vector3()
     cam.getWorldDirection(dir)
     const q = (v: number) => Math.round(v * 2000)
-    const key = d ? `${style}|${this.lastRevision}|${this.rebuildSeq}|${this.lastSelectionKey}|${q(dir.x)},${q(dir.y)},${q(dir.z)}${persp ? `|${q(cam.position.x)},${q(cam.position.y)},${q(cam.position.z)}` : ''}` : ''
+    const view = `${style}|${q(dir.x)},${q(dir.y)},${q(dir.z)}${persp ? `|${q(cam.position.x)},${q(cam.position.y)},${q(cam.position.z)}` : ''}|${this.origin.x},${this.origin.y},${this.origin.z}`
+    const key = d ? `${view}|${this.lastRevision}|${this.rebuildSeq}|${this.lastSelectionKey}` : ''
     if (key === this.silhouetteKey) {
       this.silhouetteGroup.visible = true
       return
     }
-    if (key && this.dragging && this.silhouetteMs > 30) {
+    if (key && this.dragging && this.silhouetteMs > 30 && view !== this.silhouetteView) {
       // Pesado: se recalcula al terminar de orbitar. Mientras tanto no se muestran: las de la vista anterior quedaban
       // cruzando las piezas (contornos de cilindros corridos en los estilos de alambre y en Hidden).
       this.silhouetteGroup.visible = false
@@ -3310,64 +3362,99 @@ export class Viewport {
     this.silhouetteGroup.visible = true
     this.silhouetteKey = key
     this.disposeGroup(this.silhouetteGroup)
-    if (!key || !d) return
+    if (!key || !d) {
+      this.silhouetteCache.clear()
+      this.silhouetteView = ''
+      return
+    }
     const t0 = performance.now()
+    const prev = view === this.silhouetteView ? this.silhouetteCache : null
+    const cache = new Map<string, { src: object; seg: Float32Array }>()
     const layers = new Map(d.layers.map((l) => [l.id, l]))
     const sel = new Set(d.selection)
-    const byColor = new Map<string, number[]>()
-    // Las de las piezas importadas salen de su malla de dibujo, que ya es relativa al origen de la escena.
-    const byColorLocal = new Map<string, number[]>()
-    const bucket = (m: Map<string, number[]>, hex: string) => {
-      let out = m.get(hex)
-      if (!out) m.set(hex, (out = []))
-      return out
-    }
+    const byColor = new Map<string, Float32Array[]>()
     const toViewer = dir.clone().negate()
     const origin: Vec3 = [this.origin.x, this.origin.y, this.origin.z]
     const brepView: SilhouetteView = persp
       ? { eye: [cam.position.x - origin[0], cam.position.y - origin[1], cam.position.z - origin[2]] }
       : { dir: [toViewer.x, toViewer.y, toViewer.z] }
+    const scratch: number[] = []
+    // Las piezas de una inserción llevan el id de la inserción: la clave suma el orden dentro de ese id.
+    const seen = new Map<string, number>()
     for (const e of this.entities()) {
       if (e.type !== 'SOLID3D' || this.lodSmall.get(lodKey(e))) continue
       const layer = layers.get(e.layer)
       if (!layerVisible(layer)) continue
-      const hex = sel.has(e.id) ? '#' + new THREE.Color(HIGHLIGHT).getHexString() : this.edgeHex(this.layerHex(layer, e.color))
+      let src: object | null
+      let topo: ReturnType<typeof solidTopology> = null
+      let mesh: ReturnType<BrepRenders['peek']> = null
       if (e.props.op === 'BREP') {
         // Pieza importada sola (en lote): por cruce de cero sobre la misma malla que se dibuja, sin armar su
         // topología, que en un ensamble de miles de piezas trababa la apertura. Con rosca va por el camino de los sólidos
         // (su textura) y sigue sin siluetas.
         if (e.props.threads?.length) continue
-        const m = this.brepRenders.peek(e.props, origin, brepKernelMesh(e.props))
-        if (m) smoothSilhouettes(m, brepView, bucket(byColorLocal, hex))
-        continue
+        src = mesh = this.brepRenders.peek(e.props, origin, brepKernelMesh(e.props))
+      } else {
+        if (solidPending(e.props)) continue // en boceto: sin siluetas hasta el resultado exacto
+        src = topo = solidTopology(e.props)
       }
-      if (solidPending(e.props)) continue // en boceto: sin siluetas hasta el resultado exacto
-      const topo = solidTopology(e.props)
-      if (!topo) continue
-      const { verts, normals, triFace, links } = topo
-      const out = bucket(byColor, hex)
-      for (const [ta, tb, a, b] of links) {
-        if (triFace[ta] !== triFace[tb]) continue // entre caras distintas: arista viva, ya dibujada
-        const [na, nb] = [normals[ta], normals[tb]]
-        if (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2] > 1 - 1e-9) continue // misma faceta plana
-        const [pa, pb] = [verts[a], verts[b]]
-        let v = toViewer
-        if (persp) v = new THREE.Vector3((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (pa[2] + pb[2]) / 2).sub(cam.position).negate()
-        const da = na[0] * v.x + na[1] * v.y + na[2] * v.z
-        const db = nb[0] * v.x + nb[1] * v.y + nb[2] * v.z
-        if (da > 0 !== db > 0) out.push(pa[0], pa[1], pa[2], pb[0], pb[1], pb[2])
+      if (!src) continue
+      const k = seen.get(e.id) ?? 0
+      seen.set(e.id, k + 1)
+      const id = k ? `${e.id}#${k}` : e.id
+      const hit = prev?.get(id)
+      let seg: Float32Array
+      if (hit && hit.src === src) seg = hit.seg
+      else {
+        scratch.length = 0
+        if (mesh) smoothSilhouettes(mesh, brepView, scratch)
+        else if (topo) this.topologySilhouettes(topo, toViewer, persp ? cam.position : null, scratch)
+        seg = mesh ? new Float32Array(scratch) : this.shifted(scratch)
       }
+      cache.set(id, { src, seg })
+      if (!seg.length) continue
+      const hex = sel.has(e.id) ? '#' + new THREE.Color(HIGHLIGHT).getHexString() : this.edgeHex(this.layerHex(layer, e.color))
+      let list = byColor.get(hex)
+      if (!list) byColor.set(hex, (list = []))
+      list.push(seg)
     }
-    const add = (hex: string, attr: THREE.BufferAttribute) => {
+    this.silhouetteCache = cache
+    this.silhouetteView = view
+    for (const [hex, segs] of byColor) {
+      let n = 0
+      for (const g of segs) n += g.length
+      const pos = new Float32Array(n)
+      n = 0
+      for (const g of segs) {
+        pos.set(g, n)
+        n += g.length
+      }
       const g = new THREE.BufferGeometry()
-      g.setAttribute('position', attr)
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
       const seg = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(hex) }))
       seg.raycast = () => {}
       this.silhouetteGroup.add(seg)
     }
-    for (const [hex, pos] of byColor) if (pos.length) add(hex, this.local(pos))
-    for (const [hex, pos] of byColorLocal) if (pos.length) add(hex, new THREE.BufferAttribute(new Float32Array(pos), 3))
     this.silhouetteMs = performance.now() - t0
+  }
+
+  /**
+   * Siluetas de un sólido por su topología (mundo): las aristas internas de una cara curva donde una de las dos facetas
+   * mira al observador y la otra no. `eye` = posición de la cámara en perspectiva (si no, `toViewer` para todas).
+   */
+  private topologySilhouettes(topo: NonNullable<ReturnType<typeof solidTopology>>, toViewer: THREE.Vector3, eye: THREE.Vector3 | null, out: number[]): void {
+    const { verts, normals, triFace, links } = topo
+    const v = toViewer.clone()
+    for (const [ta, tb, a, b] of links) {
+      if (triFace[ta] !== triFace[tb]) continue // entre caras distintas: arista viva, ya dibujada
+      const [na, nb] = [normals[ta], normals[tb]]
+      if (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2] > 1 - 1e-9) continue // misma faceta plana
+      const [pa, pb] = [verts[a], verts[b]]
+      if (eye) v.set(eye.x - (pa[0] + pb[0]) / 2, eye.y - (pa[1] + pb[1]) / 2, eye.z - (pa[2] + pb[2]) / 2)
+      const da = na[0] * v.x + na[1] * v.y + na[2] * v.z
+      const db = nb[0] * v.x + nb[1] * v.y + nb[2] * v.z
+      if (da > 0 !== db > 0) out.push(pa[0], pa[1], pa[2], pb[0], pb[1], pb[2])
+    }
   }
 
   /** Caras sombreadas: el negro del color 7 sobre papel se aclara a gris para que se lea el sombreado. */
@@ -4030,7 +4117,7 @@ export class Viewport {
     const selKey = data.selection.join(',')
     const fieldsKey = this.hasFieldTexts && data.fields ? JSON.stringify(data.fields) : this.lastFieldsKey
     const sameData = data.revision === this.lastRevision && fieldsKey === this.lastFieldsKey && data.annoScale === this.lastAnnoScale
-    if (sameData && selKey !== this.lastSelectionKey && this.batchedSelKey === '' && (this.expanded?.length ?? 0) > BIG_DRAWING && this.overlayable(data.selection)) {
+    if (sameData && selKey !== this.lastSelectionKey && this.batchedSelKey === '' && (this.expanded?.length ?? 0) > BIG_DRAWING) {
       // Dibujo grande y sólo cambió la selección: se resalta encima, sin rehacer los lotes.
       this.lastSelectionKey = selKey
       this.showSelectionOverlay(data.selection, data.layers)
@@ -4110,14 +4197,13 @@ export class Viewport {
 
   /**
    * Arma los objetos como el dibujo y los pasa al grupo del agente con su tono. Los textos y las cotas no: llevan
-   * etiquetas propias fuera del grupo (como en `overlayable`).
+   * etiquetas propias fuera del grupo (el resaltado encima las recolorea en su lugar).
    */
   private addAgentObjects(list: Entity[], layerMap: Map<string, Layer>, mats: { line: THREE.Material; fill: THREE.Material }): void {
     const from = this.entityGroup.children.length
     for (const e of list) if (e.type !== 'TEXT' && e.type !== 'ATTDEF' && e.type !== 'DIMENSION') this.buildEntity(e, layerMap, new Set())
     const tint = (mats.line as THREE.LineBasicMaterial).color
-    for (const c of this.entityGroup.children.slice(from)) {
-      this.entityGroup.remove(c)
+    for (const c of takeChildren(this.entityGroup, from)) {
       c.traverse((obj) => {
         obj.renderOrder = 9
         const m = obj as THREE.Mesh
@@ -4133,13 +4219,6 @@ export class Viewport {
       })
       this.agentGroup.add(c)
     }
-  }
-
-  /** ¿Se puede resaltar sin rehacer los lotes? Los textos y las cotas llevan etiquetas propias: con ellos, no. */
-  private overlayable(ids: string[]): boolean {
-    const want = new Set(ids)
-    // Las cotas en trazos van en los lotes y se resaltan encima como una línea; con fuente llevan etiqueta.
-    return !(this.expanded ?? []).some((e) => want.has(e.id) && (e.type === 'TEXT' || e.type === 'ATTDEF' || (e.type === 'DIMENSION' && !!e.props.textFont)))
   }
 
   private tick = (): void => {

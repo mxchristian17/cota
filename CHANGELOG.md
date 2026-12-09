@@ -4,6 +4,19 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.67.0] — 2026-12-09
+
+### Performance
+- **Picking in large drawings no longer rebuilds them.** Clicking a text, an attribute, a block reference with texts or
+  a dimension with a TrueType font used to rebuild every batch of the drawing. Now the pick is highlighted on top, and
+  the text labels are recolored in place. In the benchmark, a click on a 5,000-block drawing drops from 1.9 s to 55 ms.
+  A window selection is about twice as fast: −55% on the block drawing and −46% on a 50,000-object 2D drawing.
+- **Silhouettes of 3D solids are kept per part.** Picking a solid no longer recomputes the silhouettes of every part,
+  and moving one recomputes only its own. On a 300-solid model a click is 17% faster, COPY 33% and UNDO 74%.
+- Moving thousands of picked objects to the highlight takes linear time. Before, it grew with the square of the count.
+- Each change was measured against the previous version with the opt-in benchmark, in alternating runs and in both
+  orders. No metric got worse beyond the spread between runs.
+
 ## [2.66.0] — 2026-12-09
 
 ### Added
