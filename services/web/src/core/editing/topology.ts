@@ -110,12 +110,44 @@ function pointGrid(size: number) {
   }
 }
 
-function weld(pos: ArrayLike<number>, tol: number): { verts: Vec3[]; idx: number[] } {
+/** Bits de tres números (para la clave exacta de un punto). */
+const KEY_F64 = new Float64Array(3)
+const KEY_I32 = new Int32Array(KEY_F64.buffer)
+
+/** Clave numérica de las coordenadas exactas de un punto (puede chocar: quien la usa compara las coordenadas). */
+function exactKey(x: number, y: number, z: number): number {
+  KEY_F64[0] = x
+  KEY_F64[1] = y
+  KEY_F64[2] = z
+  let h = 0x811c9dc5
+  for (let i = 0; i < 6; i++) h = Math.imul(h ^ KEY_I32[i], 0x01000193)
+  return h
+}
+
+/**
+ * Suelda los vértices a menos de `tol`. Los soldados quedan a más de `tol` entre sí, así que un punto idéntico a uno
+ * de ellos sólo puede ir a ése: se encuentra por su clave exacta (lo común en una sopa de triángulos) sin recorrer las
+ * 27 celdas; el resto va por el hash espacial como siempre, con el mismo resultado.
+ */
+export function weld(pos: ArrayLike<number>, tol: number): { verts: Vec3[]; idx: number[] } {
   const verts: Vec3[] = []
   const idx: number[] = []
   const grid = pointGrid(tol)
+  const exact = new Map<number, number>()
   for (let p = 0; p + 2 < pos.length; p += 3) {
-    const v: Vec3 = [pos[p], pos[p + 1], pos[p + 2]]
+    const x = pos[p]
+    const y = pos[p + 1]
+    const z = pos[p + 2]
+    const key = exactKey(x, y, z)
+    const same = exact.get(key)
+    if (same !== undefined) {
+      const q = verts[same]
+      if (q[0] === x && q[1] === y && q[2] === z) {
+        idx.push(same)
+        continue
+      }
+    }
+    const v: Vec3 = [x, y, z]
     let id = -1
     grid.near(v, (q) => {
       if (vdist(verts[q], v) <= tol) {
@@ -127,6 +159,7 @@ function weld(pos: ArrayLike<number>, tol: number): { verts: Vec3[]; idx: number
       id = verts.length
       verts.push(v)
       grid.add(v, id)
+      if (same === undefined) exact.set(key, id)
     }
     idx.push(id)
   }
@@ -145,28 +178,39 @@ interface Half {
 
 /** Empareja medias aristas a→b con b→a. Devuelve los pares y las que quedaron sin gemelo. */
 function matchHalves(halves: Half[], nV: number): { pairs: [Half, Half][]; open: Half[] } {
-  const byKey = new Map<number, Half[]>()
-  for (const h of halves) {
+  // Por índice y con marcas en un arreglo (antes un Set de objetos y un `find` por media arista): mismo orden, mismo
+  // resultado.
+  const byKey = new Map<number, number[]>()
+  for (let i = 0; i < halves.length; i++) {
+    const h = halves[i]
     const k = h.a * nV + h.b
     const list = byKey.get(k)
-    if (list) list.push(h)
-    else byKey.set(k, [h])
+    if (list) list.push(i)
+    else byKey.set(k, [i])
   }
-  const used = new Set<Half>()
+  const used = new Uint8Array(halves.length)
   const pairs: [Half, Half][] = []
-  const open: Half[] = []
-  for (const h of halves) {
-    if (used.has(h)) continue
-    const twin = (byKey.get(h.b * nV + h.a) ?? []).find((o) => !used.has(o) && o.t !== h.t)
-    if (!twin) {
-      open.push(h)
+  const open: number[] = []
+  for (let i = 0; i < halves.length; i++) {
+    if (used[i]) continue
+    const h = halves[i]
+    const list = byKey.get(h.b * nV + h.a)
+    let twin = -1
+    if (list)
+      for (const j of list)
+        if (!used[j] && halves[j].t !== h.t) {
+          twin = j
+          break
+        }
+    if (twin < 0) {
+      open.push(i)
       continue
     }
-    used.add(h)
-    used.add(twin)
-    pairs.push([h, twin])
+    used[i] = 1
+    used[twin] = 1
+    pairs.push([h, halves[twin]])
   }
-  return { pairs, open: open.filter((h) => !used.has(h)) }
+  return { pairs, open: open.filter((i) => !used[i]).map((i) => halves[i]) }
 }
 
 /** Parte cada media arista sin gemelo en los vértices (de otras sin gemelo) que caen sobre ella. */
@@ -468,13 +512,22 @@ export function buildTopology(
    */
   opts: { orient?: boolean; open?: boolean } = {},
 ): Topology {
-  let lo: Vec3 = [Infinity, Infinity, Infinity]
-  let hi: Vec3 = [-Infinity, -Infinity, -Infinity]
+  // Caja envolvente sin armar arreglos por vértice.
+  let lx = Infinity
+  let ly = Infinity
+  let lz = Infinity
+  let hx = -Infinity
+  let hy = -Infinity
+  let hz = -Infinity
   for (let i = 0; i + 2 < positions.length; i += 3) {
-    lo = [Math.min(lo[0], positions[i]), Math.min(lo[1], positions[i + 1]), Math.min(lo[2], positions[i + 2])]
-    hi = [Math.max(hi[0], positions[i]), Math.max(hi[1], positions[i + 1]), Math.max(hi[2], positions[i + 2])]
+    lx = Math.min(lx, positions[i])
+    ly = Math.min(ly, positions[i + 1])
+    lz = Math.min(lz, positions[i + 2])
+    hx = Math.max(hx, positions[i])
+    hy = Math.max(hy, positions[i + 1])
+    hz = Math.max(hz, positions[i + 2])
   }
-  const diag = positions.length >= 9 ? vdist(lo, hi) : 0
+  const diag = positions.length >= 9 ? vdist([lx, ly, lz], [hx, hy, hz]) : 0
   const tol = Math.max(diag * 1e-5, 1e-9)
   const { verts, idx } = weld(positions, tol)
 
@@ -503,11 +556,11 @@ export function buildTopology(
     })
   }
 
-  const halves: Half[] = tris.flatMap(([a, b, c], t) => [
-    { a, b, t },
-    { a: b, b: c, t },
-    { a: c, b: a, t },
-  ])
+  const halves: Half[] = []
+  for (let t = 0; t < tris.length; t++) {
+    const [a, b, c] = tris[t]
+    halves.push({ a, b, t }, { a: b, b: c, t }, { a: c, b: a, t })
+  }
   const first = matchHalves(halves, verts.length)
   const second = matchHalves(splitTJunctions(first.open, verts, tol * 10), verts.length)
   const near = matchNear(second.open, verts, tol * 10)
@@ -553,8 +606,10 @@ export function buildTopology(
   const triFace = tris.map((_, t) => groupFace[group[t]])
   const normals = tris.map((_, t) => groupN[group[t]])
 
-  // Tramos de arista viva, orientados según la cara de menor id.
-  const byPair = new Map<string, Piece[]>()
+  // Tramos de arista viva, orientados según la cara de menor id. Clave numérica del par de caras: el Map conserva el
+  // orden en que aparecen, como con la clave de texto de antes.
+  const nFaces = faceOfRoot.size
+  const byPair = new Map<number, Piece[]>()
   for (const [h, g] of pairs) {
     const [fh, fg] = [triFace[h.t], triFace[g.t]]
     if (fh === fg) continue
@@ -564,7 +619,7 @@ export function buildTopology(
       fh < fg
         ? { a: h.a, b: h.b, fa: fh, fb: fg, na: nh, nb: ng, convex }
         : { a: g.a, b: g.b, fa: fg, fb: fh, na: ng, nb: nh, convex }
-    const key = `${piece.fa},${piece.fb}`
+    const key = piece.fa * nFaces + piece.fb
     const list = byPair.get(key)
     if (list) list.push(piece)
     else byPair.set(key, [piece])
