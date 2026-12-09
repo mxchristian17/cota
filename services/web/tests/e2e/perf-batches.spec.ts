@@ -58,3 +58,80 @@ test('cotas en lotes: los objetos del viewport no crecen con la cantidad de cota
   await page.mouse.click(right, at[1])
   await expect.poll(() => st<string[]>(page, 'return s.selection')).toEqual([await st<string>(page, 'return s.doc.entities[0].id')])
 })
+
+test('siluetas por pieza: elegir una pieza no las recalcula y mover una sólo recalcula la suya', async ({ page }) => {
+  await page.goto('/')
+  const input = page.getByTestId('command-input')
+  await expect(input).toBeVisible()
+  const cmd = async (...xs: string[]) => {
+    for (const x of xs) {
+      await input.fill(x)
+      await input.press('Enter')
+    }
+  }
+  await cmd('CYLINDER', '0,0', '5', '20', 'CYLINDER', '30,0', '5', '20', 'CYLINDER', '60,0', '5', '20', '-VIEW', 'SWISO', 'ZOOM', 'E')
+  const ids = await st<string[]>(page, "return s.doc.entities.filter((e) => e.type === 'SOLID3D').map((e) => e.id)")
+  expect(ids.length).toBe(3)
+  // Las siluetas de las tres piezas, guardadas en la página para comparar por identidad.
+  const keep = () =>
+    page.evaluate(() => {
+      const v = (window as any).__cotaStore.getState().activeViewport
+      ;(window as any).__sil = new Map([...v.silhouetteCache].map(([k, x]: [string, { seg: Float32Array }]) => [k, x.seg]))
+      return (window as any).__sil.size
+    })
+  const same = () =>
+    page.evaluate(() => {
+      const v = (window as any).__cotaStore.getState().activeViewport
+      const old = (window as any).__sil as Map<string, Float32Array>
+      return [...v.silhouetteCache].filter(([k, x]: [string, { seg: Float32Array }]) => old.get(k) === x.seg).map(([k]: [string]) => k).sort()
+    })
+  const lines = () => st<number>(page, 'let n = 0; s.activeViewport.silhouetteGroup.traverse((o) => { if (o.isLineSegments) n += o.geometry.getAttribute("position").count }); return n')
+  await expect.poll(() => st<number>(page, 'return s.activeViewport.silhouetteCache.size')).toBe(3)
+  await expect.poll(lines).toBeGreaterThan(0)
+  const total = await lines()
+  expect(await keep()).toBe(3)
+  const rev = await st<number>(page, 'return s.activeViewport.silhouetteKey')
+  // Elegir una pieza: se redibuja (resaltada) con las mismas siluetas, sin recalcular ninguna.
+  await st(page, `s.selectEntity(${JSON.stringify(ids[1])})`)
+  await expect.poll(() => st<string>(page, 'return s.activeViewport.silhouetteKey')).not.toBe(rev)
+  expect(await same()).toEqual([...ids].sort())
+  expect(await lines()).toBe(total)
+  // Mover la primera (elegida antes, como en el CAD clásico): sólo se recalcula la suya.
+  await st(page, 's.clearSelection()')
+  await expect.poll(() => st<string>(page, 'return s.activeViewport.lastSelectionKey')).toBe('')
+  await keep()
+  await st(page, `s.selectEntity(${JSON.stringify(ids[0])})`)
+  await cmd('MOVE', '#0,0', '@0,-3')
+  await expect.poll(() => st<boolean>(page, 'return s.engine.busy')).toBe(false)
+  await expect.poll(same).toEqual([ids[1], ids[2]].sort())
+})
+
+test('dibujo grande: elegir un texto o una cota con fuente lo resalta encima, sin rehacer los lotes', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('command-input')).toBeVisible()
+  // Más de 5000 objetos (dibujo grande): líneas, un texto y una cota con fuente TrueType.
+  await st(
+    page,
+    `for (let i = 0; i < 5200; i++) s.doc.addEntity({ type: 'LINE', layer: '0', props: { start: [i, 0, 0], end: [i, 5, 0] } })
+     s.doc.addEntity({ type: 'TEXT', layer: '0', props: { position: [10, 20, 0], text: 'RESALTAR', height: 5, rotation: 0, justify: 'left', normal: [0, 0, 1] } })
+     s.doc.addEntity({ type: 'DIMENSION', layer: '0', props: { ...s.doc.newDimStyleProps(), textFont: 'Arial', dimType: 'LINEAR', points: [[0, 40, 0], [50, 40, 0]], textPos: [25, 50, 0], rotation: 0 } })`,
+  )
+  await expect.poll(() => st<boolean>(page, 'const v = s.activeViewport; return Math.floor(v.lastRevision) === s.doc.revision')).toBe(true)
+  const [text, dim] = await st<string[]>(page, "return s.doc.entities.filter((e) => e.type !== 'LINE').map((e) => e.id)")
+  const seq = await st<number>(page, 'return s.activeViewport.rebuildSeq')
+  const label = (id: string) => st<{ sel: boolean } | null>(page, `const l = s.activeViewport.textLabels.find((l) => l.id === ${JSON.stringify(id)}); return l ? { sel: l.sel } : null`)
+  expect(await label(text)).toEqual({ sel: false })
+  expect(await label(dim)).toEqual({ sel: false })
+  for (const [id, other] of [[text, dim], [dim, text]]) {
+    await st(page, `s.selectEntity(${JSON.stringify(id)})`)
+    await expect.poll(() => label(id)).toEqual({ sel: true })
+    expect(await label(other)).toEqual({ sel: false })
+    // Sin rehacer los lotes: el resaltado va encima.
+    expect(await st<number>(page, 'return s.activeViewport.rebuildSeq')).toBe(seq)
+    expect(await st<number>(page, 'return s.activeViewport.textLabels.length')).toBe(2)
+  }
+  await st(page, 's.clearSelection()')
+  await expect.poll(() => label(dim)).toEqual({ sel: false })
+  expect(await label(text)).toEqual({ sel: false })
+  expect(await st<number>(page, 'return s.activeViewport.rebuildSeq')).toBe(seq)
+})
