@@ -195,8 +195,9 @@ function DimensionPanel({ dims }: { dims: DimensionEntity[] }) {
       {dims.length === 1 && (
         <>
           <div className="prop-row prop-ro">
-            <span className="prop-key">Measurement</span>
-            <span className="prop-value">{formatDim({ ...first.props, textOverride: null })}</span>
+            {/* Marco de tolerancia o referencia: su contenido en vez de una medida. */}
+            <span className="prop-key">{first.props.dimType === 'TOLERANCE' ? 'Frame' : first.props.dimType === 'DATUM' ? 'Datum' : 'Measurement'}</span>
+            <span className="prop-value">{formatDim(first.props.dimType === 'TOLERANCE' || first.props.dimType === 'DATUM' ? first.props : { ...first.props, textOverride: null })}</span>
           </div>
           <label className="prop-row">
             <span className="prop-key">Text override</span>

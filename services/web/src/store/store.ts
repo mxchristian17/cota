@@ -7,6 +7,7 @@ import { type ProjStd } from '../core/viewNet'
 import { setChainBase } from '../core/commands/impl/dim'
 import { reassociatePoint } from '../core/dimension/assoc'
 import type { DimStyleDef, DimVarName, DimVars } from '../core/dimension/style'
+import { formatGdt, parseGdt } from '../core/dimension/gdt'
 import type { Deferred } from '../core/geom/tangency'
 import { create } from 'zustand'
 import { DocumentModel, MODEL_TAB } from '../core/document/DocumentModel'
@@ -125,6 +126,7 @@ import { convertAll, convertNow, type Conversion, type ConvertProgress } from '.
 import { noteActivity, startIdleConversion, userIdle } from '../render/brepIdle'
 import { parseStl } from '../core/io/stl'
 import { requestViewGen } from '../ui/ViewGenDialog'
+import { requestToleranceDialog } from '../ui/GeometricToleranceDialog'
 import { DRAWING_TEMPLATE_EXT, drawingFromTemplate, makeTemplate, parseTemplate as parseDrawingTemplate, readDefaultTemplate, writeDefaultTemplate, type DrawingTemplate } from '../core/io/drawingTemplate'
 import { ApiError, api, type DocumentSummary } from '../core/io/apiClient'
 import { agentOpensByDefault } from '../core/ui/phone'
@@ -1825,6 +1827,8 @@ export const useStore = create<AppState>((set, get) => {
     screen: (patch) => get().setScreen(patch),
     reportMeasure: (m) => get().setMeasure(m),
     viewGenDialog: (initial) => requestViewGen(initial),
+    // Un script o un agente escribe el cuadro en la línea de comandos (`undefined` = sin diálogo).
+    toleranceDialog: (initial) => (scriptDepth > 0 ? Promise.resolve(undefined) : requestToleranceDialog(initial)),
     template: async (action) => {
       const name = get().docName || 'drawing'
       if (action === 'status') return readDefaultTemplate() ? 'New drawings start from your default template.' : 'New drawings start from the built-in settings.'
@@ -2660,6 +2664,16 @@ export const useStore = create<AppState>((set, get) => {
           applyTextEdit(e.props, r)
           doc.touch()
           bump()
+        })
+        return
+      }
+      // Un marco de tolerancia geométrica se edita en su diálogo.
+      if (e?.type === 'DIMENSION' && e.props.dimType === 'TOLERANCE' && !engine.busy && app.toleranceDialog) {
+        const layer = layerSvc.get(e.layer)
+        if (layer && !layerEditable(layer)) return
+        void app.toleranceDialog(parseGdt(e.props.textOverride ?? '')).then((f) => {
+          const text = f ? formatGdt(f) : ''
+          if (text && text !== e.props.textOverride) get().editDimensions([id], (p) => (p.textOverride = text))
         })
         return
       }

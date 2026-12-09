@@ -4,9 +4,9 @@ import type { Vec3 } from '../math'
 import type { EntityProps, EntityType, ImageProps } from '../document/types'
 
 /**
- * Entidades de DWG/DXF que Cota dibuja con sus piezas simples: multilíneas, multidirectrices, tolerancias geométricas,
- * marcos de imágenes y de referencias externas. Lo que se ve es lo mismo (salvo lo que se avisa al abrir), y al exportar
- * sale como esas piezas.
+ * Entidades de DWG/DXF que Cota dibuja con sus piezas simples: multilíneas, multidirectrices, marcos de imágenes y de
+ * referencias externas. Lo que se ve es lo mismo (salvo lo que se avisa al abrir), y al exportar sale como esas piezas.
+ * Las tolerancias geométricas (TOLERANCE) entran como cotas nativas (`parseTolerance` en `dxfDim.ts`).
  */
 type Codes = Array<[number, string]>
 export interface Piece {
@@ -36,7 +36,6 @@ const pointOf = (c: Codes, code: number): Vec3 => {
   return i >= 0 ? point(c, i) : [0, 0, 0]
 }
 
-const line = (start: Vec3, end: Vec3): Piece => ({ type: 'LINE', props: { start, end } })
 const polyline = (vertices: Vec3[], closed = false): Piece => ({ type: 'POLYLINE', props: { vertices, closed } })
 const text = (position: Vec3, value: string, height: number, rotation = 0, normal: Vec3 = [0, 0, 1], justify: 'left' | 'center' = 'left'): Piece => ({
   type: 'TEXT',
@@ -122,70 +121,6 @@ export function multileader(c: Codes, plainText: (raw: string) => string): Piece
     const height = num(ctx, 41, 2.5)
     const at = pointOf(ctx.slice(0, Math.max(0, ctx.findIndex(([k]) => k === 302))), 12)
     out.push({ type: 'TEXT', props: { position: at, text: decodeTextCodes(plainText(label)), height, rotation: 0, justify: 'left', normal: [0, 0, 1], kind: 'mtext' } })
-  }
-  return out
-}
-
-/** Símbolos de tolerancia geométrica (fuente GDT) dibujados en un cuadrado de 0 a 1: tramos, círculos [cx, cy, r]. */
-const GDT: Record<string, { l?: number[][]; c?: number[][] }> = {
-  a: { l: [[0.15, 0.2, 0.85, 0.2], [0.15, 0.2, 0.75, 0.8]] }, // angularidad
-  b: { l: [[0.15, 0.2, 0.85, 0.2], [0.5, 0.2, 0.5, 0.85]] }, // perpendicularidad
-  c: { l: [[0.1, 0.25, 0.7, 0.25], [0.7, 0.25, 0.9, 0.75], [0.9, 0.75, 0.3, 0.75], [0.3, 0.75, 0.1, 0.25]] }, // planitud
-  d: { l: [[0.15, 0.25, 0.85, 0.25]], c: [[0.5, 0.25, 0.35]] }, // perfil de superficie
-  e: { c: [[0.5, 0.5, 0.33]] }, // circularidad
-  f: { l: [[0.3, 0.15, 0.55, 0.85], [0.5, 0.15, 0.75, 0.85]] }, // paralelismo
-  g: { c: [[0.5, 0.5, 0.28]], l: [[0.25, 0.1, 0.05, 0.85], [0.95, 0.15, 0.75, 0.9]] }, // cilindricidad
-  h: { l: [[0.2, 0.2, 0.75, 0.75], [0.75, 0.75, 0.5, 0.72], [0.75, 0.75, 0.72, 0.5]] }, // alabeo circular
-  i: { l: [[0.1, 0.5, 0.9, 0.5], [0.25, 0.3, 0.75, 0.3], [0.25, 0.7, 0.75, 0.7]] }, // simetría
-  j: { c: [[0.5, 0.5, 0.27]], l: [[0.1, 0.5, 0.9, 0.5], [0.5, 0.1, 0.5, 0.9]] }, // posición
-  k: { c: [[0.5, 0.3, 0.35]] }, // perfil de línea
-  r: { c: [[0.5, 0.5, 0.17], [0.5, 0.5, 0.35]] }, // concentricidad
-  t: { l: [[0.15, 0.2, 0.6, 0.65], [0.6, 0.65, 0.4, 0.62], [0.6, 0.65, 0.57, 0.45], [0.4, 0.2, 0.85, 0.65], [0.85, 0.65, 0.65, 0.62], [0.85, 0.65, 0.82, 0.45]] }, // alabeo total
-}
-/** Modificadores de la fuente GDT que se escriben como texto. */
-const GDT_TEXT: Record<string, string> = { n: 'Ø', m: '(M)', l: '(L)', s: '(S)', p: '(P)', u: 'ST' }
-
-/**
- * TOLERANCE: 10 = punto medio del lado izquierdo del primer renglón, 11 = eje X, 1 = contenido: renglones (`^J`) de
- * casillas (`%%v`) con los símbolos en fuente GDT (`{\Fgdt;j}`). Sale el marco, los símbolos y los textos.
- */
-export function tolerance(c: Codes, height: number): Piece[] {
-  const normal: Vec3 = [num(c, 210, 0), num(c, 220, 0), num(c, 230, 1)]
-  const u = unit(pointOf(c, 11)[0] || pointOf(c, 11)[1] || pointOf(c, 11)[2] ? pointOf(c, 11) : [1, 0, 0])
-  const v = unit(cross(normal, u))
-  const o = pointOf(c, 10)
-  const at = (x: number, y: number): Vec3 => add(add(o, u, x), v, y)
-  const rot = Math.atan2(u[1], u[0])
-  const box = height * 2
-  const out: Piece[] = []
-  const rows = (str(c, 1) ?? '').split(/\^J|\\P/i)
-  let top = box / 2
-  for (const row of rows) {
-    const cells = row.split(/%%v/i).filter((cell, i, all) => cell.length > 0 || (i > 0 && i < all.length - 1 && all.slice(i).some((x) => x.length > 0)))
-    if (!cells.length) continue
-    let x = 0
-    for (const cell of cells) {
-      const symbols: string[] = []
-      const value = cell.replace(/\{\\Fgdt;([a-z])\}/gi, (_, s: string) => {
-        const k = s.toLowerCase()
-        if (GDT[k]) {
-          symbols.push(k)
-          return ''
-        }
-        return GDT_TEXT[k] ?? ''
-      })
-      const plain = decodeTextCodes(value.replace(/[{}]/g, '').trim())
-      const width = Math.max(box, symbols.length * box + plain.length * height * 0.75 + (plain ? height : 0))
-      symbols.forEach((s, i) => {
-        const sq = (a: number, b: number): Vec3 => at(x + i * box + a * box, top - box + b * box)
-        for (const [ax, ay, bx, by] of GDT[s].l ?? []) out.push(line(sq(ax, ay), sq(bx, by)))
-        for (const [cx, cy, r] of GDT[s].c ?? []) out.push({ type: 'CIRCLE', props: { center: sq(cx, cy), radius: r * box, normal } })
-      })
-      if (plain) out.push(text(at(x + symbols.length * box + height / 2, top - box / 2 - height / 2), plain, height, rot, normal))
-      out.push(polyline([at(x, top), at(x + width, top), at(x + width, top - box), at(x, top - box)], true))
-      x += width
-    }
-    top -= box
   }
   return out
 }

@@ -26,7 +26,8 @@ const byType = (r: DxfImportResult) => {
 /** Inserciones que quedan como bloques de Cota (por nombre) y definiciones que se traen. */
 const kept = (r: DxfImportResult) => r.entities.filter((e) => e.type === 'INSERT').map((e) => (e.props as { name: string }).name)
 
-const DWG_2018 = { POINT: 7, LINE: 64, POLYLINE: 38, CIRCLE: 17, ARC: 1, ELLIPSE: 1, MESH3D: 4, SOLID3D: 3, RECTANGLE: 16, HATCH: 26, TEXT: 79, SPLINE: 2, DIMENSION: 11, IMAGE: 1 } // la imagen, con su marco
+// Las 3 TOLERANCE entran como marcos nativos (DIMENSION), ya no desarmadas en líneas, polilíneas, círculos y textos.
+const DWG_2018 = { POINT: 7, LINE: 61, POLYLINE: 30, CIRCLE: 15, ARC: 1, ELLIPSE: 1, MESH3D: 4, SOLID3D: 3, RECTANGLE: 16, HATCH: 26, TEXT: 73, SPLINE: 2, DIMENSION: 14, IMAGE: 1 } // la imagen, con su marco
 
 describe('muestras estándar de DWG/DXF (ACadSharp)', () => {
   it('DWG 2018: todas las entidades que Cota entiende, con tablas, caras 3D, mallas y rellenos', async () => {
@@ -59,7 +60,7 @@ describe('muestras estándar de DWG/DXF (ACadSharp)', () => {
 
   it('DWG 2000: mismas entidades (sin las tablas, que no existían)', async () => {
     const r = await read('sample_AC1015.dwg', 'dwg')
-    expect(byType(r)).toEqual({ POINT: 7, LINE: 33, POLYLINE: 38, CIRCLE: 14, ARC: 1, ELLIPSE: 1, MESH3D: 4, SOLID3D: 3, RECTANGLE: 16, HATCH: 25, TEXT: 60, SPLINE: 2, DIMENSION: 11, IMAGE: 1 })
+    expect(byType(r)).toEqual({ POINT: 7, LINE: 30, POLYLINE: 30, CIRCLE: 12, ARC: 1, ELLIPSE: 1, MESH3D: 4, SOLID3D: 3, RECTANGLE: 16, HATCH: 25, TEXT: 54, SPLINE: 2, DIMENSION: 14, IMAGE: 1 })
     expect(kept(r)).toEqual(['MyBlock', 'my_block_v2', 'my_block'])
     expect(r.unsupported).toEqual([])
   })

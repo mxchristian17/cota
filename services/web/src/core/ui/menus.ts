@@ -47,6 +47,7 @@ export const CATEGORIES: { label: string; names: string[] }[] = [
       'DIM', 'QDIM', 'AUTODIM', '§Linear', 'DIMLINEAR', 'DIMALIGNED', 'DIMARC', 'DIMORDINATE', '§Radial and angular', 'DIMRADIUS', 'DIMJOGGED',
       'DIMDIAMETER', 'DIMANGULAR', '§Baseline and continue', 'DIMBASELINE', 'DIMCONTINUE', 'DIMSPACE', 'DIMBREAK',
       '§Leaders and marks', 'MLEADER', 'QLEADER', 'LEADER', 'MLEADEREDIT', 'MLEADERALIGN', 'DIMCENTER', 'CENTERLINE', 'THREAD', 'DIMINSPECT', 'DIMJOGLINE',
+      '§Geometric tolerances', 'TOLERANCE', 'DATUM',
       '§Edit', 'DIMEDIT', 'DIMTEDIT', 'DIMOVERRIDE', 'DIMSYMBOL', 'DIMREASSOCIATE', 'DIMDISASSOCIATE', 'DIMREGEN', '§Style', 'DIMSTYLE',
     ],
   },

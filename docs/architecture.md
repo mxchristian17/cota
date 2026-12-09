@@ -136,7 +136,10 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
 
 - `core/dimension/`: dimension geometry, formatting, styles (`DIM*` variables and overrides, the included IRAM and
   ISO styles), standard symbols and ISO 286 classes in the dimension text (`symbols.ts`), associativity and automatic
-  dimensioning (`autodim.ts`).
+  dimensioning (`autodim.ts`). Geometric tolerance frames and datum symbols are dimensions with `dimType`
+  `TOLERANCE` or `DATUM`: `gdt.ts` (pure) parses and writes the classic DXF frame text (six cells per row) and lays out
+  the frame; `dimGeometry.ts` (`gdtParts`) draws it, and `io/dxfDim.ts` writes the native `TOLERANCE` entity with
+  Cota XDATA for the leader and the datum symbol.
 - `core/hatch/`: boundary detection with islands, pattern library and fills.
 - `core/text/`: single-line and multiline text with a stroke font for exact output.
 - `core/layout/`: paper sizes, page setup, viewport scaling and clipping, templates and the title block.

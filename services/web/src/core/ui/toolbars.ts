@@ -66,6 +66,8 @@ export const TOOLBARS: ToolbarDef[] = [
       SEP,
       b('mleader', 'Multileader', 'MLEADER'),
       b('leader', 'Leader', 'LEADER'),
+      b('tolerance', 'Geometric tolerance', 'TOLERANCE'),
+      b('datum', 'Datum symbol', 'DATUM'),
       b('dimcenter', 'Center mark', 'DIMCENTER'),
       b('centerline', 'Centerline', 'CENTERLINE'),
       b('diminspect', 'Inspection', 'DIMINSPECT'),
