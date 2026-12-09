@@ -91,8 +91,8 @@ export async function permissionState(
   return handle.queryPermission({ mode })
 }
 
-/** Recorre la carpeta (y subcarpetas) devolviendo los dibujos abribles, ordenados por ruta. */
-export async function listDrawings(dir: FsDirHandle): Promise<LocalDrawing[]> {
+/** Recorre la carpeta (y subcarpetas) devolviendo los dibujos abribles (o los archivos `exts`), ordenados por ruta. */
+export async function listDrawings(dir: FsDirHandle, exts: string[] = OPENABLE_EXT): Promise<LocalDrawing[]> {
   const out: LocalDrawing[] = []
   const walk = async (handle: FsDirHandle, folder: string, depth: number): Promise<void> => {
     if (depth > MAX_DEPTH) return
@@ -103,7 +103,7 @@ export async function listDrawings(dir: FsDirHandle): Promise<LocalDrawing[]> {
         continue
       }
       const ext = extensionOf(entry.name)
-      if (!OPENABLE_EXT.includes(ext)) continue
+      if (!exts.includes(ext)) continue
       let lastModified = 0
       try {
         lastModified = (await entry.getFile()).lastModified

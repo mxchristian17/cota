@@ -1,5 +1,12 @@
-import type { InsertProps } from '../document/types'
+import type { InsertProps, XrefPathType } from '../document/types'
 import type { DxfBlockSpec, DxfEntitySpec, DxfImportResult } from './dxf'
+import { DRAWING_EXT } from './paths'
+
+/** Archivos que se pueden vincular como referencia externa: dibujos de Cota, DWG, DXF y STEP. */
+export const XREF_EXTS = [DRAWING_EXT, '.dwg', '.dxf', '.step', '.stp']
+
+/** ¿Se puede vincular este archivo? */
+export const isXrefFile = (name: string): boolean => XREF_EXTS.some((x) => name.toLowerCase().endsWith(x))
 
 /** Referencia externa de un dibujo abierto: el bloque que la representa y la ruta con que se guardó. */
 export interface XrefRef {
@@ -20,16 +27,18 @@ export function xrefFileName(path: string): string {
 
 /**
  * Dónde buscar el archivo de una referencia dentro de la carpeta del dibujo (`folder`, relativa a la carpeta de
- * trabajo): primero su ruta relativa, si se guardó así (`.\\piezas\\base.dwg`), y después sólo el nombre, junto al
- * dibujo. Una ruta absoluta (`C:\\…`, `/home/…`) es de otra computadora: sólo vale el nombre.
+ * trabajo): primero su ruta relativa, si se guardó así (`.\\piezas\\base.dwg`), o desde la raíz de la carpeta de trabajo
+ * si empieza con una barra (`\\comun\\base.dwg`, la ruta «completa»), y después sólo el nombre, junto al
+ * dibujo. Una ruta con unidad o de red (`C:\\…`, `\\\\servidor\\…`) es de otra computadora: sólo vale el nombre.
  */
 export function xrefCandidates(path: string, folder: string): { folder: string; file: string }[] {
   const file = xrefFileName(path)
   if (!file) return []
   const out: { folder: string; file: string }[] = []
-  const absolute = /^([a-z]:)?[\\/]/i.test(path) || /^\\\\/.test(path)
-  if (!absolute) {
-    const parts = folder ? folder.split('/').filter(Boolean) : []
+  const foreign = /^[a-z]:/i.test(path) || /^[\\/]{2}/.test(path)
+  if (!foreign) {
+    const root = /^[\\/]/.test(path)
+    const parts = folder && !root ? folder.split('/').filter(Boolean) : []
     const segs = path.split(/[\\/]/).filter(Boolean)
     segs.pop()
     let ok = true
@@ -44,6 +53,42 @@ export function xrefCandidates(path: string, folder: string): { folder: string; 
   }
   if (!out.some((c) => c.folder === folder)) out.push({ folder, file })
   return out
+}
+
+/**
+ * Ruta que se guarda para una fuente de la carpeta de trabajo (`srcFolder/file`) vista desde un dibujo en `hostFolder`
+ *, con barras de Windows como el CAD clásico: relativa (`.\\piezas\\eje.cota`, `..\\comun\\base.dwg`), «completa»
+ * desde la raíz de la carpeta de trabajo (`\\comun\\base.dwg`; el navegador no da rutas del sistema) o sólo el nombre.
+ */
+export function xrefPathFor(type: XrefPathType, hostFolder: string, srcFolder: string, file: string): string {
+  const src = srcFolder.split('/').filter(Boolean)
+  if (type === 'none') return file
+  if (type === 'full') return '\\' + [...src, file].join('\\')
+  const host = hostFolder.split('/').filter(Boolean)
+  let common = 0
+  while (common < host.length && common < src.length && host[common] === src[common]) common++
+  const up = host.length - common
+  return [...(up ? Array<string>(up).fill('..') : ['.']), ...src.slice(common), file].join('\\')
+}
+
+/** Tipo de una ruta guardada: relativa (`.\\…`, `..\\…`, `sub\\…`), completa (desde una barra o una unidad) o sólo el nombre. */
+export function xrefPathTypeOf(path: string): XrefPathType {
+  if (/^\.{1,2}[\\/]/.test(path)) return 'relative'
+  if (/^([a-z]:|[\\/])/i.test(path)) return 'full'
+  return /[\\/]/.test(path) ? 'relative' : 'none'
+}
+
+/**
+ * Nombres de referencias que coinciden con lo tecleado en `-XREF`: varios separados por comas, con comodines
+ * `*` y `?`, sin distinguir mayúsculas. En el orden de `names`.
+ */
+export function matchXrefNames(pattern: string, names: string[]): string[] {
+  const res = pattern
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => new RegExp('^' + p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'))
+  return names.filter((n) => res.some((r) => r.test(n)))
 }
 
 /**

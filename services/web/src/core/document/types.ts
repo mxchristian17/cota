@@ -931,8 +931,29 @@ export type AttDisp = 'normal' | 'on' | 'off'
 export interface BlockDef {
   name: string
   entities: Entity[]
-  /** Referencia externa (de un DWG o DXF): su contenido es el modelo de otro archivo; ruta con que se guardó. */
-  xref?: { path: string; overlay?: boolean; file?: string }
+  /**
+   * Referencia externa: su contenido es el modelo de otro archivo (DWG, DXF, `.cota` o STEP), con la ruta con que se
+   * guardó. El contenido es la copia que viaja en el `.cota`: el dibujo se abre aunque falte la fuente.
+   */
+  xref?: XrefLink
+}
+
+/** Tipo de ruta guardada de una referencia externa: desde la carpeta del dibujo, desde la raíz o sólo el nombre. */
+export type XrefPathType = 'full' | 'relative' | 'none'
+
+/** Vínculo de una referencia externa. */
+export interface XrefLink {
+  /** Ruta como el CAD clásico: `.\\piezas\\eje.cota`, `\\comun\\base.dwg`, `eje.cota` o la de otra computadora. */
+  path: string
+  /** Superpuesta: no viaja cuando este dibujo se vincula en otro. */
+  overlay?: boolean
+  /** Archivo con que se cargó (informativo). */
+  file?: string
+  pathType?: XrefPathType
+  /** Descargada (XREF ▸ Unload): sin contenido hasta que se recarga. */
+  unloaded?: boolean
+  /** Fecha (ms) y tamaño de la fuente cuando se leyó: al abrir, una fuente igual no se vuelve a leer. */
+  stamp?: { modified: number; size?: number }
 }
 
 export type PaperOrientation = 'landscape' | 'portrait'

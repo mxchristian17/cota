@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importDxf } from './dxf'
-import { attachXref, xrefCandidates, xrefFileName, xrefsOf } from './xref'
+import { attachXref, matchXrefNames, xrefCandidates, xrefFileName, xrefPathFor, xrefPathTypeOf, xrefsOf } from './xref'
 
 type P = Array<[number, string | number]>
 const dxf = (pairs: P) => pairs.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n'
@@ -60,5 +60,29 @@ describe('referencias externas (XREF)', () => {
     expect(xrefCandidates('.\\piezas\\base.dwg', 'obra')).toEqual([{ folder: 'obra/piezas', file: 'base.dwg' }, { folder: 'obra', file: 'base.dwg' }])
     expect(xrefCandidates('..\\comun\\base.dxf', 'obra/planos')).toEqual([{ folder: 'obra/comun', file: 'base.dxf' }, { folder: 'obra/planos', file: 'base.dxf' }])
     expect(xrefCandidates('base.dwg', '')).toEqual([{ folder: '', file: 'base.dwg' }])
+  })
+
+  it('rutas: relativa desde la carpeta del dibujo, completa desde la raíz de la carpeta de trabajo o sólo el nombre', () => {
+    expect(xrefPathFor('relative', 'obra', 'obra/piezas', 'eje.cota')).toBe('.\\piezas\\eje.cota')
+    expect(xrefPathFor('relative', 'obra/planos', 'obra/comun', 'base.dwg')).toBe('..\\comun\\base.dwg')
+    expect(xrefPathFor('relative', 'a/b', '', 'x.dxf')).toBe('..\\..\\x.dxf')
+    expect(xrefPathFor('relative', '', '', 'x.dxf')).toBe('.\\x.dxf')
+    expect(xrefPathFor('full', 'obra', 'comun', 'base.dwg')).toBe('\\comun\\base.dwg')
+    expect(xrefPathFor('none', 'obra', 'comun', 'base.dwg')).toBe('base.dwg')
+    expect(['.\\a.dwg', '..\\x\\a.dwg', 'sub\\a.dwg', '\\comun\\a.dwg', 'C:\\x\\a.dwg', 'a.dwg'].map(xrefPathTypeOf)).toEqual(['relative', 'relative', 'relative', 'full', 'full', 'none'])
+    // La «completa» se busca desde la raíz y, si no, junto al dibujo; cada ruta guardada vuelve a su carpeta.
+    expect(xrefCandidates('\\comun\\base.dwg', 'obra/planos')).toEqual([{ folder: 'comun', file: 'base.dwg' }, { folder: 'obra/planos', file: 'base.dwg' }])
+    for (const [host, src] of [['obra', 'obra/piezas'], ['obra/planos', 'obra/comun'], ['a/b', ''], ['', 'x/y']])
+      for (const t of ['relative', 'full'] as const) expect(xrefCandidates(xrefPathFor(t, host, src, 'p.cota'), host)[0]).toEqual({ folder: src, file: 'p.cota' })
+    // Una ruta de red o con unidad es de otra computadora: sólo el nombre.
+    expect(xrefCandidates('\\\\server\\share\\base.dwg', 'obra')).toEqual([{ folder: 'obra', file: 'base.dwg' }])
+  })
+
+  it('-XREF acepta varios nombres con comas y comodines, sin distinguir mayúsculas', () => {
+    const names = ['Base', 'Eje', 'Eje2', 'Tapa']
+    expect(matchXrefNames('*', names)).toEqual(names)
+    expect(matchXrefNames('eje?', names)).toEqual(['Eje2'])
+    expect(matchXrefNames('eje*, TAPA', names)).toEqual(['Eje', 'Eje2', 'Tapa'])
+    expect(matchXrefNames('x', names)).toEqual([])
   })
 })
