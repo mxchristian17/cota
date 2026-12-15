@@ -106,7 +106,7 @@ export class DxfDimWriter {
   }
 
   /** Estilo DXF de una cota: el suyo o, si tiene overrides, uno derivado con ellos. */
-  private styleOf(pr: DimensionProps): string {
+  styleOf(pr: DimensionProps): string {
     const base = pr.styleName ?? 'Standard'
     const key = `${base}|${pr.overrides ? JSON.stringify(pr.overrides) : ''}`
     let st = this.styles.get(key)
@@ -182,6 +182,15 @@ export class DxfDimWriter {
 
   /** Se escribió XDATA de Cota (cuadros de tolerancia con directriz o símbolos de referencia): hace falta su APPID. */
   xdata = false
+
+  private anon = 0
+
+  /** Bloque anónimo `*Un` con `body` (símbolos de fabricación); devuelve su nombre. */
+  anonBlock(body: string): string {
+    const name = `*U${++this.anon}`
+    this.blocks.push({ name, flags: 1, body })
+    return name
+  }
 
   /**
    * Cuadro de control o símbolo de referencia como `TOLERANCE` nativa, la que el CAD clásico edita con su
@@ -362,7 +371,7 @@ export function parseDimension(c: Codes): { props: Omit<DimensionProps, 'style'>
 }
 
 /** XDATA de Cota de un registro: los grupos que siguen a `1001 COTA` (hasta otra aplicación). */
-function cotaXdata(c: Codes): Codes | null {
+export function cotaXdata(c: Codes): Codes | null {
   const i = c.findIndex(([k, v]) => k === 1001 && v.trim().toUpperCase() === COTA_APP)
   if (i < 0) return null
   const end = c.findIndex(([k], j) => j > i && k === 1001)

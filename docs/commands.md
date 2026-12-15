@@ -216,6 +216,9 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`DIMJOGLINE`](reference/dimension.md#dimjogline) | `DJL` | Add or remove a jog line on a linear or aligned dimension |
 | [`TOLERANCE`](reference/dimension.md#tolerance) | `TOL` | Geometric tolerance feature control frame (ISO 1101) |
 | [`DATUM`](reference/dimension.md#datum) | `DATUMSYMBOL` | Datum feature symbol: letter in a frame joined to a datum triangle (ISO 5459) |
+| [`SURFTEXTURE`](reference/dimension.md#surftexture) | `ROUGHNESS` | Surface texture symbol (ISO 21920-1): material removal, roughness requirements, method, lay, allowance |
+| [`WELDSYMBOL`](reference/dimension.md#weldsymbol) | `WELD` | Welding symbol (ISO 2553, system A): arrow line, reference and identification lines, weld symbols, sizes and tail |
+| [`EDGESYMBOL`](reference/dimension.md#edgesymbol) | `EDGESYM` | Edge symbol (ISO 13715): burr or undercut size with its direction, or the general note for the title block |
 | [`DIMEDIT`](reference/dimension.md#dimedit) | `DED`, `DIMED` | Edit dimension text and extension lines: Home, New text, Rotate text, Oblique extension lines |
 | [`DIMTEDIT`](reference/dimension.md#dimtedit) | `DIMTED` | Move or rotate dimension text: new location, Left, Right, Center, Home or Angle |
 | [`DIMOVERRIDE`](reference/dimension.md#dimoverride) | `DOV`, `DIMOVER` | Override dimension variables on selected dimensions, or Clear their overrides |
@@ -285,6 +288,9 @@ Dash versions run without dialogs, for scripts and power users.
 | [`-TOOLBAR`](reference/command-line.md#-toolbar) | `-TO` | Show, hide, dock or float a toolbar from the command line (or ALL toolbars) |
 | [`-PLOT`](reference/command-line.md#-plot) | `-PRINT` | Plot to PDF right away with the last PLOT settings (no dialog) |
 | [`-TOLERANCE`](reference/dimension.md#-tolerance) | — | Geometric tolerance frame from the command line: rows typed as POS\|D0.1(M)\|A\|B |
+| [`-SURFTEXTURE`](reference/dimension.md#-surftexture) | — | Surface texture symbol from the command line; the first prompt also takes a whole spec like MRR\|Ra 3,2\|U Rz 12,5\|LAY=M\|METHOD=Ground\|ALLOW=0,5\|AROUND |
+| [`-WELDSYMBOL`](reference/dimension.md#-weldsymbol) | — | Welding symbol from the command line: sides as "size SYMBOL length" (a5 FILLET 100); the first prompt also takes a whole spec like ARROW=a5 FILLET\|OTHER=a5 FILLET\|TAIL=111\|FIELD |
+| [`-EDGESYMBOL`](reference/dimension.md#-edgesymbol) | — | Edge symbol from the command line: size with its sign (+0,3, -0,3, ±0,05) and area; the first prompt also takes a whole spec like -0,3\|A2 or GENERAL\|-0,3\|(+0,3) |
 | [`-DIMSTYLE`](reference/command-line.md#-dimstyle) | — | Dimension styles from the command line [ANnotative/Save/Restore/STatus/Variables/Apply/LOad/?] (LOad adds the standard IRAM/ISO styles missing from the drawing) |
 | [`-LAYER`](reference/command-line.md#-layer) | `-LA` | Layers from the command line: ?/Make/Set/New/Rename/ON/OFF/Color/Ltype/LWeight/Plot/Freeze/Thaw/LOck/Unlock |
 | [`-LINETYPE`](reference/command-line.md#-linetype) | `-LT` | Linetypes from the command line: ?, Create, Load, Set |

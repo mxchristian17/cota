@@ -48,6 +48,7 @@ export const CATEGORIES: { label: string; names: string[] }[] = [
       'DIMDIAMETER', 'DIMANGULAR', '§Baseline and continue', 'DIMBASELINE', 'DIMCONTINUE', 'DIMSPACE', 'DIMBREAK',
       '§Leaders and marks', 'MLEADER', 'QLEADER', 'LEADER', 'MLEADEREDIT', 'MLEADERALIGN', 'DIMCENTER', 'CENTERLINE', 'THREAD', 'DIMINSPECT', 'DIMJOGLINE',
       '§Geometric tolerances', 'TOLERANCE', 'DATUM',
+      '§Surface, weld and edge symbols', 'SURFTEXTURE', 'WELDSYMBOL', 'EDGESYMBOL',
       '§Edit', 'DIMEDIT', 'DIMTEDIT', 'DIMOVERRIDE', 'DIMSYMBOL', 'DIMREASSOCIATE', 'DIMDISASSOCIATE', 'DIMREGEN', '§Style', 'DIMSTYLE',
     ],
   },
