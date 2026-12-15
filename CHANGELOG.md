@@ -4,6 +4,17 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.77.0] — 2026-12-15
+
+### Fixed
+- **Fillets and chamfers as wide as the face.** FILLETEDGE and CHAMFEREDGE with a size equal to the width of a
+  neighboring face (a full round on a 2 mm edge band with radius 2) now build with the exact kernel. When every other
+  attempt fails, a last one uses the size × (1 − 1e-4) and removes the hairline face it leaves; the volume matches the
+  full round. Before, these fell back to the approximate mesh with a warning.
+- **Clean edges on narrow fillets.** Narrow fillets, mostly on imported parts, no longer show saw-tooth edges or fans
+  of lines in 2D/3D wireframe and shaded views: triangles of the same exact face now always form one face, whatever
+  the angle between them. Silhouettes of exact solids follow the smooth surface instead of the triangle edges.
+
 ## [2.76.0] — 2026-12-15
 
 ### Performance

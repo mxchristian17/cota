@@ -62,6 +62,8 @@ export interface OcctStats {
   faces: number
   /** Lo más que un empalme del árbol salió de la cápsula convexa de su sólido original, en fracción de su tamaño. */
   hullExcess: number
+  /** Fracción en que se achicaron los empalmes y chaflanes para armarlo (`BLEND_SHRINK`); 0 si salieron tal cual. */
+  shrink: number
   /** Centroide (densidad 1); falta en una lámina. */
   centroid?: Vec3
   /** Matriz de inercia respecto del centroide (3×3 por filas, la de OpenCascade); falta en una lámina. */
@@ -171,6 +173,8 @@ interface Ctx {
   excess: number
   /** Modelos de las hojas `BREP` del árbol, por `ref`. */
   models: Record<string, BrepSource>
+  /** Fracción en que se achican los radios y distancias de los empalmes (0, o `BLEND_SHRINK` en el último intento). */
+  shrink: number
 }
 
 /**
@@ -440,6 +444,34 @@ function refFace(k: K, solid: ShapeHandle, edge: ShapeHandle, base: Vec3): Shape
 }
 
 /**
+ * Cuánto se achica un empalme o chaflán imposible en el último intento. Con el radio (o la distancia) igual al ancho de
+ * una cara vecina — un canto de 2 mm redondeado con R2, una placa de 4 con R2 en dos aristas opuestas — la cara
+ * desaparece entera y OpenCascade falla; con apenas menos sale, y la cara queda de ese ancho (r · BLEND_SHRINK), que
+ * después se quita (`dropSlivers`).
+ */
+export const BLEND_SHRINK = 1e-4
+
+/**
+ * Quita las caras de ancho menor a `width` (las que deja un empalme achicado por `BLEND_SHRINK`): OpenCascade extiende
+ * las vecinas hasta encontrarse. Si no puede, o el resultado no es válido o cambia el volumen, queda como estaba (las
+ * caras angostas no se ven).
+ */
+function dropSlivers(k: K, s: ShapeHandle, width: number): ShapeHandle {
+  try {
+    const thin = k.getSubShapes(s, 'face').filter((f) => {
+      const perimeter = k.getLength(f)
+      return perimeter > 0 && (2 * k.getSurfaceArea(f)) / perimeter <= width
+    })
+    if (!thin.length) return s
+    const d = k.defeature(s, thin, 0)
+    const v = k.getVolume(s)
+    return k.isValid(d) && Math.abs(k.getVolume(d) - v) <= Math.abs(v) * 1e-6 ? d : s
+  } catch {
+    return s
+  }
+}
+
+/**
  * Un empalme o chaflán sólo saca material o rellena rincones: nunca puede salirse de la cápsula convexa del sólido
  * original ni dejarlo vacío. OCCT a veces devuelve un sólido «válido» que no cumple eso: entonces es un error.
  */
@@ -513,6 +545,7 @@ function buildNode(ctx: Ctx, p: SolidProps, path: string): ShapeHandle {
       const base = asSolid(k, build(ctx, p.solid, `${path}.0`), p.op)
       let solid = base
       const size = p.op === 'FILLETEDGE' ? p.radius : Math.max(p.d1, p.d2)
+      const f = 1 - ctx.shrink
       const groups: EdgeRef[][] = [p.edges]
       if (ctx.strategy === 'grouped' && p.edges.length > 1) {
         const all = k.getSubShapes(solid, 'edge')
@@ -523,17 +556,18 @@ function buildNode(ctx: Ctx, p: SolidProps, path: string): ShapeHandle {
       try {
         for (const refs of groups) {
           const edges = pickEdges(k, solid, refs)
-          if (p.op === 'FILLETEDGE') solid = k.fillet(solid, edges, p.radius)
+          if (p.op === 'FILLETEDGE') solid = k.fillet(solid, edges, p.radius * f)
           else {
             const dist = edges.map((e, i) => {
               const r = refs[i]
-              if (p.d1 === p.d2 || !r?.base) return p.d1
-              return { distance1: p.d1, distance2: p.d2, referenceFace: refFace(k, solid, e, r.base) }
+              if (p.d1 === p.d2 || !r?.base) return p.d1 * f
+              return { distance1: p.d1 * f, distance2: p.d2 * f, referenceFace: refFace(k, solid, e, r.base) }
             })
             solid = k.chamfer(solid, edges, dist)
           }
           if (!k.isValid(solid)) throw new Error('invalid solid')
         }
+        if (ctx.shrink) solid = dropSlivers(k, solid, 4 * size * ctx.shrink)
         checkBlend(ctx, base, solid, size)
       } catch (err) {
         throw new OcctEvalError(p.op, (err as Error).message, size)
@@ -573,7 +607,7 @@ function blendProbe(k: K, p: SolidProps, models: Record<string, BrepSource>): Ve
   const visit = (q: SolidProps, path: string): void => {
     if (q.op === 'FILLETEDGE' || q.op === 'CHAMFEREDGE') {
       try {
-        const ctx: Ctx = { k, orient: new Map(), strategy: 'direct', allowance: Infinity, excess: 0, models }
+        const ctx: Ctx = { k, orient: new Map(), strategy: 'direct', allowance: Infinity, excess: 0, models, shrink: 0 }
         const solid = asSolid(k, build(ctx, q.solid, `${path}.0`), q.op)
         for (const e of pickEdges(k, solid, q.edges)) {
           const w = k.wireframe(e, { deflection: 0.05 })
@@ -657,6 +691,7 @@ interface Built {
   attempt: number
   strategy: Strategy
   excess: number
+  shrink: number
 }
 
 /**
@@ -670,18 +705,20 @@ function withShape<R>(k: K, props: SolidProps, opts: EvalOptions, use: (b: Built
   const probe = blend ? blendProbe(k, props, models) : []
   k.releaseAll()
   const ranked = new Map(leaves.map((l) => [l.path, probe.length ? rankOrients(l.p, probe) : []]))
-  const plan: Array<{ o: number; strategy: Strategy }> = []
+  const plan: Array<{ o: number; strategy: Strategy; shrink: number }> = []
   for (let o = 0; o < (blend ? Math.max(1, opts.maxAttempts ?? 4) : 1); o++) {
-    plan.push({ o, strategy: 'direct' })
-    if (blend) plan.push({ o, strategy: 'grouped' })
+    plan.push({ o, strategy: 'direct', shrink: 0 })
+    if (blend) plan.push({ o, strategy: 'grouped', shrink: 0 })
   }
+  // Último recurso: el tamaño justo del ancho de una cara (ver `BLEND_SHRINK`).
+  if (blend) plan.push({ o: 0, strategy: 'direct', shrink: BLEND_SHRINK }, { o: 0, strategy: 'grouped', shrink: BLEND_SHRINK })
   let lastErr: unknown = null
   for (let attempt = 0; attempt < plan.length; attempt++) {
-    const { o, strategy } = plan[attempt]
+    const { o, strategy, shrink } = plan[attempt]
     const orient = new Map<string, Orient>()
     for (const [path, list] of ranked) if (list.length) orient.set(path, list[Math.min(o, list.length - 1)])
     try {
-      const ctx: Ctx = { k, orient, strategy, allowance: opts.hullAllowance ?? HULL_ALLOWANCE, excess: 0, models }
+      const ctx: Ctx = { k, orient, strategy, allowance: opts.hullAllowance ?? HULL_ALLOWANCE, excess: 0, models, shrink }
       const shape = build(ctx, props)
       // Nunca se da por bueno un sólido vacío o inválido: queda la malla y se avisa. Una pieza importada puede ser una
       // lámina (REGION, superficie): tiene caras pero no volumen.
@@ -693,7 +730,7 @@ function withShape<R>(k: K, props: SolidProps, opts: EvalOptions, use: (b: Built
       const volume = sheet ? 0 : k.getVolume(shape)
       if (!(diag > 0) || (!sheet && !(volume > diag ** 3 * 1e-9))) throw new OcctEvalError(props.op, 'empty solid')
       if (!k.isValid(shape)) throw new OcctEvalError(props.op, 'invalid solid')
-      return use({ shape, diag, sheet, volume, attempt, strategy, excess: ctx.excess })
+      return use({ shape, diag, sheet, volume, attempt, strategy, excess: ctx.excess, shrink })
     } catch (err) {
       lastErr = err
       // Fuera de los empalmes no hay otra estrategia que probar.
@@ -711,7 +748,7 @@ export function evalSolid(k: K, props: SolidProps, opts: EvalOptions = {}): Occt
   props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
   const t0 = performance.now()
   const coarse = props.op === 'BREP' && !opts.fine
-  return withShape(k, props, opts, ({ shape, diag, sheet, volume, attempt, strategy, excess }) => {
+  return withShape(k, props, opts, ({ shape, diag, sheet, volume, attempt, strategy, excess, shrink }) => {
     const mesh = tessellate(
       k,
       shape,
@@ -727,7 +764,7 @@ export function evalSolid(k: K, props: SolidProps, opts: EvalOptions = {}): Occt
     const mass = sheet ? null : massOf(k, shape)
     return {
       mesh,
-      stats: { ms: performance.now() - t0, attempts: attempt + 1, strategy, volume, faces: k.subShapeCount(shape, 'face'), hullExcess: excess, ...mass },
+      stats: { ms: performance.now() - t0, attempts: attempt + 1, strategy, volume, faces: k.subShapeCount(shape, 'face'), hullExcess: excess, shrink, ...mass },
     }
   })
 }
