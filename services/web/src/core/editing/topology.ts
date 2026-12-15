@@ -573,7 +573,8 @@ export function buildTopology(
     adj[h.t].push(g.t)
     adj[g.t].push(h.t)
   }
-  const { group, groupN } = planarGroups(tris, triN, area, adj, verts, Math.max(diag * 1e-4, 1e-9), triSurf, strictSurf && !!surf)
+  const strict = strictSurf && !!surf
+  const { group, groupN } = planarGroups(tris, triN, area, adj, verts, Math.max(diag * 1e-4, 1e-9), triSurf, strict)
 
   const groupSurf: number[] = []
   tris.forEach((_, t) => {
@@ -582,7 +583,10 @@ export function buildTopology(
   const uf = makeUnion(groupN.length)
   for (const [h, g] of pairs) {
     const [ga, gb] = [group[h.t], group[g.t]]
-    if (ga !== gb && groupSurf[ga] === groupSurf[gb] && vdot(groupN[ga], groupN[gb]) > SMOOTH_COS) uf.join(ga, gb)
+    // Con caras exactas, los triángulos vecinos de una misma superficie son una cara aunque sus facetas se doblen mucho:
+    // un empalme angosto teselado con triángulos largos que cruzan la banda pasaba los 25° entre vecinos, y cada
+    // triángulo quedaba como cara, con sus diagonales dibujadas como aristas (dientes sobre el empalme).
+    if (ga !== gb && groupSurf[ga] === groupSurf[gb] && (strict || vdot(groupN[ga], groupN[gb]) > SMOOTH_COS)) uf.join(ga, gb)
   }
   // Pedazos del mismo plano que sólo se tocan en un vértice (en el polo de una esfera la CSG deja astillas y la pared
   // plana quedaba partida): son la misma cara, si no la arista que la bordea se corta en dos.

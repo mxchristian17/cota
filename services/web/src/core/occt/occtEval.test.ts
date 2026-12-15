@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { OcctKernel } from 'occt-wasm'
 import type { SolidProps } from '../document/types'
 import type { Vec3 } from '../math'
-import { evalSolid, HULL_ALLOWANCE, hullExcess, OcctEvalError, type OcctResult } from './occtEval'
+import { BLEND_SHRINK, evalSolid, HULL_ALLOWANCE, hullExcess, OcctEvalError, type OcctResult } from './occtEval'
 
 let k: OcctKernel
 beforeAll(async () => {
@@ -79,6 +79,41 @@ describe('núcleo exacto (OCCT): esfera menos caja', () => {
   it('chaflán con aristas cóncavas y convexas en el mismo vértice: por grupos', () => {
     const r = run({ op: 'CHAMFEREDGE', solid: cut([3, 3, 3]), edges: [{ at: corrida[0] }, { at: corrida[3] }], d1: 1, d2: 1 })
     expect(r.stats.strategy).toBe('grouped')
+  })
+
+  describe('radio igual al ancho de la cara: la redondea entera (BLEND_SHRINK)', () => {
+    // Un canto de 2 mm de espesor y 18 de ancho, 352 de largo, con R2 en las dos aristas largas de una cara: las caras
+    // de 2 mm desaparecen enteras (OpenCascade falla con el radio justo).
+    const strip: SolidProps = { op: 'EXTRUDE', profile: [[0, 18, 0], [352, 18, 0], [352, 18, 2], [0, 18, 2]], height: 18, axis: [0, -1, 0] }
+    const edges = [{ at: [176, 0, 0] as Vec3 }, { at: [176, 18, 0] as Vec3 }]
+    const fullRound = 352 * 18 * 2 - 2 * (1 - Math.PI / 4) * 2 * 2 * 352
+
+    it('empalme: sale achicado apenas, sin caras angostas, con el volumen del redondeo completo', () => {
+      const r = run({ op: 'FILLETEDGE', solid: strip, edges, radius: 2 })
+      expect(r.stats.shrink).toBe(BLEND_SHRINK)
+      expect(r.stats.faces).toBe(6) // las dos caras de 2 mm, quitadas
+      expect(Math.abs(r.stats.volume - fullRound) / fullRound).toBeLessThan(1e-4)
+    })
+
+    it('un radio menor sale tal cual (sin achicar)', () => {
+      const r = run({ op: 'FILLETEDGE', solid: strip, edges, radius: 1.5 })
+      expect(r.stats.shrink).toBe(0)
+      expect(r.stats.faces).toBe(8)
+    })
+
+    it('placa de 4 con R2 en dos aristas opuestas: la cara de abajo desaparece', () => {
+      const box: SolidProps = { op: 'BOX', origin: [0, 0, 0], width: 4, depth: 4, height: 4 }
+      const r = run({ op: 'FILLETEDGE', solid: box, edges: [{ at: [2, 0, 0] }, { at: [2, 4, 0] }], radius: 2 })
+      expect(r.stats.shrink).toBe(BLEND_SHRINK)
+      const exact = 64 - 2 * (1 - Math.PI / 4) * 4 * 4
+      expect(Math.abs(r.stats.volume - exact) / exact).toBeLessThan(1e-4)
+    })
+
+    it('chaflán con la distancia igual al ancho de la cara', () => {
+      const r = run({ op: 'CHAMFEREDGE', solid: strip, edges, d1: 2, d2: 2 })
+      const exact = 352 * 18 * 2 - 2 * 0.5 * 2 * 2 * 352
+      expect(Math.abs(r.stats.volume - exact) / exact).toBeLessThan(1e-4)
+    })
   })
 
   it('un radio imposible es un error de FILLETEDGE con su radio', () => {
