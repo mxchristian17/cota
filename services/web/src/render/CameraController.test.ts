@@ -85,3 +85,41 @@ describe('sensibilidad de la órbita (R36)', () => {
     expect(c.orbitRate()).toBeCloseTo((1.5 * Math.PI) / 400, 9)
   })
 })
+
+describe('near/far de la perspectiva', () => {
+  /** Distancia en z (mm) entre dos valores consecutivos de un buffer de 24 bits a la distancia `d` de la cámara. */
+  const depthStep = (c: CameraController, d: number) => {
+    const { near, far } = c.persp
+    return (d * d * (far - near)) / (far * near * 2 ** 24)
+  }
+
+  it('el near sigue la distancia al objetivo: la misma precisión relativa cerca y lejos', () => {
+    const c = new CameraController()
+    c.setSize(800, 600)
+    c.mode = 'persp'
+    for (const r of [50, 2000, 20_000]) {
+      c.viewHeight = 2 * r * Math.tan(((c.persp.fov * Math.PI) / 180) / 2)
+      expect(c.radius).toBeCloseTo(r, 6)
+      expect(c.persp.near).toBeCloseTo(r / 1000, 9)
+      expect(c.persp.far).toBeGreaterThanOrEqual(1_000_000)
+      // Con el near fijo de 0,1 eran 2,4 mm a 2 m y 24 cm a 20 m; ahora una parte en 10⁵ de la distancia.
+      expect(depthStep(c, r) / r).toBeLessThan(1e-4)
+    }
+  })
+
+  it('el objetivo y lo que lo rodea quedan dentro del frustum, aun alejado del todo', () => {
+    const c = new CameraController()
+    c.setSize(800, 600)
+    c.mode = 'persp'
+    c.setView('SWISO')
+    const box = new THREE.Box3(new THREE.Vector3(-300_000, -300_000, 0), new THREE.Vector3(300_000, 300_000, 50_000))
+    c.fitBounds(box)
+    c.persp.updateMatrixWorld(true)
+    for (const x of [box.min.x, box.max.x])
+      for (const y of [box.min.y, box.max.y]) {
+        const ndc = new THREE.Vector3(x, y, 0).project(c.persp)
+        expect(ndc.z).toBeGreaterThan(-1)
+        expect(ndc.z).toBeLessThan(1)
+      }
+  })
+})

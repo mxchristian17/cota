@@ -4,6 +4,14 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.75.0] — 2026-12-15
+
+### Fixed
+- **Depth in perspective views.** The near clipping plane now follows the distance to the view target (1/1000 of it)
+  instead of a fixed 0.1. Seen whole in perspective, a large scene (say 25 m across, with the camera about 30 m away)
+  no longer mixes faces a few millimeters apart: a door 2 mm in front of a panel used to show the panel through it in
+  stripes. Depth precision is now the same at any distance.
+
 ## [2.74.0] — 2026-12-15
 
 ### Changed
