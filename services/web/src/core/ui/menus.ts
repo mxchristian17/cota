@@ -6,14 +6,14 @@
  * **identificador de comando** (y alias), para que al elegir del menú el usuario aprenda el comando
  * equivalente. Al hacer clic ejecuta el comando como si se tecleara en la línea.
  *
- * En cada menú, `§Título` abre una sección y `@zoom`, `@views`, `@toolbars` insertan los submenús propios de
+ * En cada menú, `§Título` abre una sección y `@zoom`, `@views`, `@toolbars`, `@recent` insertan los submenús propios de
  * Vista. Los comandos que sólo fijan una variable de sistema no van en los menús (se escriben, como en
  * el CAD clásico); cualquier otro comando no listado cae en "Otros", así ninguno queda sin acceso.
  */
 export const CATEGORIES: { label: string; names: string[] }[] = [
   {
     label: 'File',
-    names: ['NEW', 'OPEN', 'OPENFOLDER', 'SAVE', 'CLOUD', '§Import / export', 'IMPORT', 'EXPORT', '§Print', 'PAGESETUP', 'PLOT', 'PUBLISH', '§Drawing', 'DWGPROPS', 'UNITS', 'TEMPLATE', 'PURGE', 'LOGIN'],
+    names: ['NEW', 'OPEN', '@recent', 'OPENFOLDER', 'SAVE', 'CLOUD', '§Import / export', 'IMPORT', 'EXPORT', '§Print', 'PAGESETUP', 'PLOT', 'PUBLISH', '§Drawing', 'DWGPROPS', 'UNITS', 'TEMPLATE', 'PURGE', 'LOGIN'],
   },
   { label: 'Edit', names: ['UNDO', 'REDO', '§Clipboard', 'CUTCLIP', 'COPYCLIP', 'COPYBASE', 'PASTECLIP', 'PASTEORIG', '§Selection', 'SELECTALL', 'SELECT', 'SELECTSIMILAR', 'QSELECT', 'ERASE'] },
   {
@@ -64,6 +64,11 @@ export const CATEGORIES: { label: string; names: string[] }[] = [
   { label: 'Help', names: ['WELCOME', 'HELP', 'DOCS', 'TRACEBACK', 'ABOUT'] },
 ]
 
+/** Submenús propios que equivalen a un comando (no se repite como ítem): *File ▸ Open recent* = OPENRECENT. */
+export const SPECIAL_COMMANDS: Record<string, string> = { recent: 'OPENRECENT' }
+
 /** Comandos que figuran en algún menú (para tests). */
-export const MENU_COMMANDS = new Set(CATEGORIES.flatMap((c) => c.names.filter((n) => !n.startsWith('§') && !n.startsWith('@'))))
+export const MENU_COMMANDS = new Set(
+  CATEGORIES.flatMap((c) => c.names.filter((n) => !n.startsWith('§')).flatMap((n) => (n.startsWith('@') ? (SPECIAL_COMMANDS[n.slice(1)] ?? []) : [n]))),
+)
 

@@ -4,6 +4,15 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.72.0] — 2026-12-15
+
+### Added
+- **File › Open recent.** The last drawings you opened or saved, newest first, with their folder and when you
+  worked on them. Click one to open it: one from another folder asks for the browser permission and becomes the
+  working folder, and unsaved changes are asked about first, as with `OPEN`. A file that is no longer there is removed
+  from the list. **Clear recent list** empties it. The list keeps the last 12 drawings, in this browser.
+- `OPENRECENT` does the same from the command line: a numbered list, then the number to open or **Clear**.
+
 ## [2.71.0] — 2026-12-15
 
 ### Performance

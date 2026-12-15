@@ -56,6 +56,28 @@ your drawings and has an **Open from device** button; otherwise the file picker 
 - `.bak` and `.sv$` copies open as an unsaved drawing; `SAVE` writes it as a normal `.cota` file.
 - DWG and DXF files are read in the browser; nothing is uploaded. See [DWG and DXF coverage](../dwg-coverage.md).
 
+## OPENRECENT
+
+Opens one of the last drawings you opened or saved, newest first. **File › Open recent** shows the same list as a
+submenu, with the folder and when you last worked on each drawing.
+
+**Aliases** none · **Menu** File
+
+**Steps**
+
+1. The numbered list is printed: `Number of the drawing to open or [Clear] <1>:`. Type the number, or **Clear** to
+   empty the list.
+2. If the current drawing has unsaved changes, the same question as `OPEN` comes up.
+
+**Notes**
+
+- A drawing enters the list when you save it or open it from the working folder or your account. `.bak` and `.sv$`
+  copies, and a file opened from the device, enter once you save them.
+- A drawing from another folder asks for the browser permission and that folder becomes the working folder.
+- A file that is no longer in its folder is reported and removed from the list. A drawing from your account needs
+  you to be signed in.
+- The list keeps the last 12 drawings, in this browser.
+
 ## SAVE
 
 Saves the drawing: to the working folder, to your account, or as a downloaded `.cota` file.

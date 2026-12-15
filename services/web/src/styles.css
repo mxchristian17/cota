@@ -2052,6 +2052,28 @@ div.lt-row {
   border-top: 1px solid var(--c-line);
   margin-top: var(--sp-1);
 }
+/* File ▸ Open recent: submenú al costado del ítem. */
+.command-subdropdown {
+  margin-top: 0;
+  min-width: 300px;
+  max-width: min(440px, 100vw);
+  z-index: 71;
+}
+.command-submenu.active {
+  background: var(--c-hover);
+}
+.command-submenu-arrow {
+  float: right;
+  margin-left: 8px;
+}
+.command-recent {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.command-recent .command-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .command-dropdown > .command-section:first-child {
   border-top: 0;
   margin-top: 0;

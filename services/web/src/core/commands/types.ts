@@ -305,6 +305,12 @@ export interface AppHooks {
   importFile(): Promise<ImportedModel | null>
   /** OPEN ▸ Device: selector de archivos del sistema (.cota/.dxf/.dwg). */
   openFromDevice(): void
+  /** Dibujos recientes, el más reciente primero. */
+  recentDrawings?(): { name: string; where: string; when: string }[]
+  /** Abre el reciente `i` (0 = el último). */
+  openRecent?(i: number): Promise<void>
+  /** Vacía la lista de recientes. */
+  clearRecent?(): void
   /** Abre la bienvenida: ejemplos, abrir un archivo, primeros comandos. */
   openWelcome?(): void
   /** IMAGE ▸ Reload: selector de los archivos de las imágenes del dibujo. */

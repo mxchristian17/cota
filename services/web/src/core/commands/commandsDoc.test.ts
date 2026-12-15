@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { makeEngine } from '../../test/engineHarness'
-import { CATEGORIES } from '../ui/menus'
+import { CATEGORIES, SPECIAL_COMMANDS } from '../ui/menus'
 import { VARIABLE_COMMANDS } from './registry'
 
 /**
@@ -27,7 +27,9 @@ function menuPlaces(): Map<string, string> {
   const at = new Map<string, string>()
   for (const cat of CATEGORIES) {
     let section = ''
-    for (const n of cat.names) {
+    for (const entry of cat.names) {
+      // `@id`: un ítem propio del menú que equivale a un comando (File › Open recent = OPENRECENT).
+      const n = entry.startsWith('@') ? (SPECIAL_COMMANDS[entry.slice(1)] ?? entry) : entry
       if (n.startsWith('§')) section = n.slice(1)
       else if (!at.has(n)) at.set(n, section ? `${cat.label} › ${section}` : cat.label)
     }
@@ -80,7 +82,8 @@ function commandsMarkdown(): string {
   const done = new Set<string>()
   for (const cat of CATEGORIES) {
     const rows: string[] = []
-    for (const n of cat.names) {
+    for (const entry of cat.names) {
+      const n = entry.startsWith('@') ? (SPECIAL_COMMANDS[entry.slice(1)] ?? entry) : entry
       const c = by.get(n)
       if (!c || done.has(n)) continue
       done.add(n)
