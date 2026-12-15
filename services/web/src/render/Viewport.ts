@@ -43,7 +43,10 @@ import { BASELINE_DROP, attdefText, cssFontStack, fitToWidth, fontMetrics, lineS
 import { entityGrips, type Grip } from '../core/editing/grips'
 import { viewportRing } from '../core/layout/viewport'
 import { evaluateFields, fieldSegments, hasFields, type FieldContext } from '../core/fields/fields'
-import { RANK_ATTR, rankArray, rankScale, rankStep, ranked } from './drawRank'
+import { RANK_ATTR, rankArray, rankScale, rankStep, rankText, ranked } from './drawRank'
+import { chunkShape, type ChunkShape } from './chunkShape'
+import { printMore, printOf, printResult, printStart, type PrintState } from './chunkPrint'
+import { requestIdleWork } from './idleWork'
 import { entityPattern, type LinetypeContext } from '../core/linetype/linetypes'
 import { entityDashes, linetypePaths, type DashResult } from '../core/linetype/dash'
 import { hatchFrame, hatchRegions, hatchRings, hatchStrokesCached, isSolidHatch, to3, type Ring } from '../core/hatch/geometry'
@@ -250,11 +253,127 @@ export const PAPER_COLOR = '#ffffff'
 const FACE_ON_PAPER = '#b8b8b8'
 
 /** Acumuladores de geometría fusionada por material (batching para modelos pesados). */
-interface MeshBatch { pos: number[]; nor: number[]; ranges: { s: number; id: string }[]; n: number }
+interface MeshBatch { pos: LinePositions; ranges: { s: number; id: string }[]; n: number }
 /** Lote de líneas: posiciones ya relativas al origen, tramo de vértices de cada objeto y cantidad. */
 interface LineBatch { pos: LinePositions; ranges: { s: number; id: string }[]; n: number }
 /** Orden de los textos de trazo: encima de todo el dibujo. */
 const TEXT_ORDER = 0.75
+/**
+ * Redibujo por tramos: en un dibujo grande la lista se arma en tramos de objetos consecutivos y un tramo
+ * que no cambió no se vuelve a armar: su parte de cada lote se copia de lo armado antes. Los lotes siguen siendo uno
+ * por clave para todo el dibujo (no hay más objetos en la escena). El tamaño de los tramos, en `chunkShape`.
+ */
+/** Separación de los números de los lotes transparentes entre tramos (ver `seeOrder`): 64 tramos quedan bajo 0,65 (lo elegido va en 1). */
+const CHUNK_SEE = 10_000
+/** Tipos que se dibujan con datos que llegan aparte (mallas del núcleo, texturas, vistas): su tramo se rehace siempre. */
+const CHUNK_VOLATILE = new Set<string>(['SOLID3D', 'MESH3D', 'IMAGE', 'NOTE', 'SHADE', 'VIEWPORT'])
+
+/** Puntos con id (marcas de los POINT, piezas chicas): posiciones ya relativas al origen. */
+interface IdPoints { pos: LinePositions; ids: string[] }
+
+/** Los lotes de un armado, por clase y clave. */
+interface Batches {
+  mesh: Map<string, FaceBatch>
+  edge: Map<string, EdgeBatch>
+  line: Map<string, LineBatch>
+  point: Map<string, PointBatch>
+  /** Recorridos completos (invisibles) de lo que se dibuja con trazos: el pick toma también los huecos. */
+  pick: Map<string, LineBatch>
+  /** Piezas chicas dibujadas como un punto: posiciones, color e id de cada una (para el pick). */
+  lod: Map<string, IdPoints>
+  mark: Map<string, IdPoints>
+  /** Rellenos de sombreados (sólidos visibles; los de patrón, invisibles para el pick). */
+  fill: Map<string, MeshBatch>
+  /** Cajas de selección de los textos. */
+  textPick: Map<string, MeshBatch>
+  /** Flechas de las cotas en lotes. */
+  dimFill: Map<string, MeshBatch>
+}
+
+/** Clases de lote que un tramo puede conservar (las demás son de sólidos y mallas, que se rehacen siempre). */
+type PartKind = 'line' | 'pick' | 'fill' | 'textPick' | 'dimFill' | 'point' | 'mark'
+const PART_KINDS: readonly PartKind[] = ['line', 'pick', 'fill', 'textPick', 'dimFill', 'point', 'mark']
+
+/**
+ * La parte de un tramo en un lote armado, como vistas de los arreglos que quedaron en la placa (sin copia):
+ * posiciones relativas al origen y, según la clase, sus piezas (`ranges`, con `s` del lote: se corren `base`), sus
+ * rangos de orden (`point`) o sus ids (`mark`).
+ */
+interface Part {
+  kind: PartKind
+  key: string
+  pos: Float32Array
+  ranges?: { s: number; id: string }[]
+  base?: number
+  n?: number
+  rank?: Float32Array
+  ids?: string[]
+}
+
+/** Dónde quedó la parte de un tramo en un lote (índices de posiciones, de piezas/rangos/ids y cantidad de vértices). */
+interface PartMark {
+  kind: PartKind
+  key: string
+  p0: number
+  p1: number
+  r0: number
+  r1: number
+  n0: number
+  n1: number
+}
+
+/**
+ * Un tramo armado: su lugar en la lista expandida (`from..to`) y en la que se toma la huella (`kFrom..kTo`: la del
+ * dibujo, o la expandida), su huella (null: todavía no, ver `idleWork`), sus objetos sueltos (grupo), sus etiquetas y
+ * sus partes.
+ */
+interface Chunk {
+  from: number
+  to: number
+  kFrom: number
+  kTo: number
+  print: string | null
+  group: THREE.Group
+  labels: TextLabel[]
+  /** null: no se puede conservar (tiene caras, aristas o piezas chicas de sólidos y mallas). */
+  parts: Part[] | null
+}
+
+type WideLine = { thin: THREE.LineSegments; wide: LineSegments2; mm: number }
+
+/**
+ * Los tramos de un armado: dónde empieza y termina cada uno en la lista expandida y en la de la huella (`src`), su huella
+ * (null si se calcula después) y si se conserva el del armado anterior (`reuse[c]`).
+ */
+interface ChunkPlan {
+  src: Entity[]
+  from: number[]
+  to: number[]
+  kFrom: number[]
+  kTo: number[]
+  prints: (string | null)[]
+  reuse: boolean[]
+}
+
+/**
+ * Dónde empieza en `expanded` lo de cada objeto de `own` (y el final): cada objeto es él mismo, las piezas de su
+ * inserción (llevan su id, seguidas) o nada (capa congelada, bloque vacío). null si no se corresponden.
+ */
+function sourceStarts(own: Entity[], expanded: Entity[]): Int32Array | null {
+  const starts = new Int32Array(own.length + 1)
+  let j = 0
+  for (let k = 0; k < own.length; k++) {
+    starts[k] = j
+    const e = own[k]
+    if (expanded[j] === e) j++
+    else if (e.type === 'INSERT') {
+      const next = own[k + 1]
+      while (j < expanded.length && expanded[j].id === e.id && expanded[j] !== next) j++
+    }
+  }
+  starts[own.length] = j
+  return j === expanded.length ? starts : null
+}
 
 /** Material de un lote: `#rrggbb`, o `#rrggbbaa` si es transparente (se mezcla de verdad con lo de abajo). */
 function paint(hex: string): { color: THREE.Color; transparent?: boolean; opacity?: number } {
@@ -290,7 +409,7 @@ function underlayGrid(g: THREE.GridHelper): THREE.GridHelper {
 }
 
 /** Puntos de los tipos de línea y patrones (elementos de largo 0). */
-interface PointBatch { pos: number[]; rank: number[] }
+interface PointBatch { pos: LinePositions; rank: number[] }
 
 /**
  * Regiones de relleno de un sombreado en triángulos de mundo (regla par-impar con sus agujeros).
@@ -325,7 +444,20 @@ export class Viewport {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly controller = new CameraController()
-  private readonly entityGroup = new THREE.Group()
+  /** Lo dibujado del dibujo. Mientras se arma un tramo apunta a su grupo, que cuelga de `rootGroup`. */
+  private entityGroup = new THREE.Group()
+  private readonly rootGroup = this.entityGroup
+  /** Tramos armados del dibujo grande (vacío si se armó entero) y la clave del contexto con que se armaron. */
+  private chunks: Chunk[] = []
+  private chunkCtx = ''
+  private chunkRev = -1
+  /** Forma de los últimos tramos (para la histéresis de `chunkShape`). */
+  private chunkForm: ChunkShape | null = null
+  /** Lista sobre la que se toman las huellas de los tramos y la que se está armando en los ratos libres. */
+  private printSrc: Entity[] | null = null
+  private printJob: { chunk: Chunk; st: PrintState } | null = null
+  /** Sube con cada `forceRebuild` (REDRAW/REGEN, resultados que llegan aparte): ningún tramo se conserva. */
+  private rebuildEpoch = 0
   /**
    * Resaltado de la selección en los dibujos grandes: lo elegido se dibuja encima de los lotes en vez de rehacerlos (en
    * un ensamble de 48 mil objetos, tocar una pieza tardaba segundos). Ver `syncScene`.
@@ -451,6 +583,8 @@ export class Viewport {
   /** Orden de dibujo de cada objeto (ver drawRank.ts) y el paso de profundidad por rango. */
   private rankOf: (id: string) => number = () => 0
   private rankK = rankStep(1)
+  /** Adelanto de los textos en el orden de dibujo: la cantidad de objetos (ver `rankText`). */
+  private rankTextBase = 0
   /** Esferas envolventes (mundo) por entidad expandida, para el culling espacial del snap. */
   private snapSpheres: { c: THREE.Vector3; r: number }[] | null = null
   private raf = 0
@@ -485,7 +619,7 @@ export class Viewport {
   private readonly fillLight = new THREE.DirectionalLight(0xffffff, 0.35)
   private snapListKey = ''
   /** Líneas con grosor de los layouts (la fina queda para el pick). */
-  private wideLines: { thin: THREE.LineSegments; wide: LineSegments2; mm: number }[] = []
+  private wideLines: WideLine[] = []
   private lineweightZoom = -1
   /** Objetos que se ven pero no se seleccionan (capas congeladas o bloqueadas). */
   private unpickable = new Set<string>()
@@ -647,6 +781,7 @@ export class Viewport {
   /** Fuerza el redibujo/regeneración de la escena en el próximo tick (REDRAW/REGEN). */
   forceRebuild(): void {
     this.lastRevision = -1
+    this.rebuildEpoch++
     this.lastSelectionKey = '\u0000'
   }
 
@@ -1667,7 +1802,7 @@ export class Viewport {
 
   /** Imagen de la vista (PNG, lado mayor ≤ `max` px) para el agente: se dibuja y se lee en el mismo paso. */
   captureImage(max = 1024, frame?: { min: number[]; max: number[] } | null): string {
-    rankScale.value = this.drawOrderOn() ? 1 : 0
+    this.setRankUniforms()
     // Con cajas de contexto la imagen las encuadra; la vista del usuario vuelve a como estaba.
     const saved = frame ? this.getCamera() : null
     if (frame) this.controller.fitBounds(new THREE.Box3(new THREE.Vector3(...frame.min), new THREE.Vector3(...frame.max)), 1.05)
@@ -2614,7 +2749,7 @@ export class Viewport {
     const pos = [...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]]
     if (pick) {
       pick.ranges.push({ s: pick.n, id: e.id })
-      pick.pos.push(...pos)
+      pick.pos.flat(pos)
       pick.n += 6
       return
     }
@@ -2836,9 +2971,6 @@ export class Viewport {
     this.brepRenders.frame()
     this.classifyLod(entities)
     this.lodBucket = this.lodBucketKey()
-    this.disposeGroup(this.entityGroup)
-    this.clearDimLabels()
-    this.clearTextLabels()
     const layerMap = new Map(layers.map((l) => [l.id, l]))
     // Orden de dibujo, como el CAD clásico: el de la lista (lo que va después, encima). Cada vértice lleva el rango de
     // su objeto y el shader lo acerca a la cámara (drawRank.ts), así el orden no depende del lote. Los textos van
@@ -2849,8 +2981,14 @@ export class Viewport {
     const order = new Map<string, { o: number; i: number }>()
     entities.forEach((e, i) => order.set(e.id, { o: isBody(e) ? 0 : (e.type === 'TEXT' || e.type === 'ATTDEF' ? n : 0) + i + 1, i }))
     const top = 2 * n + 2
-    this.rankOf = (id) => order.get(id)?.o ?? 0
+    // En los vértices, los textos llevan `i + 1` como los demás y su adelanto (+n) lo suma la uniforme `rankText` de sus
+    // lotes: un lote armado sigue valiendo si se agregan objetos. El pick sigue prefiriendo los textos (`o`).
+    this.rankOf = (id) => {
+      const o = order.get(id)?.o ?? 0
+      return o > n ? o - n : o
+    }
     this.rankK = rankStep(top)
+    this.rankTextBase = n
     this.pickOrder = order
     /** Asigna el orden a lo que `buildEntity` acaba de agregar. */
     const individual = (e: Entity): void => {
@@ -2869,22 +3007,18 @@ export class Viewport {
     // Batches por material (clave = color): fusionan la geometría estática (no seleccionada) para bajar
     // de miles de draw calls a unas pocas decenas → orbit fluido en modelos pesados. `ranges` mapea
     // cada tramo de vértices a su entityId (para el pick).
-    const meshB = new Map<string, FaceBatch>()
-    const edgeB = new Map<string, EdgeBatch>()
-    const lineB = new Map<string, LineBatch>()
-    const pointB = new Map<string, PointBatch>()
-    /** Recorridos completos (invisibles) de lo que se dibuja con trazos: el pick toma también los huecos. */
-    const pickB = new Map<string, LineBatch>()
-    /** Piezas chicas dibujadas como un punto: posiciones, color e id de cada una (para el pick). */
-    const lodB = new Map<string, { pos: number[]; ids: string[] }>()
+    // Objetos de piezas importadas dibujadas (candidatas al refinado), de todos los tramos armados.
     const drawnBreps: Entity[] = []
-    const markB = new Map<string, { pos: number[]; ids: string[] }>()
-    /** Rellenos de sombreados (sólidos visibles; los de patrón, invisibles para el pick). */
-    const fillB = new Map<string, MeshBatch>()
-    /** Cajas de selección de los textos. */
-    const textPickB = new Map<string, MeshBatch>()
-    /** Flechas de las cotas en lotes. */
-    const dimFillB = new Map<string, MeshBatch>()
+    // Lo que se puede elegir lo decide la capa del objeto del dibujo: una inserción, por la suya (como el CAD clásico), no
+    // por las de sus piezas, que al desarmarla para dibujar llevan su id. Con una sola pieza en una capa apagada o
+    // bloqueada, la inserción entera quedaba sin poder elegirse aunque se vieran sus otras piezas.
+    this.unpickable = new Set(own.filter((e) => !layerEditable(layerMap.get(e.layer))).map((e) => e.id))
+    /**
+     * Arma los lotes de `entities[from..to)` en `this.entityGroup` (todo el dibujo, o un tramo en su grupo).
+     * `seq0`: primer número de los lotes transparentes, para que sigan el orden de la lista entre tramos.
+     */
+    const span = (from: number, to: number, seq0: number, bs: Batches): void => {
+    const { mesh: meshB, edge: edgeB, line: lineB, point: pointB, pick: pickB, lod: lodB, mark: markB, fill: fillB, textPick: textPickB, dimFill: dimFillB } = bs
     const ltCtx = this.data?.linetypes
     const layerOf = (id: string) => layerMap.get(id)
     const getMesh = (k: string): FaceBatch => { let b = meshB.get(k); if (!b) { b = { parts: [], ranges: [], n: 0, verts: 0 }; meshB.set(k, b) } return b }
@@ -2893,26 +3027,22 @@ export class Viewport {
     const coords = new Coords()
     const { x: ox, y: oy, z: oz } = this.origin
     const getLine = (m: Map<string, LineBatch>, k: string): LineBatch => { let b = m.get(k); if (!b) { b = { pos: new LinePositions(ox, oy, oz), ranges: [], n: 0 }; m.set(k, b) } return b }
-    const getPoints = (m: Map<string, PointBatch>, k: string): PointBatch => { let b = m.get(k); if (!b) { b = { pos: [], rank: [] }; m.set(k, b) } return b }
+    const getPoints = (m: Map<string, PointBatch>, k: string): PointBatch => { let b = m.get(k); if (!b) { b = { pos: new LinePositions(ox, oy, oz), rank: [] }; m.set(k, b) } return b }
     const bgHex = '#' + this.bgColor.getHexString()
     // Grosor de capa (mm; 0 = Default, 0.25 mm) en los layouts y, con LWDISPLAY, en el modelo.
     const lwShown = !!(this.data?.lwUnitsPerMm || this.data?.lwPxPerMm)
     const lwKey = (l: Layer | undefined, own?: number): string => (lwShown ? `|${(own !== undefined && own >= 0 ? own : l?.lineWeight) || 0.25}` : '')
-    this.wideLines = []
     // Transparentes: un lote por tramo seguido del mismo color, en el orden de dibujo; se pintan después de lo opaco y
     // la profundidad (rango) decide qué queda encima.
-    let seeSeq = 0
+    let seeSeq = seq0
     let seeLast = ''
     const seeOrder = (k: string): string => {
       if (k !== seeLast) [seeSeq, seeLast] = [seeSeq + 1, k]
       return String(seeSeq * 1e-6)
     }
 
-    // Lo que se puede elegir lo decide la capa del objeto del dibujo: una inserción, por la suya (como el CAD clásico), no
-    // por las de sus piezas, que al desarmarla para dibujar llevan su id. Con una sola pieza en una capa apagada o
-    // bloqueada, la inserción entera quedaba sin poder elegirse aunque se vieran sus otras piezas.
-    this.unpickable = new Set(own.filter((e) => !layerEditable(layerMap.get(e.layer))).map((e) => e.id))
-    for (const e of entities) {
+    for (let ix = from; ix < to; ix++) {
+      const e = entities[ix]
       try {
         const layer = layerMap.get(e.layer)
         if (!layerVisible(layer)) continue
@@ -2923,7 +3053,7 @@ export class Viewport {
           // Su caja de selección va a un lote invisible (una sola malla para miles de textos).
           const k = `0|${colorHex}|pick`
           let b = textPickB.get(k)
-          if (!b) textPickB.set(k, (b = { pos: [], nor: [], ranges: [], n: 0 }))
+          if (!b) textPickB.set(k, (b = { pos: new LinePositions(ox, oy, oz), ranges: [], n: 0 }))
           const t = e.type === 'TEXT' ? e : { id: e.id, type: 'TEXT' as const, layer: e.layer, props: attdefText(e.props) }
           // Con la fuente de un trazo, sus trazos van a un lote de líneas encima del dibujo (como los textos con fuente,
           // que se ven por encima de todo) y de las máscaras.
@@ -2943,9 +3073,9 @@ export class Viewport {
           if (tri.length) {
             const k = `0|${colorHex}|solid`
             let b = dimFillB.get(k)
-            if (!b) dimFillB.set(k, (b = { pos: [], nor: [], ranges: [], n: 0 }))
+            if (!b) dimFillB.set(k, (b = { pos: new LinePositions(ox, oy, oz), ranges: [], n: 0 }))
             b.ranges.push({ s: b.n, id: e.id })
-            for (let i = 0; i < tri.length; i++) b.pos.push(tri[i])
+            b.pos.flat(tri)
             b.n += tri.length / 3
           }
           continue
@@ -2974,7 +3104,7 @@ export class Viewport {
         if (e.type === 'POINT') {
           const k = `${ro}|${colorHex}`
           let b = markB.get(k)
-          if (!b) markB.set(k, (b = { pos: [], ids: [] }))
+          if (!b) markB.set(k, (b = { pos: new LinePositions(ox, oy, oz), ids: [] }))
           b.pos.push(...e.props.position)
           b.ids.push(e.id)
           continue
@@ -2984,7 +3114,7 @@ export class Viewport {
           const sig = sizeSignature(e)!
           const k = `${ro}|${colorHex}`
           let b = lodB.get(k)
-          if (!b) lodB.set(k, (b = { pos: [], ids: [] }))
+          if (!b) lodB.set(k, (b = { pos: new LinePositions(ox, oy, oz), ids: [] }))
           b.pos.push(sig.c[0], sig.c[1], sig.c[2])
           b.ids.push(e.id)
           continue
@@ -3087,9 +3217,9 @@ export class Viewport {
             // Una máscara (WIPEOUT) se rellena con el color del fondo: tapa lo de las capas de abajo.
             const k = e.props.wipeout ? `${ro}|${bgHex}|mask` : isSolidHatch(e.props) ? `${hro('f')}|${hex}|solid` : `${ro}|${colorHex}|pick`
             let b = fillB.get(k)
-            if (!b) fillB.set(k, (b = { pos: [], nor: [], ranges: [], n: 0 }))
+            if (!b) fillB.set(k, (b = { pos: new LinePositions(ox, oy, oz), ranges: [], n: 0 }))
             b.ranges.push({ s: b.n, id: e.id })
-            for (let i = 0; i < tris.length; i++) b.pos.push(tris[i])
+            b.pos.flat(tris)
             b.n += tris.length / 3
           }
           continue
@@ -3152,28 +3282,38 @@ export class Viewport {
         console.warn(`Cota: no se pudo construir la entidad ${e.id} (${e.type}); se omite.`, err)
       }
     }
+    }
 
-    if (showMesh) for (const [k, b] of meshB) this.addMeshBatch(b, k)
-    if (showEdges) for (const [k, b] of edgeB) this.addLineBatch({ pos: joinParts(b.parts, b.n * 3), ranges: b.ranges, n: b.n }, k)
-    for (const [k, b] of lineB) this.addLineBatch(b, k)
-    for (const [k, b] of pointB) this.addPointBatch(b, k)
-    for (const [k, b] of pickB) this.addLineBatch(b, k, true)
-    for (const [k, b] of fillB) this.addFillBatch(b, k)
-    for (const [k, b] of textPickB) this.addFillBatch(b, k, false)
-    for (const [k, b] of dimFillB) this.addFillBatch(b, k, false)
-    for (const [k, b] of lodB) this.addLodPoints(b, k)
+    const bs: Batches = { mesh: new Map(), edge: new Map(), line: new Map(), point: new Map(), pick: new Map(), lod: new Map(), mark: new Map(), fill: new Map(), textPick: new Map(), dimFill: new Map() }
+    const plan = this.chunkPlan(entities, own, selection, layers)
+    let marks: (PartMark[] | null)[] = []
+    if (plan) marks = this.buildChunks(plan, bs, span)
+    else {
+      this.disposeGroup(this.entityGroup)
+      this.clearDimLabels()
+      this.clearTextLabels()
+      this.chunks = []
+      span(0, n, 0, bs)
+    }
+    this.wideLines = []
+    const placed = this.commitBatches(bs, showMesh, showEdges)
+    this.printJob = null
+    this.printSrc = plan?.src ?? null
+    if (plan) {
+      this.keepParts(marks, placed)
+      if (plan.prints.includes(null)) requestIdleWork()
+    }
     this.drawnBreps = drawnBreps
     this.refineSig = ''
-    for (const [k, b] of markB) this.addPointMarks(b, k)
   }
 
   /** POINT: su marca según PDMODE, del tamaño de PDSIZE (se ajusta al zoom en `updateLineweights`). */
-  private addPointMarks(b: { pos: number[]; ids: string[] }, key: string): void {
+  private addPointMarks(b: { pos: Float32Array; ids: string[] }, key: string): void {
     const [ro, colorHex] = key.split('|')
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', this.local(b.pos))
+    g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3))
     g.setAttribute(RANK_ATTR, new THREE.BufferAttribute(Float32Array.from(b.ids, (id) => this.rankOf(id)), 1))
-    const mat = ranked(new THREE.PointsMaterial({ color: new THREE.Color(colorHex), size: this.pointMarkPx(), sizeAttenuation: false, map: pointMarkTexture(sysvars.PDMODE), transparent: true, alphaTest: 0.35 }), this.rankK)
+    const mat = ranked(new THREE.PointsMaterial({ color: new THREE.Color(colorHex), size: this.pointMarkPx(), sizeAttenuation: false, map: pointMarkTexture(sysvars.PDMODE), transparent: true, alphaTest: 0.35 }))
     const pts = new THREE.Points(g, mat)
     pts.renderOrder = Number(ro)
     pts.userData.pointIds = b.ids
@@ -3190,15 +3330,21 @@ export class Viewport {
   }
 
   /** Piezas chicas: 2 px, seleccionables (el pick resuelve el id por el índice del punto). */
-  private addLodPoints(b: { pos: number[]; ids: string[] }, key: string): void {
+  private addLodPoints(b: { pos: Float32Array; ids: string[] }, key: string): void {
     const [ro, colorHex] = key.split('|')
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', this.local(b.pos))
+    g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3))
     g.setAttribute(RANK_ATTR, new THREE.BufferAttribute(Float32Array.from(b.ids, (id) => this.rankOf(id)), 1))
-    const pts = new THREE.Points(g, ranked(new THREE.PointsMaterial({ color: new THREE.Color(colorHex), size: 3, sizeAttenuation: false }), this.rankK))
+    const pts = new THREE.Points(g, ranked(new THREE.PointsMaterial({ color: new THREE.Color(colorHex), size: 3, sizeAttenuation: false })))
     pts.renderOrder = Number(ro)
     pts.userData.pointIds = b.ids
     this.entityGroup.add(pts)
+  }
+
+  /** Uniformes comunes del orden de dibujo para este viewport: el paso en planta (0 en 3D) y el adelanto de los textos. */
+  private setRankUniforms(): void {
+    rankScale.value = this.drawOrderOn() ? this.rankK : 0
+    rankText.value = this.rankTextBase
   }
 
   /** Balde de zoom para reclasificar (cada 25 % de cambio; en perspectiva también al mover la cámara). */
@@ -3211,6 +3357,302 @@ export class Viewport {
     return `${z}|${Math.round(p.x / step)},${Math.round(p.y / step)},${Math.round(p.z / step)}`
   }
 
+  /**
+   * Plan del redibujo por tramos, o null si se arma entero: dibujo chico o con la selección en los lotes.
+   * La huella de un tramo se toma sobre los objetos del dibujo (una inserción, no sus piezas) si se corresponden con la
+   * lista expandida y los bloques no pesan más que el dibujo (sus definiciones van en el contexto); si no, sobre la
+   * expandida. Un tramo se conserva si empieza y termina donde antes, con la misma huella (ids y contenido) y el mismo
+   * contexto, y no tiene tipos que dependan de datos que llegan aparte (`CHUNK_VOLATILE`). Si cambió el contador del
+   * dibujo pero ninguna huella, el cambio fue de otra cosa (estilos, tablas, variables): se rehace todo. Si no se puede
+   * conservar ninguno (contexto nuevo, primer armado), las huellas se toman después, en los ratos libres (`idleWork`).
+   */
+  private chunkPlan(entities: Entity[], own: Entity[], selection: Set<string>, layers: Layer[]): ChunkPlan | null {
+    const n = entities.length
+    if (n <= BIG_DRAWING || selection.size) return null
+    const d = this.data
+    let starts: Int32Array | null = null
+    if (own !== entities && own.length) {
+      let blockItems = 0
+      for (const blk of d?.blocks ?? []) blockItems += blk.entities?.length ?? 0
+      if (blockItems <= own.length) starts = sourceStarts(own, entities)
+    }
+    const src = starts ? own : entities
+    // Tramos de la lista de la huella de unos `size` objetos expandidos cada uno (potencia de 2).
+    const form = chunkShape(n, starts ? src.length : null, this.chunkForm)
+    const { size, step } = form
+    this.chunkForm = form
+    const ctx = [
+      size,
+      step,
+      starts ? printOf(d?.blocks) : '-',
+      this.visualStyle,
+      this.origin.x,
+      this.origin.y,
+      this.origin.z,
+      this.bgColor.getHexString(),
+      this.width,
+      this.height,
+      d?.lwUnitsPerMm ?? '',
+      d?.lwPxPerMm ?? '',
+      d?.annoScale ?? '',
+      d?.attdisp ?? '',
+      this.lastFieldsKey,
+      printOf(layers),
+      printOf(d?.linetypes),
+      printOf(sysvars),
+      this.rebuildEpoch,
+    ].join('|')
+    const count = Math.ceil(src.length / step)
+    const plan: ChunkPlan = { src, from: [], to: [], kFrom: [], kTo: [], prints: [], reuse: [] }
+    const prev = this.chunks
+    const same = ctx === this.chunkCtx && prev.length > 0
+    let changed = prev.length !== count
+    let pending = false
+    for (let c = 0; c < count; c++) {
+      const kFrom = c * step
+      const kTo = Math.min(src.length, kFrom + step)
+      const from = starts ? starts[kFrom] : kFrom
+      const to = starts ? starts[kTo] : kTo
+      plan.from.push(from)
+      plan.to.push(to)
+      plan.kFrom.push(kFrom)
+      plan.kTo.push(kTo)
+      const old = prev[c]
+      const comparable = same && !!old && old.print !== null && old.from === from && old.to === to && old.kFrom === kFrom && old.kTo === kTo
+      if (!comparable) {
+        // Se rehace: su huella, después (no hay con qué compararla ahora).
+        changed = true
+        pending ||= same && !!old && old.print === null
+        plan.prints.push(null)
+        plan.reuse.push(false)
+        continue
+      }
+      const st = printStart(kFrom, kTo)
+      printMore(src, st)
+      const print = printResult(st)
+      plan.prints.push(print)
+      if (old.print !== print) changed = true
+      let keep = !!old.parts && old.print === print
+      for (let i = from; keep && i < to; i++) if (CHUNK_VOLATILE.has(entities[i].type)) keep = false
+      plan.reuse.push(keep)
+    }
+    if (!changed && !pending && this.lastRevision !== this.chunkRev) plan.reuse.fill(false)
+    this.chunkCtx = ctx
+    this.chunkRev = this.lastRevision
+    return plan
+  }
+
+  /**
+   * Toma en los ratos libres las huellas de los tramos que quedaron sin ella, en `budgetMs`. El store lo
+   * llama con la copia para deshacer (cuando el dibujo está quieto y no hay un comando en curso: nada cambia las
+   * entidades). true si no queda nada; también si llegó un cambio que todavía no se dibujó (el armado que viene vuelve a
+   * pedirlo).
+   */
+  idleWork(budgetMs: number): boolean {
+    const src = this.printSrc
+    if (!src || !this.chunks.length) return true
+    if (!this.data || this.data.revision !== this.lastRevision || this.lastRevision !== this.chunkRev) return true
+    const end = performance.now() + budgetMs
+    for (;;) {
+      if (!this.printJob) {
+        const chunk = this.chunks.find((c) => c.print === null)
+        if (!chunk) return true
+        this.printJob = { chunk, st: printStart(chunk.kFrom, chunk.kTo) }
+      }
+      const job = this.printJob
+      while (!printMore(src, job.st, 256)) if (performance.now() >= end) return false
+      job.chunk.print = printResult(job.st)
+      this.printJob = null
+      if (performance.now() >= end) return !this.chunks.some((c) => c.print === null)
+    }
+  }
+
+  /**
+   * Arma el dibujo por tramos en los lotes `bs`, en orden: un tramo que se conserva copia su parte de cada
+   * lote (ya relativa al origen) y sus objetos sueltos quedan; los demás se arman con `span`, sus objetos sueltos en su
+   * grupo. Libera los lotes anteriores (se crean de nuevo, juntos) y lo de los tramos que cambiaron. Devuelve dónde
+   * quedó cada tramo en los lotes (null si no se puede conservar), para guardar sus partes al crearlos.
+   */
+  private buildChunks(plan: ChunkPlan, bs: Batches, span: (from: number, to: number, seq0: number, bs: Batches) => void): (PartMark[] | null)[] {
+    const root = this.rootGroup
+    const prev = this.chunks
+    if (!prev.length) {
+      // Lo anterior se armó entero (o no había nada): se libera todo.
+      this.disposeGroup(root)
+      this.clearDimLabels()
+      this.clearTextLabels()
+    } else {
+      // Se van los lotes (hijos sueltos del grupo del dibujo) y los grupos de los tramos que no se conservan.
+      const stale = new THREE.Group()
+      const kept: THREE.Object3D[] = []
+      for (const o of root.children) {
+        const c = o.userData.chunk as number | undefined
+        if (c !== undefined && plan.reuse[c]) kept.push(o)
+        else {
+          stale.children.push(o)
+          o.parent = stale
+        }
+      }
+      root.children = kept
+      this.disposeGroup(stale)
+      // Las etiquetas que no son de un tramo conservado se van (también las que sumó algo armado aparte del dibujo).
+      const keptLabels = new Set<TextLabel>()
+      for (let c = 0; c < prev.length; c++) if (plan.reuse[c]) for (const l of prev[c].labels) keptLabels.add(l)
+      for (const l of this.textLabels) if (!keptLabels.has(l)) l.el?.remove()
+    }
+    const next: Chunk[] = []
+    const marks: (PartMark[] | null)[] = []
+    const labels: TextLabel[] = []
+    for (let c = 0; c < plan.prints.length; c++) {
+      const from = plan.from[c]
+      const to = plan.to[c]
+      const before = this.batchSizes(bs)
+      const heavy = this.heavyCount(bs)
+      let chunk: Chunk
+      if (plan.reuse[c]) {
+        chunk = prev[c]
+        chunk.print = plan.prints[c]
+        this.replayParts(chunk.parts!, bs)
+      } else {
+        const group = new THREE.Group()
+        group.userData.chunk = c
+        this.entityGroup = group
+        this.textLabels = []
+        try {
+          span(from, to, c * CHUNK_SEE, bs)
+        } finally {
+          this.entityGroup = root
+        }
+        chunk = { from, to, kFrom: plan.kFrom[c], kTo: plan.kTo[c], print: plan.prints[c], group, labels: this.textLabels, parts: null }
+        root.add(group)
+      }
+      marks.push(this.heavyCount(bs) === heavy ? this.partMarks(bs, before) : null)
+      next.push(chunk)
+      for (const l of chunk.labels) labels.push(l)
+    }
+    root.children.sort((a, b) => (a.userData.chunk ?? 0) - (b.userData.chunk ?? 0))
+    this.chunks = next
+    this.textLabels = labels
+    return marks
+  }
+
+  /** Lo que llevan los lotes de sólidos y mallas (caras, aristas, piezas chicas): un tramo que les suma no se conserva. */
+  private heavyCount(bs: Batches): number {
+    let k = 0
+    for (const b of bs.mesh.values()) k += b.n
+    for (const b of bs.edge.values()) k += b.n
+    for (const b of bs.lod.values()) k += b.ids.length
+    return k
+  }
+
+  /** Tamaño de cada lote que un tramo puede conservar: posiciones, piezas (o rangos, o ids) y vértices. */
+  private batchSizes(bs: Batches): Map<string, [number, number, number]> {
+    const out = new Map<string, [number, number, number]>()
+    for (const kind of PART_KINDS) {
+      if (kind === 'point') for (const [k, b] of bs.point) out.set(`${kind} ${k}`, [b.pos.length, b.rank.length, 0])
+      else if (kind === 'mark') for (const [k, b] of bs.mark) out.set(`${kind} ${k}`, [b.pos.length, b.ids.length, 0])
+      else for (const [k, b] of this.rangedBatches(bs, kind)) out.set(`${kind} ${k}`, [b.pos.length, b.ranges.length, b.n])
+    }
+    return out
+  }
+
+  private rangedBatches(bs: Batches, kind: Exclude<PartKind, 'point' | 'mark'>): Map<string, LineBatch | MeshBatch> {
+    return kind === 'line' ? bs.line : kind === 'pick' ? bs.pick : kind === 'fill' ? bs.fill : kind === 'textPick' ? bs.textPick : bs.dimFill
+  }
+
+  /** Lo que un tramo sumó a cada lote desde `before` (ver `batchSizes`). */
+  private partMarks(bs: Batches, before: Map<string, [number, number, number]>): PartMark[] {
+    const out: PartMark[] = []
+    for (const [kk, [p1, r1, n1]] of this.batchSizes(bs)) {
+      const [p0, r0, n0] = before.get(kk) ?? [0, 0, 0]
+      if (p1 === p0 && r1 === r0) continue
+      const at = kk.indexOf(' ')
+      out.push({ kind: kk.slice(0, at) as PartKind, key: kk.slice(at + 1), p0, p1, r0, r1, n0, n1 })
+    }
+    return out
+  }
+
+  /** Copia a los lotes las partes de un tramo que se conserva, en el orden en que se armaron. */
+  private replayParts(parts: Part[], bs: Batches): void {
+    const { x: ox, y: oy, z: oz } = this.origin
+    for (const p of parts) {
+      if (p.kind === 'point') {
+        let b = bs.point.get(p.key)
+        if (!b) bs.point.set(p.key, (b = { pos: new LinePositions(ox, oy, oz), rank: [] }))
+        b.pos.raw(p.pos)
+        for (const r of p.rank!) b.rank.push(r)
+      } else if (p.kind === 'mark') {
+        let b = bs.mark.get(p.key)
+        if (!b) bs.mark.set(p.key, (b = { pos: new LinePositions(ox, oy, oz), ids: [] }))
+        b.pos.raw(p.pos)
+        for (const id of p.ids!) b.ids.push(id)
+      } else {
+        const m = this.rangedBatches(bs, p.kind)
+        let b = m.get(p.key)
+        if (!b) m.set(p.key, (b = { pos: new LinePositions(ox, oy, oz), ranges: [], n: 0 }))
+        b.pos.raw(p.pos)
+        const shift = b.n - p.base!
+        for (const r of p.ranges!) b.ranges.push({ s: r.s + shift, id: r.id })
+        b.n += p.n!
+      }
+    }
+  }
+
+  /**
+   * Crea los objetos de los lotes, en el orden de siempre, y devuelve los arreglos que quedaron en la placa por clase y
+   * clave (`clase clave`), para que cada tramo guarde su parte como vista.
+   */
+  private commitBatches(bs: Batches, showMesh: boolean, showEdges: boolean): Map<string, { pos: Float32Array; rank?: Float32Array; ranges?: LineBatch['ranges']; ids?: string[] }> {
+    const out = new Map<string, { pos: Float32Array; rank?: Float32Array; ranges?: LineBatch['ranges']; ids?: string[] }>()
+    const ranged = (kind: PartKind, k: string, b: LineBatch | MeshBatch) => {
+      const v = { pos: b.pos.view(), ranges: b.ranges, n: b.n }
+      out.set(`${kind} ${k}`, v)
+      return v
+    }
+    if (showMesh) for (const [k, b] of bs.mesh) this.addMeshBatch(b, k)
+    if (showEdges) for (const [k, b] of bs.edge) this.addLineBatch({ pos: joinParts(b.parts, b.n * 3), ranges: b.ranges, n: b.n }, k)
+    for (const [k, b] of bs.line) this.addLineBatch(ranged('line', k, b), k)
+    for (const [k, b] of bs.point) {
+      const v = { pos: b.pos.view(), rank: Float32Array.from(b.rank) }
+      out.set(`point ${k}`, v)
+      this.addPointBatch(v, k)
+    }
+    for (const [k, b] of bs.pick) this.addLineBatch(ranged('pick', k, b), k, true)
+    for (const [k, b] of bs.fill) this.addFillBatch(ranged('fill', k, b), k)
+    for (const [k, b] of bs.textPick) this.addFillBatch(ranged('textPick', k, b), k, false, true)
+    for (const [k, b] of bs.dimFill) this.addFillBatch(ranged('dimFill', k, b), k, false)
+    for (const [k, b] of bs.lod) this.addLodPoints({ pos: b.pos.view(), ids: b.ids }, k)
+    for (const [k, b] of bs.mark) {
+      const v = { pos: b.pos.view(), ids: b.ids }
+      out.set(`mark ${k}`, v)
+      this.addPointMarks(v, k)
+    }
+    return out
+  }
+
+  /** Guarda en cada tramo sus partes como vistas de lo que quedó en la placa (`commitBatches`), sin copiarlas. */
+  private keepParts(marks: (PartMark[] | null)[], placed: ReturnType<Viewport['commitBatches']>): void {
+    this.chunks.forEach((chunk, c) => {
+      const ms = marks[c]
+      if (!ms) {
+        chunk.parts = null
+        return
+      }
+      chunk.parts = ms.map((m) => {
+        const v = placed.get(`${m.kind} ${m.key}`)!
+        const part: Part = { kind: m.kind, key: m.key, pos: v.pos.subarray(m.p0, m.p1) }
+        if (m.kind === 'point') part.rank = v.rank!.subarray(m.r0, m.r1)
+        else if (m.kind === 'mark') part.ids = v.ids!.slice(m.r0, m.r1)
+        else {
+          part.ranges = v.ranges!.slice(m.r0, m.r1)
+          part.base = m.n0
+          part.n = m.n1 - m.n0
+        }
+        return part
+      })
+    })
+  }
+
   /** Rango de dibujo constante para un objeto armado aparte (seleccionado, cota, imagen…). */
   private rankObject(o: THREE.Object3D, r: number): void {
     const m = o as THREE.Mesh
@@ -3218,23 +3660,23 @@ export class Viewport {
     if (o instanceof LineSegments2) {
       const n = (m.geometry as THREE.InstancedBufferGeometry).instanceCount
       if (Number.isFinite(n) && n > 0) m.geometry.setAttribute('instanceRank', new THREE.InstancedBufferAttribute(new Float32Array(n).fill(r), 1))
-      ranked(m.material, this.rankK, true)
+      ranked(m.material, true)
       return
     }
     const count = m.geometry.getAttribute('position')?.count ?? 0
     if (!count) return
     m.geometry.setAttribute(RANK_ATTR, new THREE.BufferAttribute(new Float32Array(count).fill(r), 1))
-    ranked(m.material, this.rankK)
+    ranked(m.material)
   }
 
   /** Puntos de los tipos de línea/patrones: 1 px fijo (como el punto del CAD clásico), no seleccionables. */
-  private addPointBatch(b: PointBatch, key: string): void {
+  private addPointBatch(b: { pos: Float32Array; rank: Float32Array }, key: string): void {
     if (!b.pos.length) return
     const [ro, colorHex] = key.split('|')
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', this.local(b.pos))
-    g.setAttribute(RANK_ATTR, new THREE.BufferAttribute(Float32Array.from(b.rank), 1))
-    const pts = new THREE.Points(g, ranked(new THREE.PointsMaterial({ ...paint(colorHex), size: 1, sizeAttenuation: false }), this.rankK))
+    g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3))
+    g.setAttribute(RANK_ATTR, new THREE.BufferAttribute(b.rank, 1))
+    const pts = new THREE.Points(g, ranked(new THREE.PointsMaterial({ ...paint(colorHex), size: 1, sizeAttenuation: false })))
     pts.renderOrder = Number(ro)
     pts.raycast = () => {} // el pick lo resuelve el recorrido invisible
     this.entityGroup.add(pts)
@@ -3244,15 +3686,15 @@ export class Viewport {
    * Relleno de sombreados: `solid` se ve; `pick` es invisible y sólo sirve para seleccionar un
    * sombreado haciendo clic dentro. Ambos pierden contra las líneas cercanas al cursor (`lowPick`).
    */
-  private addFillBatch(b: MeshBatch, key: string, lowPick = true): void {
+  private addFillBatch(b: { pos: Float32Array; ranges: MeshBatch['ranges'] }, key: string, lowPick = true, text = false): void {
     if (!b.pos.length) return
     const [ro, colorHex, kind] = key.split('|')
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', this.local(b.pos))
+    g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3))
     g.setAttribute(RANK_ATTR, new THREE.BufferAttribute(rankArray(b.pos.length / 3, b.ranges, this.rankOf), 1))
     const visible = kind === 'solid' || kind === 'mask'
     // Un relleno o una máscara tapa lo que va antes en el orden de dibujo, aunque esté en el mismo plano.
-    const mesh = new THREE.Mesh(g, ranked(new THREE.MeshBasicMaterial({ ...paint(colorHex), side: THREE.DoubleSide, visible }), this.rankK))
+    const mesh = new THREE.Mesh(g, ranked(new THREE.MeshBasicMaterial({ ...paint(colorHex), side: THREE.DoubleSide, visible }), false, text))
     mesh.userData.ranges = b.ranges
     mesh.userData.rangeKind = 'mesh'
     if (lowPick) mesh.userData.lowPick = true
@@ -3298,7 +3740,6 @@ export class Viewport {
         flat
           ? new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex), side: THREE.DoubleSide, ...FACE_OFFSET }) // estilo hidden: sin luz
           : new THREE.MeshStandardMaterial({ color: new THREE.Color(colorHex), metalness: 0.1, roughness: 0.75, side: THREE.DoubleSide, ...FACE_OFFSET }),
-        this.rankK,
       ),
     )
     mesh.userData.ranges = b.ranges
@@ -3315,13 +3756,15 @@ export class Viewport {
   private addLineBatch(b: LineBatch | { pos: Float32Array; ranges: LineBatch['ranges']; n: number }, key: string, pickOnly = false): void {
     if (b.pos.length === 0) return
     const [ro, colorHex, lw] = key.split('|')
+    // Los trazos de los textos van encima de todo: suman el adelanto común de los textos.
+    const text = ro === String(TEXT_ORDER)
     // Los tramos ya juntados (Float32Array) vienen relativos al origen; las listas, en coordenadas del dibujo.
     const pos = b.pos instanceof Float32Array ? b.pos : b.pos.view()
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     const rk = rankArray(pos.length / 3, b.ranges, this.rankOf)
     g.setAttribute(RANK_ATTR, new THREE.BufferAttribute(rk, 1))
-    const seg = new THREE.LineSegments(g, ranked(new THREE.LineBasicMaterial({ ...paint(colorHex), visible: !pickOnly }), this.rankK))
+    const seg = new THREE.LineSegments(g, ranked(new THREE.LineBasicMaterial({ ...paint(colorHex), visible: !pickOnly }), false, text))
     seg.userData.ranges = b.ranges
     seg.userData.rangeKind = 'line'
     seg.renderOrder = Number(ro)
@@ -3336,7 +3779,7 @@ export class Viewport {
       // Línea con grosor (en píxeles según el zoom): se ve en lugar de la fina, que queda para el pick.
       const wg = new LineSegmentsGeometry().setPositions(pos)
       wg.setAttribute('instanceRank', new THREE.InstancedBufferAttribute(Float32Array.from({ length: rk.length / 2 }, (_, i) => rk[2 * i]), 1))
-      const mat = ranked(new LineMaterial({ ...paint(colorHex), color: new THREE.Color(colorHex.slice(0, 7)).getHex(), linewidth: 1 }), this.rankK, true)
+      const mat = ranked(new LineMaterial({ ...paint(colorHex), color: new THREE.Color(colorHex.slice(0, 7)).getHex(), linewidth: 1 }), true, text)
       mat.resolution.set(this.width, this.height)
       const wide = new LineSegments2(wg, mat)
       wide.renderOrder = Number(ro)
@@ -3356,7 +3799,10 @@ export class Viewport {
     // Los POINT con PDSIZE en unidades de dibujo cambian de tamaño en pantalla con el zoom.
     if (sysvars.PDSIZE > 0) {
       const px = this.pointMarkPx()
-      for (const o of this.entityGroup.children) if (o.userData.pointMark) ((o as THREE.Points).material as THREE.PointsMaterial).size = px
+      // Los tramos cuelgan del grupo del dibujo: se recorre entero.
+      this.entityGroup.traverse((o) => {
+        if (o.userData.pointMark) ((o as THREE.Points).material as THREE.PointsMaterial).size = px
+      })
     }
     const units = this.data?.lwUnitsPerMm
     const pxPerMm = units ? 0 : this.data?.lwPxPerMm
@@ -4263,7 +4709,8 @@ export class Viewport {
     this.disposeGroup(this.selOverlay)
     this.rebuild(expanded, data.layers, new Set(big ? [] : data.selection), data.entities)
     this.batchedSelKey = big ? '' : data.selection.join(',')
-    if (big && data.selection.length) this.showSelectionOverlay(data.selection, data.layers)
+    // También sin selección: las etiquetas de texto de un tramo conservado pueden venir resaltadas.
+    if (big) this.showSelectionOverlay(data.selection, data.layers)
   }
 
   /** Rehace los trazos de las cajas de contexto del agente si cambiaron (o si cambió el origen de lo dibujado). */
@@ -4447,7 +4894,7 @@ export class Viewport {
     this.aimLights()
     this.updateLineweights()
     this.updateSilhouettes()
-    rankScale.value = this.drawOrderOn() ? 1 : 0
+    this.setRankUniforms()
     this.renderer.render(this.scene, this.controller.camera)
     this.dirty = false
   }
@@ -4486,6 +4933,7 @@ export class Viewport {
     clearTimeout(this.tapTimer)
     this.ro.disconnect()
     this.disposeGroup(this.entityGroup)
+    this.chunks = []
     this.disposeGroup(this.selOverlay)
     for (const t of this.imageTextures.values()) t.tex.dispose()
     this.imageTextures.clear()

@@ -13,6 +13,7 @@ import type { Deferred } from '../core/geom/tangency'
 import { create } from 'zustand'
 import { DocumentModel, MODEL_TAB } from '../core/document/DocumentModel'
 import { UndoPrefetch } from '../core/document/undoPrefetch'
+import { onIdleWorkRequest } from '../render/idleWork'
 import { setTraceSnapshot, traceLog } from '../core/session/traceLog'
 import { noteCloseHit, notePoint } from '../core/geom/note'
 import { applyTextEdit, textEditStateOf, type TextEditState } from '../core/text/inplace'
@@ -1254,13 +1255,17 @@ export const useStore = create<AppState>((set, get) => {
       schedulePrefetch(PREFETCH_BUSY_MS)
       return
     }
-    if (!undoPrefetch.step(PREFETCH_SLICE_MS)) prefetchTimer = setTimeout(prefetchTick, 0)
+    // En los mismos ratos libres, las huellas de los tramos del redibujo de los viewports.
+    const viewsDone = get().viewports.every((vp) => vp.idleWork(PREFETCH_SLICE_MS))
+    if (!undoPrefetch.step(PREFETCH_SLICE_MS) || !viewsDone) prefetchTimer = setTimeout(prefetchTick, 0)
   }
   /** (Re)programa la copia: cada cambio reinicia la espera. */
   const schedulePrefetch = (ms = PREFETCH_QUIET_MS) => {
     if (prefetchTimer) clearTimeout(prefetchTimer)
     prefetchTimer = setTimeout(prefetchTick, ms)
   }
+  // Un viewport que armó sus tramos sin huellas las pide para estos ratos libres.
+  onIdleWorkRequest(() => schedulePrefetch())
   // Un cambio que no pasó por `bump` (el dibujo tocado desde afuera, p. ej. una extensión o un test) también la prepara.
   setInterval(() => {
     if (!prefetchTimer && !undoPrefetch.ready) schedulePrefetch()

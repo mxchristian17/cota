@@ -9,8 +9,19 @@ import * as THREE from 'three'
  */
 export const RANK_ATTR = 'drawRank'
 
-/** Factor del adelanto, común a todos los materiales: 1 en planta, 0 en vistas 3D (lo fija el viewport al dibujar). */
+/**
+ * Factor del adelanto, común a todos los materiales: el paso por rango (`rankStep`) en planta y 0 en vistas 3D (lo fija
+ * el viewport al dibujar). El paso no va escrito en el shader: un lote armado sigue valiendo aunque cambie
+ * la cantidad de objetos del dibujo.
+ */
 export const rankScale = { value: 1 }
+
+/**
+ * Adelanto de los textos, que van encima de todo: la cantidad de objetos del dibujo (lo fija el viewport al dibujar).
+ * Sólo lo suman los materiales de los lotes de textos (`ranked(m, false, true)`); sus vértices llevan `i + 1` como los
+ * demás, así un lote ya armado no cambia si se agregan objetos.
+ */
+export const rankText = { value: 0 }
 
 /** Paso de profundidad por rango (z del clip): dos unidades de un buffer de profundidad de 24 bits. */
 const STEP = 2.5e-7
@@ -21,27 +32,30 @@ const MAX_SPREAD = 0.01
 export const rankStep = (n: number): number => Math.min(STEP, MAX_SPREAD / Math.max(1, n))
 
 /**
- * Material que respeta el rango de dibujo: resta `rango · paso` a la profundidad. `instanced`: las líneas anchas
- * (LineMaterial), con el rango por tramo.
+ * Material que respeta el rango de dibujo: resta `rango · rankScale` a la profundidad. `instanced`: las líneas anchas
+ * (LineMaterial), con el rango por tramo. `text`: suma además el adelanto de los textos (`rankText`).
  */
-export function ranked<M extends THREE.Material>(m: M, step: number, instanced = false): M {
+export function ranked<M extends THREE.Material>(m: M, instanced = false, text = false): M {
   // Se encadena con el shader propio del material (p. ej. el desvanecido de una imagen), una sola vez por material.
-  const ud = m.userData as { rankStep?: number; rankBase?: M['onBeforeCompile']; rankKey?: () => string }
-  if (ud.rankStep === step) return m
+  const ud = m.userData as { rankMode?: string; rankBase?: M['onBeforeCompile']; rankKey?: () => string }
+  const mode = `${instanced}|${text}`
+  if (ud.rankMode === mode) return m
   ud.rankBase ??= m.onBeforeCompile
   ud.rankKey ??= m.customProgramCacheKey
   const base = ud.rankBase
   const baseKey = ud.rankKey
   const attr = instanced ? 'instanceRank' : RANK_ATTR
-  const k = step.toExponential(6)
   m.onBeforeCompile = (sh, r) => {
     base.call(m, sh, r)
     sh.uniforms.rankScale = rankScale
-    const shift = `\n  gl_Position.z -= ${attr} * ${k} * rankScale * gl_Position.w;`
-    sh.vertexShader = `attribute float ${attr};\nuniform float rankScale;\n` + (instanced ? sh.vertexShader.replace('gl_Position = clip;', 'gl_Position = clip;' + shift) : sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + shift))
+    if (text) sh.uniforms.rankText = rankText
+    const shift = `\n  gl_Position.z -= ${text ? `(${attr} + rankText)` : attr} * rankScale * gl_Position.w;`
+    sh.vertexShader =
+      `attribute float ${attr};\nuniform float rankScale;\n${text ? 'uniform float rankText;\n' : ''}` +
+      (instanced ? sh.vertexShader.replace('gl_Position = clip;', 'gl_Position = clip;' + shift) : sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + shift))
   }
-  m.customProgramCacheKey = () => `${baseKey.call(m)}|rank|${instanced}|${k}`
-  ud.rankStep = step
+  m.customProgramCacheKey = () => `${baseKey.call(m)}|rank|${mode}`
+  ud.rankMode = mode
   m.needsUpdate = true
   return m
 }
