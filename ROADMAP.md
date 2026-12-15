@@ -40,7 +40,7 @@ discussion.
 |---|---|
 | done | **IRAM and ISO dimensioning**: an `ISO-35` style (3.5 mm text), tolerances with the same decimals in the IRAM styles, *Load standard styles* for older drawings, the standard symbols (⌀, SR, □, ⌴, ⌵, ↧, `4×`, `× 45°`, reference) with `DIMSYMBOL` or the dimension's right-click menu, and ISO 286 fit classes (`H7`, `g6`, `H7/g6`) as checked text (2.60.0). |
 | done | **Geometric tolerances**: feature control frames (`TOLERANCE`, ISO 1101) with a dialog or typed rows, datum symbols (`DATUM`, ISO 5459) and frames at the end of `LEADER`/`QLEADER`, saved to DXF and DWG as native `TOLERANCE` entities (2.66.0). |
-| planned | Surface texture, welding and edge symbols. |
+| done | **Surface texture, welding and edge symbols**: `SURFTEXTURE` (ISO 21920-1), `WELDSYMBOL` (ISO 2553, system A) and `EDGESYMBOL` (ISO 13715), each with its own dialog and a live preview, also typed in one line for scripts and agents; they follow the dimension style and are saved to DXF and DWG as one object each that Cota reads back as an editable symbol (2.69.0). |
 | idea | Deviations computed from an ISO 286 fit class, instead of typing them with `DIMTP` and `DIMTM`. |
 
 ## Command line for professional use
