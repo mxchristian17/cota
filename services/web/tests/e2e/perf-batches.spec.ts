@@ -135,3 +135,37 @@ test('dibujo grande: elegir un texto o una cota con fuente lo resalta encima, si
   expect(await label(text)).toEqual({ sel: false })
   expect(await st<number>(page, 'return s.activeViewport.rebuildSeq')).toBe(seq)
 })
+
+test('dibujo grande: COPY de piezas elegidas rehace los lotes una sola vez y lo elegido va encima', async ({ page }) => {
+  await page.goto('/')
+  const input = page.getByTestId('command-input')
+  await expect(input).toBeVisible()
+  await st(
+    page,
+    `for (let i = 0; i < 5200; i++) s.doc.addEntity({ type: 'LINE', layer: '0', props: { start: [i, 0, 0], end: [i, 5, 0] } })
+     for (let i = 0; i < 2; i++) s.doc.addEntity({ type: 'CIRCLE', layer: '0', props: { center: [i * 20, 30, 0], radius: 5, normal: [0, 0, 1] } })`,
+  )
+  const synced = () => st<boolean>(page, 'const v = s.activeViewport; return Math.floor(v.lastRevision) === s.doc.revision')
+  await expect.poll(synced).toBe(true)
+  const circles = () => st<number>(page, "return s.doc.entities.filter((e) => e.type === 'CIRCLE').length")
+  const overlay = () => st<number>(page, 'return s.activeViewport.selOverlay.children.length')
+  const seq = () => st<number>(page, 'return s.activeViewport.rebuildSeq')
+  await st(page, "s.applyQselect(s.doc.entities.filter((e) => e.type === 'CIRCLE').map((e) => e.id), false)")
+  await expect.poll(overlay).toBeGreaterThan(0)
+  const before = await seq()
+  for (const t of ['COPY', '0,0', '@0,10']) {
+    await input.fill(t)
+    await input.press('Enter')
+  }
+  // Las copias ya están y la selección sigue (el comando espera otro punto): un solo redibujo, lo elegido encima.
+  await expect.poll(circles).toBe(4)
+  await expect.poll(synced).toBe(true)
+  expect(await seq()).toBe(before + 1)
+  expect(await overlay()).toBeGreaterThan(0)
+  await input.fill('')
+  await input.press('Enter')
+  // Al terminar se suelta la selección: se saca el resaltado, sin rehacer los lotes.
+  await expect.poll(overlay).toBe(0)
+  expect(await st<number>(page, 'return s.selection.length')).toBe(0)
+  expect(await seq()).toBe(before + 1)
+})

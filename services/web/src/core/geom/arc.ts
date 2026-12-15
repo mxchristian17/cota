@@ -1,3 +1,4 @@
+import type { Coords } from './coords'
 import type { Vec3 } from '../math'
 import type { ArcProps } from '../document/types'
 
@@ -136,6 +137,31 @@ export function tessellateArc(a: ArcProps, segments?: number): Vec3[] {
   const out: Vec3[] = []
   for (let i = 0; i <= n; i++) out.push(pointOnBasis(a, u, v, a.startAngle + (i / n) * sweep))
   return out
+}
+
+/**
+ * Los puntos de `tessellateArc` (con `startAngle`/`endAngle`) o de un círculo completo (sin ellos, desde el ángulo 0),
+ * agregados a `out`: la misma cuenta que `pointOnBasis`, sin un arreglo por punto (el redibujo de un plano
+ * con miles de círculos armaba dos objetos por punto). Devuelve cuántos puntos agregó.
+ */
+export function tessellateArcInto(
+  a: { center: Vec3; radius: number; normal?: Vec3; startAngle?: number; endAngle?: number },
+  out: Coords,
+  segments?: number,
+): number {
+  const start = a.startAngle ?? 0
+  const sweep = arcSweep(start, a.endAngle ?? start)
+  const n = Math.max(1, segments ?? arcSegmentCount(sweep))
+  const { u, v } = arcBasis(a.normal)
+  const [cx, cy, cz] = a.center
+  const r = a.radius
+  for (let i = 0; i <= n; i++) {
+    const angle = start + (i / n) * sweep
+    const c = Math.cos(angle) * r
+    const s = Math.sin(angle) * r
+    out.push3(cx + c * u[0] + s * v[0], cy + c * u[1] + s * v[1], cz + c * u[2] + s * v[2])
+  }
+  return n + 1
 }
 
 /**
