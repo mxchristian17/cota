@@ -311,6 +311,13 @@ export interface AppHooks {
   openRecent?(i: number): Promise<void>
   /** Vacía la lista de recientes. */
   clearRecent?(): void
+  /** Autoversionado del dibujo: true/false, o undefined si todavía no se eligió. */
+  autoVersion?(): boolean | undefined
+  setAutoVersion?(on: boolean): void
+  /** Versiones del dibujo, la última primero (`at` ISO); null si no está guardado en una carpeta ni en la cuenta. */
+  drawingVersions?(): Promise<{ n: number; at: string }[] | null>
+  /** Abre la versión `n` suelta (SAVE la vuelve el dibujo actual). */
+  openVersion?(n: number): Promise<void>
   /** Abre la bienvenida: ejemplos, abrir un archivo, primeros comandos. */
   openWelcome?(): void
   /** IMAGE ▸ Reload: selector de los archivos de las imágenes del dibujo. */

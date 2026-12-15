@@ -163,6 +163,28 @@ export async function listFilesIn(dir: FsDirHandle, folder: string, exts: string
   return out.sort((a, b) => a.localeCompare(b))
 }
 
+/** Archivos `ext` de una subcarpeta (nombre con extensión y fecha), sin recorrer más abajo; vacío si no existe. */
+export async function listFilesDated(dir: FsDirHandle, folder: string, ext: string): Promise<{ name: string; lastModified: number }[]> {
+  let current = dir
+  try {
+    for (const segment of folderSegments(folder)) current = await current.getDirectoryHandle(segment)
+  } catch {
+    return []
+  }
+  const out: { name: string; lastModified: number }[] = []
+  for await (const entry of current.values()) {
+    if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith(ext)) continue
+    let lastModified = 0
+    try {
+      lastModified = (await entry.getFile()).lastModified
+    } catch {
+      /* ilegible: sin fecha */
+    }
+    out.push({ name: entry.name, lastModified })
+  }
+  return out
+}
+
 /** Archivos de una subcarpeta con alguno de esos nombres (sin distinguir mayúsculas), sin recorrer más abajo. */
 export async function filesNamed(dir: FsDirHandle, folder: string, names: string[]): Promise<FsFileHandle[]> {
   let current = dir

@@ -4,6 +4,19 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.73.0] — 2026-12-15
+
+### Added
+- **Versioning on every save.** With `VERSIONING` on, each save also keeps a numbered version of the drawing; the
+  drawing itself is always the latest. The first time you save a new drawing, a bar at the top asks whether to keep
+  versions, without blocking the command line. In a working folder the versions go to a hidden
+  `.versions/<name>/` folder next to the drawing; in your account the server keeps up to 200 per drawing, outside
+  the drawing count. Autosave does not keep versions.
+- `VERSIONS` lists them and opens one as an unsaved drawing: `SAVE` makes it the current drawing again and keeps it as
+  a new version, so nothing is overwritten.
+- API: `POST/GET /documents/{id}/versions` and `GET /documents/{id}/versions/{n}`, with the migration
+  `cota_005_document_versions`.
+
 ## [2.72.0] — 2026-12-15
 
 ### Added
