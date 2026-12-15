@@ -4,6 +4,19 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.78.0] — 2026-12-15
+
+### Performance
+- **Large drawings redraw only what changed.** In drawings with more than 5,000 objects the display lists are now
+  built in about 32 runs of consecutive objects, inside the same draw batches as before. When a command changes some
+  objects, the runs it did not touch copy their already-built part of each batch instead of walking and tessellating
+  their objects again. A content fingerprint of each run decides what changed; for block references it is taken per
+  reference (not per expanded piece), and when there is nothing to compare with yet (right after opening) it is
+  taken while the drawing sits still. Layer, linetype, style, background, lineweight or variable changes, REGEN and
+  block redefinitions still rebuild everything. In the benchmark, UNDO is 33–49 % faster and COPY 17–45 % faster on a
+  50,000-object drawing and on 5,000 block references; opening, memory and navigation stay within the range of the
+  previous version. The draw order no longer bakes the object count into the geometry: it is a shared shader value.
+
 ## [2.77.0] — 2026-12-15
 
 ### Fixed

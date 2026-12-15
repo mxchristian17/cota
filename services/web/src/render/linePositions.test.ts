@@ -21,7 +21,7 @@ describe('LinePositions', () => {
     ['un trozo', 1 << 20],
     ['trozos chicos que cortan vértices', 7],
     ['trozos de un tramo', 6],
-  ])('da lo mismo que juntar en number[] y restar el origen al final, mezclando push y path, al crecer (%s)', (_, chunk) => {
+  ])('da lo mismo que juntar en number[] y restar el origen al final, mezclando push, flat, raw y path, al crecer (%s)', (_, chunk) => {
     const ref: number[] = []
     const lp = new LinePositions(origin[0], origin[1], origin[2], 6, chunk)
     for (let k = 0; k < 300; k++) {
@@ -34,6 +34,17 @@ describe('LinePositions', () => {
           const v = rnd()
           ref.push(v)
           lp.push(v) // de a un número, como los trazos de un texto
+        }
+      } else if (k % 5 === 0) {
+        // Vértices enteros juntos (`flat`) o ya relativos al origen (`raw`), que un trozo chico puede cortar.
+        const v = Array.from({ length: 3 * (1 + (k % 4)) }, rnd)
+        const before = ref.length
+        ref.push(...v)
+        if (k % 2) lp.flat(v)
+        else {
+          const rel = new Float32Array(v.length)
+          for (let i = 0; i < v.length; i++) rel[i] = v[i] - origin[(before + i) % 3]
+          lp.raw(rel)
         }
       } else {
         const n = 1 + (k % 9)

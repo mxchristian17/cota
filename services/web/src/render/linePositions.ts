@@ -57,6 +57,27 @@ export class LinePositions {
     this.n = j
   }
 
+  /** Agrega coordenadas del dibujo ya juntas (x, y, z seguidas), como `push` sin pasarlas como argumentos sueltos. */
+  flat(q: ArrayLike<number>): void {
+    const k = q.length
+    if (!k) return
+    this.room(k)
+    const a = this.a
+    const o = [this.ox, this.oy, this.oz]
+    const c0 = (this.before + this.n) % 3
+    let j = this.n
+    for (let i = 0; i < k; i++, j++) a[j] = q[i] - o[(c0 + i) % 3]
+    this.n = j
+  }
+
+  /** Agrega posiciones ya relativas al origen (lo armado de un tramo que se conserva), tal cual. */
+  raw(src: Float32Array): void {
+    if (!src.length) return
+    this.room(src.length)
+    this.a.set(src, this.n)
+    this.n += src.length
+  }
+
   /** Los tramos de un recorrido de `n` puntos (x, y, z seguidos en `q`): cada punto con el siguiente. */
   path(q: ArrayLike<number>, n: number): void {
     if (n < 2) return
