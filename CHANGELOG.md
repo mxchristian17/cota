@@ -4,6 +4,16 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.70.0] — 2026-12-15
+
+### Performance
+- **COPY and UNDO are faster on large drawings.** Lines, circles and arcs are drawn without creating an object per
+  point, and their batches are filled in place. On a large drawing the picked objects are now always highlighted on
+  top of the batches, so COPY rebuilds the drawing once instead of twice. In the benchmark COPY drops by 40% on a
+  50,000-object 2D drawing and by 36% on a 5,000-block drawing; UNDO by 15% and 25%.
+- Each change was measured against the previous version in alternating runs and in both orders. No metric got worse
+  beyond the spread between runs.
+
 ## [2.69.0] — 2026-12-09
 
 ### Added

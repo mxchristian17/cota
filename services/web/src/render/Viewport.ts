@@ -34,7 +34,9 @@ import { meshRender, type MeshRender } from './meshBuffers'
 import { pointMarkTexture } from './pointMarks'
 import { lineSpans, rangedRaycast } from './rangedRaycast'
 import { ellipsePoints } from '../core/geom/ellipse'
-import { arcBasis, tessellateArc } from '../core/geom/arc'
+import { arcBasis, tessellateArcInto } from '../core/geom/arc'
+import { Coords } from '../core/geom/coords'
+import { LinePositions } from './linePositions'
 import { polylinePoints } from '../core/geom/polyline'
 import { BASELINE_DROP, attdefText, cssFontStack, fitToWidth, fontMetrics, lineSpacingOf, textAxes, textCorners, textStrokePolylines, textTop } from '../core/geom/text'
 import { entityGrips, type Grip } from '../core/editing/grips'
@@ -246,7 +248,8 @@ const FACE_ON_PAPER = '#b8b8b8'
 
 /** Acumuladores de geometría fusionada por material (batching para modelos pesados). */
 interface MeshBatch { pos: number[]; nor: number[]; ranges: { s: number; id: string }[]; n: number }
-interface LineBatch { pos: number[]; ranges: { s: number; id: string }[]; n: number }
+/** Lote de líneas: posiciones ya relativas al origen, tramo de vértices de cada objeto y cantidad. */
+interface LineBatch { pos: LinePositions; ranges: { s: number; id: string }[]; n: number }
 /** Orden de los textos de trazo: encima de todo el dibujo. */
 const TEXT_ORDER = 0.75
 
@@ -2337,50 +2340,76 @@ export class Viewport {
     }
   }
 
+  /** Búfer de `entityLinePoints`, reusado: lo elegido encima se arma de a una pieza (miles en una ventana). */
+  private readonly lineScratch = new Coords()
+
+  /** Recorrido de una entidad que se dibuja como línea (null si no se dibuja así). */
   private entityLinePoints(e: Entity): THREE.Vector3[] | null {
+    const flat = this.lineScratch
+    const n = this.entityLineCoords(e, flat)
+    if (n < 0) return null
+    const q = flat.a
+    const out: THREE.Vector3[] = []
+    for (let i = 0; i < n; i++) out.push(new THREE.Vector3(q[3 * i], q[3 * i + 1], q[3 * i + 2]))
+    return out
+  }
+
+  /**
+   * El recorrido de `entityLinePoints` en `out` (se vacía antes) como x, y, z seguidos, sin un `Vector3` ni un arreglo
+   * por punto: los lotes de un plano con miles de círculos armaban dos objetos por punto en cada redibujo.
+   * Devuelve cuántos puntos quedaron, o −1 si la entidad no se dibuja como línea.
+   */
+  private entityLineCoords(e: Entity, out: Coords): number {
+    out.clear()
+    const ring = (pts: readonly Vec3[]): number => {
+      for (const p of pts) out.push3(p[0], p[1], p[2])
+      return pts.length
+    }
     switch (e.type) {
       case 'POINT':
-        return null // se dibuja con su marca (pointsLayer), no como línea
+        return -1 // se dibuja con su marca (pointsLayer), no como línea
       case 'LINE': {
         const [a, b] = lineSpan(e.props)
-        return [new THREE.Vector3(...a), new THREE.Vector3(...b)]
+        out.push3(a[0], a[1], a[2])
+        out.push3(b[0], b[1], b[2])
+        return 2
       }
       case 'CIRCLE':
-        // En el plano de su normal (círculos en cualquier UCS).
-        return tessellateArc({ ...e.props, startAngle: 0, endAngle: 0 }, 96).map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+        // En el plano de su normal (círculos en cualquier UCS); vuelta completa desde el ángulo 0.
+        return tessellateArcInto(e.props, out, 96)
       case 'ARC':
         // Tesselación proporcional al barrido: un arco chico no gasta los 96 del círculo completo.
-        return tessellateArc(e.props).map((v) => new THREE.Vector3(...v))
+        return tessellateArcInto(e.props, out)
       case 'ELLIPSE':
-        return ellipsePoints(e.props, 96, true).map((v) => new THREE.Vector3(...v))
+        return ring(ellipsePoints(e.props, 96, true))
       case 'RECTANGLE': {
         const [x, y, z] = e.props.corner
         const w = e.props.width
         const h = e.props.height
-        return [
-          new THREE.Vector3(x, y, z),
-          new THREE.Vector3(x + w, y, z),
-          new THREE.Vector3(x + w, y + h, z),
-          new THREE.Vector3(x, y + h, z),
-          new THREE.Vector3(x, y, z),
-        ]
+        out.push3(x, y, z)
+        out.push3(x + w, y, z)
+        out.push3(x + w, y + h, z)
+        out.push3(x, y + h, z)
+        out.push3(x, y, z)
+        return 5
       }
       case 'POLYLINE':
         // `polylinePoints` tessela los tramos con bulge y ya cierra el anillo si corresponde.
-        return polylinePoints(e.props).map((v) => new THREE.Vector3(...v))
+        return ring(polylinePoints(e.props))
       case 'SPLINE': {
-        if (e.props.controlPoints.length < 2) return null
+        if (e.props.controlPoints.length < 2) return -1
         const cps = e.props.controlPoints.map((v) => new THREE.Vector3(...v))
-        return new THREE.CatmullRomCurve3(cps).getPoints(Math.max(32, cps.length * 16))
+        const pts = new THREE.CatmullRomCurve3(cps).getPoints(Math.max(32, cps.length * 16))
+        for (const p of pts) out.push3(p.x, p.y, p.z)
+        return pts.length
       }
       case 'VIEWPORT':
-        return viewportRing(e.props).map((v) => new THREE.Vector3(...v))
+        return ring(viewportRing(e.props))
       case 'IMAGE':
-        return imageRing(e.props).map((v) => new THREE.Vector3(...v))
+        return ring(imageRing(e.props))
       case 'NOTE':
-        return noteRing(e.props).map((v) => new THREE.Vector3(...v))
+        return ring(noteRing(e.props))
       case 'ATTDEF':
-        return null
       case 'SOLID3D':
       case 'MESH3D':
       case 'DIMENSION':
@@ -2389,7 +2418,7 @@ export class Viewport {
       case 'HATCH':
       case 'SHADE':
       case 'REGION':
-        return null
+        return -1
     }
   }
 
@@ -2792,7 +2821,10 @@ export class Viewport {
     const layerOf = (id: string) => layerMap.get(id)
     const getMesh = (k: string): FaceBatch => { let b = meshB.get(k); if (!b) { b = { parts: [], ranges: [], n: 0, verts: 0 }; meshB.set(k, b) } return b }
     const getEdges = (k: string): EdgeBatch => { let b = edgeB.get(k); if (!b) { b = { parts: [], ranges: [], n: 0 }; edgeB.set(k, b) } return b }
-    const getLine = (m: Map<string, LineBatch>, k: string): LineBatch => { let b = m.get(k); if (!b) { b = { pos: [], ranges: [], n: 0 }; m.set(k, b) } return b }
+    /** Recorrido de la entidad en curso (x, y, z seguidos), reusado entre entidades. */
+    const coords = new Coords()
+    const { x: ox, y: oy, z: oz } = this.origin
+    const getLine = (m: Map<string, LineBatch>, k: string): LineBatch => { let b = m.get(k); if (!b) { b = { pos: new LinePositions(ox, oy, oz), ranges: [], n: 0 }; m.set(k, b) } return b }
     const getPoints = (m: Map<string, PointBatch>, k: string): PointBatch => { let b = m.get(k); if (!b) { b = { pos: [], rank: [] }; m.set(k, b) } return b }
     const bgHex = '#' + this.bgColor.getHexString()
     // Grosor de capa (mm; 0 = Default, 0.25 mm) en los layouts y, con LWDISPLAY, en el modelo.
@@ -3039,16 +3071,12 @@ export class Viewport {
           }
           continue
         }
-        const verts = this.entityLinePoints(e)
-        if (!verts || verts.length < 2) continue
+        const nv = this.entityLineCoords(e, coords)
+        if (nv < 2) continue
         const b = getLine(lineB, `${ro}|${colorHex}${lwKey(layer, e.lineWeight)}`)
         b.ranges.push({ s: b.n, id: e.id })
-        for (let i = 0; i + 1 < verts.length; i++) {
-          const a = verts[i]
-          const c = verts[i + 1]
-          b.pos.push(a.x, a.y, a.z, c.x, c.y, c.z)
-        }
-        b.n += (verts.length - 1) * 2
+        b.pos.path(coords.a, nv)
+        b.n += (nv - 1) * 2
       } catch (err) {
         // Una entidad malformada no debe romper el rebuild ni congelar el viewport.
         console.warn(`Cota: no se pudo construir la entidad ${e.id} (${e.type}); se omite.`, err)
@@ -3216,7 +3244,7 @@ export class Viewport {
     if (b.pos.length === 0) return
     const [ro, colorHex, lw] = key.split('|')
     // Los tramos ya juntados (Float32Array) vienen relativos al origen; las listas, en coordenadas del dibujo.
-    const pos = b.pos instanceof Float32Array ? b.pos : this.shifted(b.pos)
+    const pos = b.pos instanceof Float32Array ? b.pos : b.pos.view()
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     const rk = rankArray(pos.length / 3, b.ranges, this.rankOf)
@@ -4138,12 +4166,24 @@ export class Viewport {
       this.lastFieldsKey = this.hasFieldTexts && data.fields ? JSON.stringify(data.fields) : ''
       this.snapSpheres = null // el índice espacial de snap se reconstruye con los datos nuevos
       this.pickOrigin(this.expanded)
-      this.disposeGroup(this.selOverlay)
-      this.rebuild(this.expanded, data.layers, new Set(data.selection), data.entities)
-      this.batchedSelKey = selKey
+      this.rebuildBatches(this.expanded, data)
       this.orbitPivot = this.selectionCenter(data.selection)
       this.invalidate()
     }
+  }
+
+  /**
+   * Rehace los lotes. En un dibujo grande se arman sin la selección y lo elegido se resalta encima, como al elegir: así
+   * un comando que cambia el dibujo y después suelta la selección (COPY) no lo rehace dos veces, y el cambio de clase
+   * por zoom no deja la selección en los lotes y en el resaltado a la vez. Lo elegido ya se armaba de a una
+   * pieza en los lotes (`individual`): encima son los mismos objetos.
+   */
+  private rebuildBatches(expanded: Entity[], data: ViewportData): void {
+    const big = expanded.length > BIG_DRAWING
+    this.disposeGroup(this.selOverlay)
+    this.rebuild(expanded, data.layers, new Set(big ? [] : data.selection), data.entities)
+    this.batchedSelKey = big ? '' : data.selection.join(',')
+    if (big && data.selection.length) this.showSelectionOverlay(data.selection, data.layers)
   }
 
   /** Rehace los trazos de las cajas de contexto del agente si cambiaron (o si cambió el origen de lo dibujado). */
@@ -4300,7 +4340,7 @@ export class Viewport {
           if (bucket !== this.lodBucket) {
             this.lodBucket = bucket
             if (this.classifyLod(this.expanded)) {
-              this.rebuild(this.expanded, data.layers, new Set(data.selection), data.entities)
+              this.rebuildBatches(this.expanded, data)
               this.lodBucket = this.lodBucketKey()
             }
           }
