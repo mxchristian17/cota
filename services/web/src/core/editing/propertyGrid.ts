@@ -168,7 +168,14 @@ export interface CommonDeps {
   layerExists: (id: string) => boolean
 }
 
-const commonSnap = (e: Entity): string => JSON.stringify([e.layer, e.color, e.lineType, e.ltScale, e.lineWeight, e.transparency])
+/** Las propiedades generales de una entidad (las únicas que toca `applyCommon`). */
+const commonSnap = (e: Entity): unknown[] => [e.layer, e.color, e.lineType, e.ltScale, e.lineWeight, e.transparency]
+/** Igual que comparar su JSON: `undefined` y `null` valen lo mismo, y NaN es igual a NaN. */
+const sameSnap = (a: unknown[], b: unknown[]): boolean =>
+  a.every((x, i) => {
+    const y = b[i]
+    return (x ?? null) === (y ?? null) || (Number.isNaN(x) && Number.isNaN(y))
+  })
 
 /** Aplica una propiedad general a una entidad (in-place). Devuelve si cambió. */
 export function applyCommon(e: Entity, key: CommonKey, value: string | number, deps: CommonDeps): boolean {
@@ -205,13 +212,16 @@ export function applyCommon(e: Entity, key: CommonKey, value: string | number, d
     else if (up === BYBLOCK) e.lineType = BYBLOCK
     else if (deps.loadLinetype(up)) e.lineType = up
   }
-  return commonSnap(e) !== before
+  return !sameSnap(commonSnap(e), before)
 }
 
-/** `applyCommon` para varias (`dryRun` sobre copias); devuelve cuántas cambiaron. */
+/**
+ * `applyCommon` para varias (`dryRun` sobre copias); devuelve cuántas cambiaron. La copia es de primer nivel:
+ * `applyCommon` solo cambia campos de la entidad, no sus `props` (copiar todo costaba más que el cambio).
+ */
 export function applyCommonAll(ents: Entity[], key: CommonKey, value: string | number, deps: CommonDeps, dryRun = false): number {
   let n = 0
-  for (const e of ents) if (applyCommon(dryRun ? structuredClone(e) : e, key, value, deps)) n++
+  for (const e of ents) if (applyCommon(dryRun ? { ...e } : e, key, value, deps)) n++
   return n
 }
 
