@@ -22,7 +22,7 @@ import { rotateCommand } from './impl/rotate'
 import { mirrorCommand } from './impl/mirror'
 import { stretchCommand } from './impl/stretch'
 import { aboutCommand, docsCommand, makeHelpCommand, welcomeCommand } from './impl/help'
-import { cloudCommand, loginCommand, newCommand, openCmdlineCommand, openCommand, openFolderCommand, saveCommand } from './impl/file'
+import { cloudCommand, loginCommand, newCommand, openCmdlineCommand, openCommand, openFolderCommand, openRecentCommand, saveCommand } from './impl/file'
 import { planCommand, ucsCommand, ucsiconCommand, ucsVarCommands } from './impl/ucs'
 import { extrudeCommand } from './impl/extrude'
 import { boxCommand, coneCommand, cylinderCommand, sphereCommand, torusCommand } from './impl/primitives'
@@ -319,6 +319,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   engine.register(newCommand)
   engine.register(openCommand)
   engine.register(openCmdlineCommand)
+  engine.register(openRecentCommand)
   engine.register(saveCommand)
   engine.register(loginCommand)
   engine.register(openFolderCommand)

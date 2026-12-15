@@ -13,4 +13,10 @@ describe('menús', () => {
     const sueltos = h.engine.getCommands().map((c) => c.name).filter((n) => !MENU_COMMANDS.has(n) && !VARIABLE_COMMANDS.has(n) && !n.startsWith('-'))
     expect(sueltos).toEqual([])
   })
+
+  it('File ▸ Open recent va después de OPEN y equivale a OPENRECENT', () => {
+    const file = CATEGORIES[0].names
+    expect(file.indexOf('@recent')).toBe(file.indexOf('OPEN') + 1)
+    expect(MENU_COMMANDS.has('OPENRECENT')).toBe(true)
+  })
 })

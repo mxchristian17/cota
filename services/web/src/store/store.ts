@@ -108,6 +108,7 @@ import {
 } from '../core/io/fileSystem'
 import { CLOUD_ENABLED } from '../core/io/backend'
 import { idbDelete, idbGet, idbSet } from '../core/io/idb'
+import { forgetRecent, recentWhen, recentWhere, rememberRecent, sameDir, validRecent, type RecentEntry } from '../core/io/recent'
 import { DRAWING_EXT, DRAWING_EXTS, isBackupFile, isDrawingFile, splitDrawingPath, drawingFileName, joinPath, sanitizeSegment, stripExtension } from '../core/io/paths'
 import { selectableEntities } from '../core/commands/selectionSets'
 import { DEFAULT_FLATSHOT, flatshotItems, type FlatshotOptions } from '../core/projection/flatshot'
@@ -278,6 +279,8 @@ export interface AppState {
   fsPending: boolean
   /** Dibujos encontrados en la carpeta local (alimenta el diálogo Open). */
   fsList: LocalDrawing[]
+  /** Dibujos recientes, el más reciente primero: *File ▸ Open recent* y OPENRECENT. */
+  recent: RecentEntry[]
   authError: string | null
   viewports: Viewport[]
   activeViewport: Viewport | null
@@ -647,6 +650,10 @@ export interface AppState {
   loadDocument: (id: string) => Promise<void>
   deleteDocument: (id: string) => Promise<void>
   closeOpen: () => void
+  /** Abre el dibujo reciente `i` (0 = el último); si está en otra carpeta, ésa pasa a ser la de trabajo. */
+  openRecent: (i: number) => Promise<void>
+  /** Vacía la lista de recientes. */
+  clearRecent: () => void
   setDocName: (name: string) => void
   /** Fija carpeta + nombre desde una ruta "carpeta/sub/nombre" (para el campo editable / SAVE). */
   setDocPath: (path: string) => void
@@ -697,6 +704,8 @@ setCrosshairVars(DEFAULT_THEME)
 
 /** Clave del handle de la carpeta de trabajo en IndexedDB. */
 const WORKSPACE_KEY = 'workspaceDir'
+/** Dibujos recientes en IndexedDB. */
+const RECENT_KEY = 'recentDrawings'
 
 /** Modelos 3D: OPEN los abre como un dibujo nuevo e IMPORT los agrega al actual (cada cuerpo, una malla). */
 const MODEL_EXTS = ['.stl', '.obj', '.step', '.stp', '.iges', '.igs']
@@ -1812,6 +1821,9 @@ export const useStore = create<AppState>((set, get) => {
     publish: (ids) => get().publishLayouts(ids),
     importFile: () => get().importFile(),
     openFromDevice: () => get().openFromDevice(),
+    recentDrawings: () => get().recent.map((e) => ({ name: e.name, where: recentWhere(e), when: recentWhen(e.at) })),
+    openRecent: (i) => get().openRecent(i),
+    clearRecent: () => get().clearRecent(),
     openWelcome: () => get().openWelcome(),
     attachImages: () => get().attachImages(),
     exportModel: (fmt) => get().exportModel(fmt),
@@ -2238,7 +2250,34 @@ export const useStore = create<AppState>((set, get) => {
    * elegido en IMPORT): con cambios sin guardar pregunta como NEW, `Save changes to …? [Yes/No] <Yes>` (R28). `true`
    * si se puede seguir (no había cambios, se eligió No o se guardó); Esc, un clic o un guardado fallido lo cancelan.
    */
+  /**
+   * Recientes: anota un dibujo arriba de la lista. En fila (cada alta lee la lista que dejó la anterior); un
+   * error de IndexedDB no frena abrir ni guardar.
+   */
+  let recentChain: Promise<void> = Promise.resolve()
+  const noteRecent = (entry: RecentEntry): Promise<void> =>
+    (recentChain = recentChain.then(async () => {
+      try {
+        const list = await rememberRecent(get().recent, entry)
+        set({ recent: list })
+        await idbSet(RECENT_KEY, list)
+      } catch {
+        /* sin recientes */
+      }
+    }))
+  const noteFolderDrawing = (path: string | null): void => {
+    if (workspaceDir && path) void noteRecent({ kind: 'folder', path, name: splitDrawingPath(path).name, dir: workspaceDir, dirName: workspaceDir.name, at: new Date().toISOString() })
+  }
+  const noteCloudDrawing = (id: string | null, name: string, folder: string): void => {
+    if (id) void noteRecent({ kind: 'cloud', id, name, folder, at: new Date().toISOString() })
+  }
+  /** Ya se preguntó por los cambios antes de cambiar de carpeta o de almacenamiento (Open recent): no repetir. */
+  let askedForRecent = false
   const askSaveChanges = async (): Promise<boolean> => {
+    if (askedForRecent) {
+      askedForRecent = false
+      return true
+    }
     if (!get().isDirty()) return true
     // Un comando a medio pedir (p. ej. soltar un archivo en medio de LINE) se cancela antes de preguntar, y se espera
     // a que termine el que eligió el archivo (IMPORT de un `.cota`): su cierre borraría la pregunta.
@@ -2574,6 +2613,7 @@ export const useStore = create<AppState>((set, get) => {
     fsFilePath: null,
     fsPending: false,
     fsList: [],
+    recent: [],
     authError: null,
     viewports: [],
     activeViewport: null,
@@ -4220,6 +4260,10 @@ export const useStore = create<AppState>((set, get) => {
         defaultTemplateData = v.data
         set({ defaultTemplate: v.id })
       })
+      // Dibujos recientes.
+      void idbGet<unknown>(RECENT_KEY)
+        .then((v) => set({ recent: validRecent(v) }))
+        .catch(() => {})
       // Carpeta local recordada: si el permiso sigue vigente se reconecta sola; si el
       // navegador lo degradó a "prompt", se ofrece el botón Reconectar (necesita un gesto).
       void (async () => {
@@ -4342,6 +4386,7 @@ export const useStore = create<AppState>((set, get) => {
             await writeTextFile(currentFile, text)
             print(`<Saved "${get().fsFilePath ?? docName}">`)
             markSaved()
+            noteFolderDrawing(get().fsFilePath)
             return true
           }
           const written = await writeDrawing(workspaceDir, docFolder, docName, text, DRAWING_EXT)
@@ -4353,6 +4398,7 @@ export const useStore = create<AppState>((set, get) => {
           set({ fsFilePath: written.path, docId: null })
           print(`<Saved "${written.path}">`)
           markSaved()
+          noteFolderDrawing(written.path)
           return true
         } catch {
           print('Save failed: the file could not be written.')
@@ -4369,6 +4415,7 @@ export const useStore = create<AppState>((set, get) => {
         }
         print(`<Saved "${docFolder ? docFolder + '/' : ''}${docName}">`)
         markSaved()
+        noteCloudDrawing(get().docId, docName, docFolder)
         return true
       } catch (err) {
         print(err instanceof ApiError ? `Save failed: ${err.message}` : 'Save failed: network error')
@@ -4499,6 +4546,7 @@ export const useStore = create<AppState>((set, get) => {
             viewportLayout: doc.viewportLayout,
           })
           print(backupCopy ? `Opened the copy "${path}": SAVE writes it as "${drawingFileName(name, DRAWING_EXT)}".` : `Opened "${path}".`)
+          if (!backupCopy) noteFolderDrawing(path)
           warnMissingBlocks()
           offerSolidConversion()
           // Las piezas vinculadas, desde sus archivos: las cambiadas se recargan como parte de abrir.
@@ -4531,6 +4579,7 @@ export const useStore = create<AppState>((set, get) => {
         bump()
         markSaved()
         print(`Opened "${payload.name}".`)
+        noteCloudDrawing(payload.id, payload.name, payload.folder ?? '')
         warnMissingBlocks()
         offerSolidConversion()
       } catch (err) {
@@ -4548,6 +4597,64 @@ export const useStore = create<AppState>((set, get) => {
       }
     },
     closeOpen: () => set({ openOpen: false }),
+    openRecent: async (i) => {
+      const entry = get().recent[i]
+      if (!entry) {
+        print('No such recent drawing.')
+        return
+      }
+      if (entry.kind === 'cloud') {
+        if (!get().token) {
+          print('Login required to open a drawing from your account. Use LOGIN.')
+          return
+        }
+        // Desde la carpeta de trabajo: se pregunta por los cambios ahí y se vuelve a la nube (como CLOUD).
+        if (workspaceDir) {
+          if (!(await askSaveChanges())) return
+          askedForRecent = true
+          get().useCloudStorage()
+        }
+        try {
+          await get().loadDocument(entry.id)
+        } finally {
+          askedForRecent = false
+        }
+        return
+      }
+      const dir = entry.dir
+      const same = workspaceDir ? await sameDir(workspaceDir, dir) : false
+      if (!(await ensurePermission(dir))) {
+        print('Permission to use the folder was denied.')
+        return
+      }
+      const { folder } = splitDrawingPath(entry.path)
+      const handle = await fileHandleAt(dir, folder, entry.path.split('/').pop() as string).catch(() => null)
+      if (!handle) {
+        print(`"${entry.path}" is no longer in "${entry.dirName}": removed from the recent list.`)
+        const list = await forgetRecent(get().recent, entry)
+        set({ recent: list })
+        void idbSet(RECENT_KEY, list).catch(() => {})
+        return
+      }
+      if (same) return get().openLocalDrawing(entry.path)
+      // Otra carpeta: los cambios se guardan donde estaban y después esa carpeta pasa a ser la de trabajo.
+      if (!(await askSaveChanges())) return
+      askedForRecent = true
+      try {
+        workspaceDir = dir
+        currentFile = null
+        await idbSet(WORKSPACE_KEY, dir).catch(() => {})
+        set({ fsFolderName: dir.name, fsFilePath: null, fsPending: false })
+        print(`Working folder: "${dir.name}".`)
+        await get().openLocalDrawing(entry.path)
+      } finally {
+        askedForRecent = false
+      }
+    },
+    clearRecent: () => {
+      set({ recent: [] })
+      void idbSet(RECENT_KEY, []).catch(() => {})
+    },
   }
 })
 
