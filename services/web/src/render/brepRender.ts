@@ -157,11 +157,11 @@ export class BrepRenders {
    * Malla y aristas de la pieza: la del núcleo exacto si ya la calculó (`kernel`) o la de la importación. null si
    * todavía no hay ninguna (un dibujo recién abierto: se pide aparte, ver `requestBrepDisplay`).
    */
-  get(p: BrepProps, origin: Vec3, kernel: OcctMesh | null): BrepRender | null {
+  get(p: BrepProps, origin: Vec3, kernel: OcctMesh | null, fine = false): BrepRender | null {
     const d = brepDisplay(p.ref)
     if (!d) requestBrepDisplay(p.ref)
     if (!d && !kernel) return null
-    const key = BrepRenders.key(p, origin, kernel, !!d)
+    const key = BrepRenders.key(p, origin, kernel, !!d, fine)
     let r = this.cur.get(key) ?? this.prev.get(key)
     if (!r) {
       const flip = !!p.m && affineDet(p.m) < 0
@@ -172,9 +172,12 @@ export class BrepRenders {
         : d!.nor
           ? displayRender(d!, p.m, flip, origin)
           : meshRenderFlat(placedPositions(d!, p.m), flip ? flipped(d!.tri) : d!.tri, CREASE_DEG, origin, d!.faceOf)
-      // Sin la malla de la importación (un dibujo reabierto: las piezas en formato 'brep' no la guardan), las aristas
-      // exactas del núcleo; sin ellas sólo quedaban las siluetas en Hidden y en los estilos de alambre.
-      r = { ...mesh, edges: d ? brepEdgeSegments(d, p.m, origin) : kernel?.edges ? kernelEdgeSegments(kernel.edges, origin) : new Float32Array(0) }
+      // Con el teselado fino (refinada), las aristas del núcleo: siguen esa misma malla y son tan lisas como las de
+      // la importación (con la de pantalla, más gruesa, se verían poligonales). Si no, las de la importación; sin ella
+      // (un dibujo reabierto: las piezas en formato 'brep' no la guardan), las del núcleo; sin ninguna, sólo siluetas.
+      const own = kernel?.edges?.length ? kernel.edges : null
+      const edges = own && (fine || !d) ? kernelEdgeSegments(own, origin) : d ? brepEdgeSegments(d, p.m, origin) : new Float32Array(0)
+      r = { ...mesh, edges }
     }
     this.cur.set(key, r)
     return r
@@ -184,21 +187,21 @@ export class BrepRenders {
    * Lo que ya se dibujó de la pieza en esta pasada (o en la anterior), sin calcular nada: las siluetas usan la
    * misma malla que los lotes y no guardan otra.
    */
-  peek(p: BrepProps, origin: Vec3, kernel: OcctMesh | null): BrepRender | null {
-    // La que se dibujó puede ser otra que la de ahora: la malla del núcleo (o la de la importación) llega y el redibujo
-    // espera (lo de los ratos libres, hasta que el usuario deja de orbitar). Se busca primero la de ahora y después las
-    // otras; sin esto la pieza se quedaba sin siluetas justo mientras se giraba la vista.
+  peek(p: BrepProps, origin: Vec3, kernels: ReadonlyArray<{ mesh: OcctMesh; fine: boolean }>): BrepRender | null {
+    // La que se dibujó puede ser otra que la de ahora: la malla del núcleo (la fina o la de pantalla, o la de la
+    // importación) llega y el redibujo espera (lo de los ratos libres, hasta que el usuario deja de orbitar). Se busca
+    // primero la de ahora y después las otras; sin esto la pieza se quedaba sin siluetas justo mientras se giraba la vista.
     const display = !!brepDisplay(p.ref)
-    for (const k of kernel ? [kernel, null] : [null])
+    for (const k of [...kernels, { mesh: null, fine: false }])
       for (const d of [display, !display]) {
-        const key = BrepRenders.key(p, origin, k, d)
+        const key = BrepRenders.key(p, origin, k.mesh, d, k.fine)
         const r = this.cur.get(key) ?? this.prev.get(key)
         if (r) return r
       }
     return null
   }
 
-  private static key(p: BrepProps, origin: Vec3, kernel: OcctMesh | null, display: boolean): string {
-    return `${kernel ? 'k' : 'm'}${display ? 'e' : ''}|${p.ref}|${p.m?.join(',') ?? ''}|${origin.join(',')}`
+  private static key(p: BrepProps, origin: Vec3, kernel: OcctMesh | null, display: boolean, fine: boolean): string {
+    return `${kernel ? (fine ? 'f' : 'k') : 'm'}${display ? 'e' : ''}|${p.ref}|${p.m?.join(',') ?? ''}|${origin.join(',')}`
   }
 }
