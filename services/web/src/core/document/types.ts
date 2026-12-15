@@ -1103,6 +1103,10 @@ export interface DocumentData {
     keywords?: string
     /** Propiedades personalizadas (DWGPROPS), disponibles como campos. */
     custom?: Record<string, string>
+    /** Autoversionado: cada guardado deja una versión. Sin definir = todavía no se preguntó. */
+    autoVersion?: boolean
+    /** Número de la versión que este contenido guardó (la última, en el archivo de trabajo). */
+    version?: number
   }
 }
 

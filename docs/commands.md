@@ -11,6 +11,8 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`OPENRECENT`](reference/file.md#openrecent) | — | Open one of the last drawings opened or saved (newest first), or clear the list |
 | [`OPENFOLDER`](reference/file.md#openfolder) | `FOLDER`, `WORKSPACE` | Choose a system folder to open and save drawings as files |
 | [`SAVE`](reference/file.md#save) | `QSAVE`, `SAVEAS` | Save the current drawing: working folder, your account, or a downloaded .cota file |
+| [`VERSIONS`](reference/file.md#versions) | — | List the versions kept on each save (VERSIONING) and open one; SAVE makes it the current drawing |
+| [`VERSIONING`](reference/file.md#versioning) | `AUTOVERSION` | Keep a version of the drawing on every save [On/Off] |
 | [`CLOUD`](reference/file.md#cloud) | `CLOUDSTORAGE` | Store drawings in your account again (detach the local folder) |
 | [`IMPORT`](reference/file.md#import) | `IMP` | Import geometry from a DXF, DWG, OBJ, STL, STEP or IGES file |
 | [`EXPORT`](reference/file.md#export) | `EXP` | Export the drawing to OBJ (3D mesh), DXF or DWG (3D solids as ACIS solids, see SOLIDEXPORT) or STEP (exact 3D solids) |

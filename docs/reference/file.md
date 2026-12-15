@@ -93,6 +93,43 @@ Saves the drawing: to the working folder, to your account, or as a downloaded `.
 - In a working folder, `ISAVEBAK` (on by default) keeps the previous version as `name.bak`, and every `SAVETIME`
   minutes (10 by default) Cota writes a recovery copy `name.sv$` if the drawing changed.
 
+## VERSIONS
+
+Lists the versions kept on each save (see [VERSIONING](#versioning)), newest first, and opens one.
+
+**Aliases** none · **Menu** File
+
+**Steps**
+
+1. The versions are printed with when they were saved: `Version to open <3>:`. Type the number.
+2. If the current drawing has unsaved changes, the same question as `OPEN` comes up.
+
+**Notes**
+
+- The version opens as an unsaved drawing with the drawing's own name: `SAVE` makes it the current drawing again and
+  keeps it as a new version. Nothing is overwritten.
+- In a working folder the versions are files in a hidden folder next to the drawing:
+  `.versions/<name>/<name> v003.cota`. `OPEN` does not list them; your file manager shows them.
+- In your account the server keeps up to 200 versions per drawing (the oldest goes first). They do not count toward
+  the number of drawings and are deleted with the drawing.
+
+## VERSIONING
+
+Keeps a version of the drawing on every save, besides the drawing itself, which is always the latest.
+
+**Aliases** `AUTOVERSION` · **Menu** File
+
+**Steps**
+
+1. `Keep a version on every save? [On/Off] <Off>:`
+
+**Notes**
+
+- The first time you save a new drawing, a bar at the top asks *Keep a version of … on every save?* without blocking
+  the command line. **Yes** keeps what you just saved as version 1; **No** keeps none and does not ask again.
+- The choice is saved with the drawing. `SAVE` shows the number: `<Saved "part.cota" · version 3>`.
+- Autosave does not keep versions.
+
 ## OPENFOLDER
 
 Chooses a folder of your disk to open and save drawings as files, like a desktop program.

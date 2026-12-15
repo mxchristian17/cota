@@ -20,6 +20,18 @@ export interface DocumentPayload {
   updated_at: string
 }
 
+/** Versión guardada de un documento de la nube. */
+export interface DocumentVersionSummary {
+  number: number
+  created_at: string
+}
+
+export interface DocumentVersionPayload extends DocumentVersionSummary {
+  name: string
+  folder?: string
+  data: DocumentData
+}
+
 export interface UserProfile {
   id: number
   email: string
@@ -146,6 +158,10 @@ export const api = {
     request<DocumentPayload>('PUT', `/documents/${id}`, { name, folder, data }),
   getDocument: (id: string) => request<DocumentPayload>('GET', `/documents/${id}`),
   deleteDocument: (id: string) => request<void>('DELETE', `/documents/${id}`),
+  // Versiones: el servidor copia lo que el documento tiene guardado.
+  addDocumentVersion: (id: string) => request<DocumentVersionSummary>('POST', `/documents/${id}/versions`),
+  listDocumentVersions: (id: string) => request<DocumentVersionSummary[]>('GET', `/documents/${id}/versions`),
+  getDocumentVersion: (id: string, n: number) => request<DocumentVersionPayload>('GET', `/documents/${id}/versions/${n}`),
   getConfig: () => request<{ data: Record<string, unknown> }>('GET', '/config'),
   putConfig: (data: Record<string, unknown>) =>
     request<{ data: Record<string, unknown> }>('PUT', '/config', { data }),
