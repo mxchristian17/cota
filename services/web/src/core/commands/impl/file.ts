@@ -50,6 +50,39 @@ export const openCmdlineCommand: Command = {
   },
 }
 
+/**
+ * OPENRECENT: los últimos dibujos abiertos o guardados, el más reciente primero (lo mismo que *File ▸ Open
+ * recent*), para la línea de comandos, los scripts y el agente.
+ */
+export const openRecentCommand: Command = {
+  name: 'OPENRECENT',
+  aliases: [],
+  description: 'Open one of the last drawings opened or saved (newest first), or clear the list',
+  async run(ctx) {
+    const list = ctx.app.recentDrawings?.() ?? []
+    if (!list.length) {
+      ctx.print('No recent drawings.')
+      return
+    }
+    list.forEach((d, i) => ctx.print(`  ${i + 1}. ${d.name} — ${d.where}${d.when ? ` (${d.when})` : ''}`))
+    const s = await ctx.getString('Number of the drawing to open or [Clear] <1>: ', { default: '1' })
+    if (s === null) return
+    const t = s.trim()
+    if (/^c(lear)?$/i.test(t)) {
+      ctx.app.clearRecent?.()
+      ctx.print('Recent list cleared.')
+      return
+    }
+    const n = Number(t)
+    if (!Number.isInteger(n) || n < 1 || n > list.length) {
+      ctx.print(`Enter a number from 1 to ${list.length}.`)
+      return
+    }
+    // Sin esperar: abrir pregunta por los cambios cuando la línea de comandos queda libre (como el diálogo de OPEN).
+    void ctx.app.openRecent?.(n - 1)
+  },
+}
+
 export const saveCommand: Command = {
   name: 'SAVE',
   aliases: ['QSAVE', 'SAVEAS'],

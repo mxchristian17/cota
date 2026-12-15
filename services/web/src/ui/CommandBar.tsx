@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/store'
 import type { Command } from '../core/commands/types'
 import { VARIABLE_COMMANDS } from '../core/commands/registry'
-import { CATEGORIES } from '../core/ui/menus'
+import { CATEGORIES, SPECIAL_COMMANDS } from '../core/ui/menus'
+import { recentWhen, recentWhere } from '../core/io/recent'
 import { TOOLBARS } from '../core/ui/toolbars'
 import { focusCommandLine } from './focus'
 import { UiIcon } from './uiIcons'
@@ -36,6 +37,37 @@ export function CommandBar() {
     const r = el.getBoundingClientRect()
     setAt({ left: Math.max(0, Math.min(r.left, window.innerWidth - 270)), top: r.bottom })
   }
+  const recent = useStore((s) => s.recent)
+  const openRecent = useStore((s) => s.openRecent)
+  const clearRecent = useStore((s) => s.clearRecent)
+  /** Submenú *File ▸ Open recent*: al costado del ítem, o debajo si no entra (ventana angosta). */
+  const [recentAt, setRecentAt] = useState<{ left?: number; right?: number; top: number } | null>(null)
+  // Cruzar en diagonal hacia el submenú pasa por otros ítems: se cierra recién si el mouse se queda fuera un momento.
+  const closeTimer = useRef<number | null>(null)
+  const keepRecent = () => {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
+    closeTimer.current = null
+  }
+  const closeRecentSoon = () => {
+    if (closeTimer.current !== null) return
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null
+      setRecentAt(null)
+    }, 300)
+  }
+  const showRecent = (el: HTMLElement) => {
+    keepRecent()
+    const r = el.getBoundingClientRect()
+    const w = 340
+    if (r.right + w <= window.innerWidth) setRecentAt({ left: r.right, top: r.top })
+    // Sin lugar a la derecha (el menú ocupa casi todo el ancho): debajo, contra la flecha, para no tapar los nombres.
+    else setRecentAt({ right: Math.max(0, window.innerWidth - r.right), top: r.bottom })
+  }
+  useEffect(() => {
+    keepRecent()
+    setRecentAt(null)
+  }, [open])
+  useEffect(() => keepRecent, [])
 
   // Con un menú abierto, Esc lo cierra (sin cancelar el comando en curso) y una tecla escrita lo cierra y sigue a la
   // línea de comandos; en los dos casos el foco vuelve a ella.
@@ -61,7 +93,11 @@ export function CommandBar() {
     const entries: MenuEntry[] = []
     for (const n of cat.names) {
       if (n.startsWith('§')) entries.push({ kind: 'section', title: n.slice(1) })
-      else if (n.startsWith('@')) entries.push({ kind: 'special', id: n.slice(1) })
+      else if (n.startsWith('@')) {
+        entries.push({ kind: 'special', id: n.slice(1) })
+        const same = SPECIAL_COMMANDS[n.slice(1)]
+        if (same) covered.add(same) // OPENRECENT no se repite en «Otros»
+      }
       else {
         const c = byName.get(n)
         if (!c) continue
@@ -124,7 +160,17 @@ export function CommandBar() {
             {g.label}
           </button>
           {open === g.label && (
-            <div className="command-dropdown" style={{ position: 'fixed', left: at.left, top: at.top }} data-testid={`command-dropdown-${g.label}`}>
+            <div
+              className="command-dropdown"
+              style={{ position: 'fixed', left: at.left, top: at.top }}
+              data-testid={`command-dropdown-${g.label}`}
+              // Quedarse en otro ítem cierra el submenú de recientes.
+              onMouseOver={(e) => {
+                if (!recentAt) return
+                if ((e.target as HTMLElement).closest('[data-recent]')) keepRecent()
+                else closeRecentSoon()
+              }}
+            >
               {g.entries.map((en, i) =>
                 en.kind === 'section' ? (
                   <div key={`s${i}`} className="command-section muted">
@@ -147,6 +193,65 @@ export function CommandBar() {
                         <span className="command-item-desc">{desc}</span>
                       </button>
                     ))}
+                  </Fragment>
+                ) : en.id === 'recent' ? (
+                  <Fragment key="recent">
+                    <button
+                      className={`command-item command-submenu${recentAt ? ' active' : ''}`}
+                      data-recent
+                      onMouseEnter={(e) => showRecent(e.currentTarget)}
+                      onClick={(e) => (recentAt ? setRecentAt(null) : showRecent(e.currentTarget))}
+                      title="The last drawings opened or saved, newest first (OPENRECENT)"
+                      data-testid="menu-open-recent"
+                    >
+                      <span className="command-item-name">Open recent</span>
+                      <span className="command-item-alias mono" />
+                      <span className="command-item-desc">
+                        Last drawings opened or saved<span className="command-submenu-arrow">▸</span>
+                      </span>
+                    </button>
+                    {recentAt && (
+                      <div className="command-dropdown command-subdropdown" data-recent style={{ position: 'fixed', left: recentAt.left ?? 'auto', right: recentAt.right ?? 'auto', top: recentAt.top }} data-testid="menu-recent-list">
+                        {recent.length === 0 ? (
+                          <div className="command-section muted">No recent drawings</div>
+                        ) : (
+                          recent.map((r, i) => (
+                            <button
+                              key={`${i}-${r.kind === 'cloud' ? r.id : r.path}`}
+                              className="command-item command-recent"
+                              onClick={() => {
+                                setOpen(null)
+                                focusCommandLine()
+                                void openRecent(i)
+                              }}
+                              title={`${recentWhere(r)}/${r.name}`}
+                              data-testid={`menu-recent-${i}`}
+                            >
+                              <span className="command-item-name">{r.name}</span>
+                              <span className="command-item-desc muted">
+                                {recentWhere(r)} · {recentWhen(r.at)}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                        {recent.length > 0 && (
+                          <>
+                            <div className="command-section muted" />
+                            <button
+                              className="command-item command-recent"
+                              onClick={() => {
+                                clearRecent()
+                                setRecentAt(null)
+                              }}
+                              data-testid="menu-recent-clear"
+                            >
+                              <span className="command-item-name">Clear recent list</span>
+                              <span />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </Fragment>
                 ) : en.id === 'views' ? (
                   <Fragment key="views">
