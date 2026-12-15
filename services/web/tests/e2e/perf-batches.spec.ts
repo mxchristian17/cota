@@ -169,3 +169,22 @@ test('dibujo grande: COPY de piezas elegidas rehace los lotes una sola vez y lo 
   expect(await st<number>(page, 'return s.selection.length')).toBe(0)
   expect(await seq()).toBe(before + 1)
 })
+
+test('dibujo grande: miles de trazos elegidos se resaltan en un solo objeto', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('command-input')).toBeVisible()
+  await st(
+    page,
+    `for (let i = 0; i < 5200; i++) s.doc.addEntity({ type: 'LINE', layer: '0', props: { start: [i, 0, 0], end: [i, 5, 0] } })
+     for (let i = 0; i < 2; i++) s.doc.addEntity({ type: 'CIRCLE', layer: '0', props: { center: [i * 20, 30, 0], radius: 5, normal: [0, 0, 1] } })`,
+  )
+  await expect.poll(() => st<boolean>(page, 'const v = s.activeViewport; return Math.floor(v.lastRevision) === s.doc.revision')).toBe(true)
+  const seq = await st<number>(page, 'return s.activeViewport.rebuildSeq')
+  await st(page, 's.applyQselect(s.doc.entities.map((e) => e.id), false)')
+  const overlay = () => st<number[]>(page, 'return s.activeViewport.selOverlay.children.map((c) => c.geometry?.attributes.position.count ?? -1)')
+  // Un solo objeto con todos los tramos: 5200 líneas (2 vértices) y 2 círculos de 96 segmentos (192 vértices).
+  await expect.poll(overlay).toEqual([5200 * 2 + 2 * 96 * 2])
+  expect(await st<number>(page, 'return s.activeViewport.rebuildSeq')).toBe(seq)
+  await st(page, 's.applyQselect([], false)')
+  await expect.poll(overlay).toEqual([])
+})

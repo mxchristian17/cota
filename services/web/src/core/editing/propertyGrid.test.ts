@@ -255,4 +255,22 @@ describe('propertyGrid: estructura como el CAD clásico', () => {
     expect(applyCommonAll([e], 'color', '#ff0000', deps, true)).toBe(1)
     expect(e.color).toBeUndefined()
   })
+
+  it('applyCommonAll: la prueba en seco no toca nada y cuenta como la real', () => {
+    const s = samples()
+    const ents = [structuredClone(s.LINE), { ...structuredClone(s.CIRCLE), color: '#ff0000' } as Entity, structuredClone(s.ARC)]
+    const before = structuredClone(ents)
+    const props = ents.map((e) => e.props)
+    for (const [key, value] of [['color', '#ff0000'], ['color', 'BYLAYER'], ['transparency', 0], ['lineWeight', 0.5], ['layer', 'L1']] as const) {
+      const dry = applyCommonAll(ents, key, value, deps, true)
+      expect(ents).toEqual(before)
+      const copy = structuredClone(ents)
+      expect(applyCommonAll(copy, key, value, deps)).toBe(dry)
+    }
+    // Mismas props (no se copian) y sin cambios.
+    ents.forEach((e, i) => expect(e.props).toBe(props[i]))
+    // Un color `null` (archivo viejo) vale como ByLayer: pasarlo a ByLayer no es un cambio, como con el JSON.
+    const n = { ...structuredClone(s.LINE), color: null } as unknown as Entity
+    expect(applyCommonAll([n], 'color', 'BYLAYER', deps, true)).toBe(0)
+  })
 })

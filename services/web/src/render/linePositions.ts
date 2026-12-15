@@ -5,38 +5,56 @@
  * (en doble, guardada en simple): el resultado es idéntico.
  */
 export class LinePositions {
+  /** Trozo en curso: crece al doble hasta `chunk`; lleno, pasa a `full` y empieza otro. */
   private a: Float32Array
-  /** Cantidad de números (3 por vértice). */
-  length = 0
+  /** Cantidad de números del trozo en curso. */
+  private n = 0
+  /** Trozos llenos (exactos). Sin copiarlos al crecer: con 100 mil objetos elegidos doblar costaba 200 ms. */
+  private readonly full: Float32Array[] = []
+  private before = 0
 
   constructor(
     private readonly ox: number,
     private readonly oy: number,
     private readonly oz: number,
     capacity = 1536,
+    private readonly chunk = 1 << 20,
   ) {
-    this.a = new Float32Array(capacity)
+    this.a = new Float32Array(Math.min(capacity, chunk))
   }
 
+  /** Cantidad de números (3 por vértice). */
+  get length(): number {
+    return this.before + this.n
+  }
+
+  /** Lugar para `k` números seguidos en el trozo en curso. */
   private room(k: number): void {
-    if (this.length + k <= this.a.length) return
-    let m = this.a.length * 2
-    while (m < this.length + k) m *= 2
-    const b = new Float32Array(m)
-    b.set(this.a.subarray(0, this.length))
-    this.a = b
+    if (this.n + k <= this.a.length) return
+    if (this.a.length < this.chunk || this.n === 0) {
+      let m = this.a.length * 2
+      while (m < this.n + k) m *= 2
+      const b = new Float32Array(Math.max(Math.min(m, this.chunk), this.n + k))
+      b.set(this.a.subarray(0, this.n))
+      this.a = b
+      return
+    }
+    this.full.push(this.a.subarray(0, this.n))
+    this.before += this.n
+    this.n = 0
+    this.a = new Float32Array(Math.max(this.chunk, k))
   }
 
   /** Agrega coordenadas del dibujo (x, y, z seguidas; siempre de a vértices enteros). */
   push(...v: number[]): void {
     this.room(v.length)
     const a = this.a
-    let j = this.length
+    let j = this.n
     for (let i = 0; i < v.length; i++, j++) {
-      const c = j % 3
+      const c = (this.before + j) % 3 // x, y o z según la posición en todo el lote (un trozo puede cortar un vértice)
       a[j] = v[i] - (c === 0 ? this.ox : c === 1 ? this.oy : this.oz)
     }
-    this.length = j
+    this.n = j
   }
 
   /** Los tramos de un recorrido de `n` puntos (x, y, z seguidos en `q`): cada punto con el siguiente. */
@@ -45,7 +63,7 @@ export class LinePositions {
     this.room((n - 1) * 6)
     const a = this.a
     const { ox, oy, oz } = this
-    let j = this.length
+    let j = this.n
     for (let i = 0; i + 1 < n; i++) {
       const k = 3 * i
       a[j] = q[k] - ox
@@ -56,11 +74,22 @@ export class LinePositions {
       a[j + 5] = q[k + 5] - oz
       j += 6
     }
-    this.length = j
+    this.n = j
   }
 
-  /** Las posiciones (sin el lugar libre del final si sobra más de un cuarto: no queda memoria de más en la placa). */
+  /**
+   * Las posiciones, seguidas: con un solo trozo, sin el lugar libre del final si sobra más de un cuarto (no queda
+   * memoria de más en la placa); con varios, una copia exacta.
+   */
   view(): Float32Array {
-    return this.a.length > this.length * 1.25 ? this.a.slice(0, this.length) : this.a.subarray(0, this.length)
+    if (!this.full.length) return this.a.length > this.n * 1.25 ? this.a.slice(0, this.n) : this.a.subarray(0, this.n)
+    const out = new Float32Array(this.length)
+    let o = 0
+    for (const f of this.full) {
+      out.set(f, o)
+      o += f.length
+    }
+    out.set(this.a.subarray(0, this.n), o)
+    return out
   }
 }
