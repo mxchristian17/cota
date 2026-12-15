@@ -1241,12 +1241,16 @@ export const useStore = create<AppState>((set, get) => {
    * Copia para deshacer preparada en los ratos libres: cuando el dibujo lleva `PREFETCH_QUIET_MS` sin
    * cambiar y no hay un comando, un lote ni una vista previa en curso, se copia de a tramos de `PREFETCH_SLICE_MS`. Un
    * comando toma la copia lista en vez de copiar el dibujo entero al empezar.
+   * Nunca durante la vista previa de una animación, aunque esté quieta: lo que muestra no es el dibujo, y «Keep frame»
+   * vuelve las piezas a su lugar sin cambiar el contador antes de pedir su paso de deshacer (la copia del cuadro
+   * habría valido como la del dibujo).
    */
   const undoPrefetch = new UndoPrefetch(doc)
   let prefetchTimer: ReturnType<typeof setTimeout> | null = null
   const prefetchTick = () => {
     prefetchTimer = null
-    if (engine.busy || scriptDepth || previewing || get().anim.playing) {
+    const { playing, previewing: animPreview } = get().anim
+    if (engine.busy || scriptDepth || previewing || playing || animPreview) {
       schedulePrefetch(PREFETCH_BUSY_MS)
       return
     }
