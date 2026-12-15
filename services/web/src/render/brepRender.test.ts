@@ -72,11 +72,36 @@ describe('dibujo de las piezas importadas solas', () => {
       triGroup: new Uint32Array([0]),
       spheres: [],
     }
-    expect(r.peek(leaf, [0, 0, 0], kernel)).toBe(drawn)
+    const coarse = [{ mesh: kernel, fine: false }]
+    expect(r.peek(leaf, [0, 0, 0], coarse)).toBe(drawn)
     // Ya redibujada con el núcleo, esa.
     const exact = r.get(leaf, [0, 0, 0], kernel)!
-    expect(r.peek(leaf, [0, 0, 0], kernel)).toBe(exact)
-    expect(r.peek(leaf, [5, 0, 0], kernel)).toBeNull()
+    expect(r.peek(leaf, [0, 0, 0], coarse)).toBe(exact)
+    expect(r.peek(leaf, [5, 0, 0], coarse)).toBeNull()
+    // Llega la fina y el redibujo espera: sigue la de pantalla que se dibujó.
+    const fine = { ...kernel, edges: [{ pts: [0, 0, 0, 1, 0, 0], closed: false, kind: 'line' as const }] }
+    expect(r.peek(leaf, [0, 0, 0], [{ mesh: fine, fine: true }, ...coarse])).toBe(exact)
+    const refined = r.get(leaf, [0, 0, 0], fine, true)!
+    expect(refined).not.toBe(exact)
+    expect(r.peek(leaf, [0, 0, 0], [{ mesh: fine, fine: true }, ...coarse])).toBe(refined)
+  })
+
+  it('refinada (malla fina del núcleo): las aristas del núcleo, que siguen esa malla', () => {
+    const edges = [{ pts: [0, 0, 0, 1, 0, 0, 1, 1, 0], closed: false, kind: 'curve' as const }]
+    const kernel = {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      indices: new Uint32Array([0, 1, 2]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      triGroup: new Uint32Array([0]),
+      spheres: [],
+      edges,
+    }
+    expect(brepDisplay(ref)).toBeDefined()
+    const fine = new BrepRenders().get(leaf, [0, 0, 0], kernel, true)!
+    expect(Array.from(fine.edges)).toEqual(Array.from(kernelEdgeSegments(edges, [0, 0, 0])))
+    // Con la de pantalla (más gruesa) siguen las de la importación, más lisas.
+    const coarse = new BrepRenders().get(leaf, [0, 0, 0], kernel)!
+    expect(Array.from(coarse.edges)).toEqual(Array.from(brepEdgeSegments(brepDisplay(ref)!, undefined, [0, 0, 0])))
   })
 
   it('la malla de respaldo lleva un grupo por cara del modelo (la topología separa las caras del B-rep)', () => {

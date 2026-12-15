@@ -8,7 +8,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 import type { Pt, Vec3 } from '../core/math'
-import type { AttDisp, BlockDef, DimensionEntity, Entity, Layer, MeshEntity, SolidEntity } from '../core/document/types'
+import type { AttDisp, BlockDef, BrepProps, DimensionEntity, Entity, Layer, MeshEntity, SolidEntity, SolidProps } from '../core/document/types'
 import { PREVIEW_COLORS, type PreviewShape } from '../core/preview'
 import { contextBoxesShown, viewportsHeld, type AgentOverlay, type ShownBox } from './agentOverlay'
 import { ExpandMemo, expandEntities } from '../core/editing/block'
@@ -26,7 +26,8 @@ import { faceUcsAt, type FaceHit } from '../core/editing/faceUcs'
 import { rayFaces, solidPending, solidTopology } from '../core/editing/topology'
 import { DEFAULT_VISUAL_STYLE, type CameraMode, type ViewName, type VisualStyle } from '../core/view'
 import { CameraController, type ViewFrame } from './CameraController'
-import { brepKernelMesh, displaySolidEdges, displaySolidGeometry, displaySolidTopology, previewSolidGeometry } from './csg'
+import { brepKernelMesh, brepKernelMeshes, displaySolidEdges, displaySolidGeometry, displaySolidTopology, isFineMesh, previewSolidGeometry, viewKernelKey } from './csg'
+import { addRefineSource, type RefineItem } from './brepIdle'
 import { BrepRenders } from './brepRender'
 import { smoothSilhouettes, type SilhouetteView } from './smoothSilhouettes'
 import { brepCorners } from '../core/editing/brepLeaf'
@@ -312,6 +313,9 @@ function hatchTriangles(e: HatchEntity | RegionEntity): number[] {
  * plano (aristas, cotas y textos sobre una cara) gana sin pelear con la malla.
  */
 const FACE_OFFSET = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }
+/** Refinado de piezas importadas: desde qué tamaño en pantalla (px) y cuántas por vista, las más grandes. */
+export const REFINE_PX = 160
+export const REFINE_MAX = 48
 /** Programas de shader que se mantienen vivos sin uso (ver `releaseMaterial`). */
 const KEPT_PROGRAMS = 24
 const GRIP_COLOR = 0x1a6fff // grip en reposo (azul el CAD clásico)
@@ -437,6 +441,11 @@ export class Viewport {
   /** Piezas que se dibujan como punto, por `lodKey` (no por id: las de un bloque comparten el de su inserción). */
   private lodSmall = new Map<object, boolean>()
   private lodBucket = ''
+  /** Piezas importadas solas dibujadas en la última pasada (candidatas al refinado) y la última lista. */
+  private drawnBreps: Entity[] = []
+  private refineSig = ''
+  private refineList: RefineItem[] = []
+  private offRefine: (() => void) | null = null
   /** Por entidad: orden de dibujo de su capa (mayor = más arriba) y su posición en la lista. */
   private pickOrder = new Map<string, { o: number; i: number }>()
   /** Orden de dibujo de cada objeto (ver drawRank.ts) y el paso de profundidad por rango. */
@@ -558,6 +567,7 @@ export class Viewport {
 
     this.grid = underlayGrid(new THREE.GridHelper(1000, 100, 0x444444, 0x2a2a2a))
     this.grid.visible = kind === 'model'
+    if (kind === 'model') this.offRefine = addRefineSource(() => this.refineCandidates())
     this.orientGrid()
     this.scene.add(this.grid)
     // Iluminación por defecto como el CAD clásico: dos luces distantes que siguen a la cámara (ver `aimLights`), así
@@ -2765,6 +2775,34 @@ export class Viewport {
     return this.styledSolidGroup(this.meshGeometry(e.props), color, selected, e.id, false, this.meshBuffers(e.props).edges)
   }
 
+  /**
+   * Piezas importadas dibujadas que se ven grandes: las que entran en la vista y miden más de `REFINE_PX`, de la
+   * más grande a la más chica (hasta `REFINE_MAX`), con la clave de su teselado fino. Se rehace sólo si cambió la cámara
+   * o el dibujo (la consulta el planificador de los ratos libres cada medio segundo).
+   */
+  private refineCandidates(): RefineItem[] {
+    if (sysvars.SOLIDKERNEL !== 'OCCT' || !this.drawnBreps.length) return []
+    const cam = this.controller.camera
+    const sig = `${cam.matrixWorld.elements.join(',')}|${cam.projectionMatrix.elements.join(',')}|${this.origin.toArray().join(',')}`
+    if (sig === this.refineSig) return this.refineList
+    this.refineSig = sig
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    const sphere = new THREE.Sphere()
+    const big: Array<{ px: number; e: Entity }> = []
+    for (const e of this.drawnBreps) {
+      const s = sizeSignature(e)
+      if (!s || !Number.isFinite(s.r)) continue
+      sphere.center.set(s.c[0] - this.origin.x, s.c[1] - this.origin.y, s.c[2] - this.origin.z)
+      sphere.radius = s.r
+      if (!frustum.intersectsSphere(sphere)) continue
+      const px = (2 * s.r) / (this.controller.worldPerPxAt(sphere.center) || 1)
+      if (px >= REFINE_PX) big.push({ px, e })
+    }
+    big.sort((a, b) => b.px - a.px)
+    this.refineList = big.slice(0, REFINE_MAX).map(({ e }) => ({ key: viewKernelKey(e.props as SolidProps), props: e.props as BrepProps }))
+    return this.refineList
+  }
+
   /** Tamaño en píxeles de una esfera vista desde la cámara (perspectiva: según su distancia). */
   private sizePx(c: Vec3, r: number): number {
     return (2 * r) / (this.controller.worldPerPxAt({ x: c[0], y: c[1], z: c[2] }) || 1)
@@ -2839,6 +2877,7 @@ export class Viewport {
     const pickB = new Map<string, LineBatch>()
     /** Piezas chicas dibujadas como un punto: posiciones, color e id de cada una (para el pick). */
     const lodB = new Map<string, { pos: number[]; ids: string[] }>()
+    const drawnBreps: Entity[] = []
     const markB = new Map<string, { pos: number[]; ids: string[] }>()
     /** Rellenos de sombreados (sólidos visibles; los de patrón, invisibles para el pick). */
     const fillB = new Map<string, MeshBatch>()
@@ -2973,8 +3012,10 @@ export class Viewport {
           // Pieza importada sola (con una rosca, por el camino de los sólidos, que dibuja su textura): como las mallas (triángulos indexados, la mitad de memoria) con sus aristas exactas, de
           // la malla de la importación o, ya convertida, de la del núcleo. Sin ninguna todavía (un dibujo recién abierto),
           // nada hasta que llega (ver `requestBrepDisplay`).
-          const m = this.brepRenders.get(e.props, [this.origin.x, this.origin.y, this.origin.z], brepKernelMesh(e.props))
+          const km = brepKernelMesh(e.props)
+          const m = this.brepRenders.get(e.props, [this.origin.x, this.origin.y, this.origin.z], km, !!km && isFineMesh(km))
           if (!m) continue
+          drawnBreps.push(e) // candidatas al refinado
           if (showMesh) {
             const b = getMesh(`${ro}|${style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
             b.ranges.push({ s: b.n, id: e.id })
@@ -3121,6 +3162,8 @@ export class Viewport {
     for (const [k, b] of textPickB) this.addFillBatch(b, k, false)
     for (const [k, b] of dimFillB) this.addFillBatch(b, k, false)
     for (const [k, b] of lodB) this.addLodPoints(b, k)
+    this.drawnBreps = drawnBreps
+    this.refineSig = ''
     for (const [k, b] of markB) this.addPointMarks(b, k)
   }
 
@@ -3450,7 +3493,7 @@ export class Viewport {
         // topología, que en un ensamble de miles de piezas trababa la apertura. Con rosca va por el camino de los sólidos
         // (su textura) y sigue sin siluetas.
         if (e.props.threads?.length) continue
-        src = mesh = this.brepRenders.peek(e.props, origin, brepKernelMesh(e.props))
+        src = mesh = this.brepRenders.peek(e.props, origin, brepKernelMeshes(e.props))
       } else {
         if (solidPending(e.props)) continue // en boceto: sin siluetas hasta el resultado exacto
         src = topo = solidTopology(e.props)
@@ -4429,6 +4472,8 @@ export class Viewport {
   }
 
   dispose(): void {
+    this.offRefine?.()
+    this.offRefine = null
     cancelAnimationFrame(this.raf)
     clearTimeout(this.tapTimer)
     this.ro.disconnect()
