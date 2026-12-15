@@ -50,3 +50,16 @@ class DocumentSummary(BaseModel):
     name: str
     folder: str = ""
     updated_at: datetime
+
+
+class DocumentVersionSummary(BaseModel):
+    number: int
+    created_at: datetime
+
+
+class DocumentVersionOut(BaseModel):
+    number: int
+    name: str
+    folder: str = ""
+    data: dict[str, Any]
+    created_at: datetime

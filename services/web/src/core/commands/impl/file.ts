@@ -1,3 +1,4 @@
+import { recentWhen } from '../../io/recent'
 import type { Command } from '../types'
 
 export const newCommand: Command = {
@@ -80,6 +81,54 @@ export const openRecentCommand: Command = {
     }
     // Sin esperar: abrir pregunta por los cambios cuando la línea de comandos queda libre (como el diálogo de OPEN).
     void ctx.app.openRecent?.(n - 1)
+  },
+}
+
+/** VERSIONS: las versiones que dejó el autoversionado, la última arriba; un número abre esa versión suelta. */
+export const versionsCommand: Command = {
+  name: 'VERSIONS',
+  aliases: [],
+  description: 'List the versions kept on each save (VERSIONING) and open one; SAVE makes it the current drawing',
+  async run(ctx) {
+    let list: { n: number; at: string }[] | null | undefined
+    try {
+      list = await ctx.app.drawingVersions?.()
+    } catch {
+      ctx.print('Could not read the versions.')
+      return
+    }
+    if (list === null || list === undefined) {
+      ctx.print('Save the drawing in a working folder or in your account first.')
+      return
+    }
+    if (!list.length) {
+      ctx.print(ctx.app.autoVersion?.() ? 'No versions yet: the next save keeps version 1.' : 'No versions of this drawing. VERSIONING On keeps one on every save.')
+      return
+    }
+    for (const v of list) ctx.print(`  v${v.n}  ${recentWhen(v.at)}`)
+    const last = list[0].n
+    const s = await ctx.getString(`Version to open <${last}>: `, { default: String(last) })
+    if (s === null) return
+    const n = Number(s.trim().replace(/^v/i, ''))
+    if (!list.some((v) => v.n === n)) {
+      ctx.print(`There is no version ${s.trim()}.`)
+      return
+    }
+    // Sin esperar: abrir pregunta por los cambios cuando la línea de comandos queda libre.
+    void ctx.app.openVersion?.(n)
+  },
+}
+
+/** VERSIONING: prende o apaga el autoversionado del dibujo (viaja con el archivo). */
+export const versioningCommand: Command = {
+  name: 'VERSIONING',
+  aliases: ['AUTOVERSION'],
+  description: 'Keep a version of the drawing on every save [On/Off]',
+  async run(ctx) {
+    const cur = ctx.app.autoVersion?.() === true ? 'On' : 'Off'
+    const r = await ctx.getPoint(`Keep a version on every save? [On/Off] <${cur}>: `, { keywords: ['On', 'Off'], enterKeyword: cur, base: null })
+    if (r.kind !== 'keyword') return
+    ctx.app.setAutoVersion?.(r.keyword === 'On')
   },
 }
 

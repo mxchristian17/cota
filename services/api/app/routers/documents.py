@@ -7,7 +7,13 @@ from app.core.config import Settings, get_settings
 from app.core.deps import get_current_user
 from app.db.session import get_session
 from app.models.user import User
-from app.schemas.document import DocumentIn, DocumentOut, DocumentSummary
+from app.schemas.document import (
+    DocumentIn,
+    DocumentOut,
+    DocumentSummary,
+    DocumentVersionOut,
+    DocumentVersionSummary,
+)
 from app.services import document_service
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -58,3 +64,30 @@ def update_document(
 def delete_document(doc_id: str, user: CurrentUser, session: DbSession) -> None:
     if not document_service.delete(session, user.id, doc_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+
+
+# Versiones: el cliente las pide después de guardar con el autoversionado prendido.
+@router.post(
+    "/{doc_id}/versions", response_model=DocumentVersionSummary, status_code=status.HTTP_201_CREATED
+)
+def create_version(doc_id: str, user: CurrentUser, session: DbSession) -> DocumentVersionSummary:
+    version = document_service.add_version(session, user.id, doc_id)
+    if version is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    return DocumentVersionSummary(number=version.number, created_at=version.created_at)
+
+
+@router.get("/{doc_id}/versions", response_model=list[DocumentVersionSummary])
+def list_versions(doc_id: str, user: CurrentUser, session: DbSession) -> list[DocumentVersionSummary]:
+    versions = document_service.list_versions(session, user.id, doc_id)
+    if versions is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    return [DocumentVersionSummary(number=v.number, created_at=v.created_at) for v in versions]
+
+
+@router.get("/{doc_id}/versions/{number}", response_model=DocumentVersionOut)
+def get_version(doc_id: str, number: int, user: CurrentUser, session: DbSession) -> DocumentVersionOut:
+    version = document_service.get_version(session, user.id, doc_id, number)
+    if version is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Version not found")
+    return DocumentVersionOut.model_validate(version, from_attributes=True)

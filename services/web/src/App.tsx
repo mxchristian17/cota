@@ -35,6 +35,7 @@ import { OsnapDialog } from './ui/OsnapDialog'
 import { DimStyleDialog } from './ui/DimStyleDialog'
 import { DwgPropsDialog } from './ui/DwgPropsDialog'
 import { SolidConvertBar, SolidImportDialog } from './ui/SolidImportDialog'
+import { VersionAskBar } from './ui/VersionAskBar'
 import { XrefDialog } from './ui/XrefDialog'
 import { XattachDialog } from './ui/XattachDialog'
 import { XrefManager, XrefNoticeBar } from './ui/XrefManager'
@@ -184,7 +185,7 @@ export default function App() {
       const rev = s.doc.revision
       if (rev === lastSavedRev.current) return
       lastSavedRev.current = rev
-      void s.saveDocument()
+      void s.saveDocument({ auto: true }) // sin versión ni pregunta
     }, 120_000)
     return () => clearInterval(id)
   }, [autosave])
@@ -514,6 +515,7 @@ export default function App() {
       <XrefNoticeBar />
       <SolidImportDialog />
       <SolidConvertBar />
+      <VersionAskBar />
       <AttEditDialog />
       <PageSetupDialog />
       <TemplateDialog />

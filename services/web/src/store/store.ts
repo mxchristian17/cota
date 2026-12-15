@@ -95,6 +95,7 @@ import {
   fsaSupported,
   fileHandleAt,
   filesNamed,
+  listFilesDated,
   listFilesIn,
   listDrawings,
   permissionState,
@@ -109,6 +110,7 @@ import {
 import { CLOUD_ENABLED } from '../core/io/backend'
 import { idbDelete, idbGet, idbSet } from '../core/io/idb'
 import { forgetRecent, recentWhen, recentWhere, rememberRecent, sameDir, validRecent, type RecentEntry } from '../core/io/recent'
+import { folderVersions, nextVersion, versionFileName, versionFolder, type VersionInfo } from '../core/io/versions'
 import { DRAWING_EXT, DRAWING_EXTS, isBackupFile, isDrawingFile, splitDrawingPath, drawingFileName, joinPath, sanitizeSegment, stripExtension } from '../core/io/paths'
 import { selectableEntities } from '../core/commands/selectionSets'
 import { DEFAULT_FLATSHOT, flatshotItems, type FlatshotOptions } from '../core/projection/flatshot'
@@ -281,6 +283,11 @@ export interface AppState {
   fsList: LocalDrawing[]
   /** Dibujos recientes, el más reciente primero: *File ▸ Open recent* y OPENRECENT. */
   recent: RecentEntry[]
+  /**
+   * Pregunta del autoversionado después del primer guardado, sin frenar la línea de comandos: `key` es la ruta
+   * o el id que quedó, así al abrir otro dibujo deja de verse.
+   */
+  versionAsk: { key: string; name: string } | null
   authError: string | null
   viewports: Viewport[]
   activeViewport: Viewport | null
@@ -631,7 +638,8 @@ export interface AppState {
   // document actions
   newDocument: () => void
   /** Guarda el dibujo (carpeta, cuenta o descarga); true si quedó guardado. */
-  saveDocument: () => Promise<boolean>
+  /** `auto`: el autoguardado (no deja versión ni pregunta por el autoversionado). */
+  saveDocument: (opts?: { auto?: boolean }) => Promise<boolean>
   /** Copia de recuperación `.sv$` del dibujo en la carpeta local (SAVETIME); no cuenta como guardado. */
   writeRecovery: () => Promise<void>
   /** ¿Hay cambios desde que se abrió, se creó o se guardó el dibujo? */
@@ -654,6 +662,14 @@ export interface AppState {
   openRecent: (i: number) => Promise<void>
   /** Vacía la lista de recientes. */
   clearRecent: () => void
+  /** Respuesta a la pregunta del autoversionado: con Yes el guardado recién hecho queda como versión 1. */
+  versionAnswer: (yes: boolean) => Promise<void>
+  /** VERSIONING: prende o apaga el autoversionado del dibujo (se guarda con él). */
+  setAutoVersion: (on: boolean) => void
+  /** Versiones del dibujo, la última primero; null si no está guardado en una carpeta ni en la cuenta. */
+  drawingVersions: () => Promise<VersionInfo[] | null>
+  /** Abre la versión `n` suelta: SAVE la escribe como el dibujo (restaurar) y como versión nueva. */
+  openVersion: (n: number) => Promise<void>
   setDocName: (name: string) => void
   /** Fija carpeta + nombre desde una ruta "carpeta/sub/nombre" (para el campo editable / SAVE). */
   setDocPath: (path: string) => void
@@ -1824,6 +1840,10 @@ export const useStore = create<AppState>((set, get) => {
     recentDrawings: () => get().recent.map((e) => ({ name: e.name, where: recentWhere(e), when: recentWhen(e.at) })),
     openRecent: (i) => get().openRecent(i),
     clearRecent: () => get().clearRecent(),
+    autoVersion: () => doc.meta.autoVersion,
+    setAutoVersion: (on) => get().setAutoVersion(on),
+    drawingVersions: () => get().drawingVersions(),
+    openVersion: (n) => get().openVersion(n),
     openWelcome: () => get().openWelcome(),
     attachImages: () => get().attachImages(),
     exportModel: (fmt) => get().exportModel(fmt),
@@ -2271,6 +2291,35 @@ export const useStore = create<AppState>((set, get) => {
   const noteCloudDrawing = (id: string | null, name: string, folder: string): void => {
     if (id) void noteRecent({ kind: 'cloud', id, name, folder, at: new Date().toISOString() })
   }
+  /**
+   * Autoversionado: con `meta.autoVersion`, cada guardado deja además una copia numerada. Devuelve el texto
+   * que se suma a «Saved» (` · version 3`), o '' si no corresponde; un error no frena el guardado.
+   */
+  const keepFolderVersion = async (dir: FsDirHandle, folder: string, name: string, text: string): Promise<string> => {
+    if (doc.meta.autoVersion !== true) return ''
+    try {
+      const vFolder = versionFolder(folder, name)
+      const n = nextVersion(folderVersions(vFolder, await listFilesDated(dir, vFolder, DRAWING_EXT)).map((v) => v.n))
+      const h = await fileHandleAt(dir, vFolder, versionFileName(name, n), { create: true })
+      if (!h) throw new Error('no handle')
+      await writeTextFile(h, text)
+      return ` · version ${n}`
+    } catch {
+      return ' · the version could not be written'
+    }
+  }
+  const keepCloudVersion = async (id: string): Promise<string> => {
+    if (doc.meta.autoVersion !== true) return ''
+    try {
+      return ` · version ${(await api.addDocumentVersion(id)).number}`
+    } catch {
+      return ' · the version could not be kept'
+    }
+  }
+  /** Primer guardado de un dibujo que todavía no eligió: la pregunta aparece sin frenar nada. */
+  const askVersioning = (key: string, name: string): void => {
+    if (doc.meta.autoVersion === undefined) set({ versionAsk: { key, name } })
+  }
   /** Ya se preguntó por los cambios antes de cambiar de carpeta o de almacenamiento (Open recent): no repetir. */
   let askedForRecent = false
   const askSaveChanges = async (): Promise<boolean> => {
@@ -2614,6 +2663,7 @@ export const useStore = create<AppState>((set, get) => {
     fsPending: false,
     fsList: [],
     recent: [],
+    versionAsk: null,
     authError: null,
     viewports: [],
     activeViewport: null,
@@ -4331,7 +4381,8 @@ export const useStore = create<AppState>((set, get) => {
       const i = trimmed.lastIndexOf('/')
       set({ docFolder: i >= 0 ? trimmed.slice(0, i) : '', docName: i >= 0 ? trimmed.slice(i + 1) : trimmed })
     },
-    saveDocument: async () => {
+    saveDocument: async (opts) => {
+      const auto = !!opts?.auto
       anim.interrupt() // se guarda el dibujo, no un cuadro de la vista previa de una animación
       const { docId, docName, docFolder } = get()
       // Fecha de guardado (campo SaveDate). Sin `touch`: guardar no "modifica" el dibujo.
@@ -4381,10 +4432,12 @@ export const useStore = create<AppState>((set, get) => {
           }
         }
         try {
-          await backup(currentFile ?? (await fileHandleAt(workspaceDir, docFolder, drawingFileName(docName, DRAWING_EXT))))
+          const existing = currentFile ?? (await fileHandleAt(workspaceDir, docFolder, drawingFileName(docName, DRAWING_EXT)))
+          await backup(existing)
           if (currentFile) {
             await writeTextFile(currentFile, text)
-            print(`<Saved "${get().fsFilePath ?? docName}">`)
+            const v = auto ? '' : await keepFolderVersion(dir, docFolder, docName, text)
+            print(`<Saved "${get().fsFilePath ?? docName}"${v}>`)
             markSaved()
             noteFolderDrawing(get().fsFilePath)
             return true
@@ -4396,9 +4449,11 @@ export const useStore = create<AppState>((set, get) => {
           }
           currentFile = written.handle
           set({ fsFilePath: written.path, docId: null })
-          print(`<Saved "${written.path}">`)
+          const v = auto ? '' : await keepFolderVersion(dir, docFolder, docName, text)
+          print(`<Saved "${written.path}"${v}>`)
           markSaved()
           noteFolderDrawing(written.path)
+          if (!existing && !auto) askVersioning(written.path, docName)
           return true
         } catch {
           print('Save failed: the file could not be written.')
@@ -4413,9 +4468,12 @@ export const useStore = create<AppState>((set, get) => {
           const created = await api.createDocument(docName, data, docFolder)
           set({ docId: created.id })
         }
-        print(`<Saved "${docFolder ? docFolder + '/' : ''}${docName}">`)
+        const savedId = get().docId as string
+        const v = auto ? '' : await keepCloudVersion(savedId)
+        print(`<Saved "${docFolder ? docFolder + '/' : ''}${docName}"${v}>`)
         markSaved()
-        noteCloudDrawing(get().docId, docName, docFolder)
+        noteCloudDrawing(savedId, docName, docFolder)
+        if (!docId && !auto) askVersioning(savedId, docName)
         return true
       } catch (err) {
         print(err instanceof ApiError ? `Save failed: ${err.message}` : 'Save failed: network error')
@@ -4654,6 +4712,91 @@ export const useStore = create<AppState>((set, get) => {
     clearRecent: () => {
       set({ recent: [] })
       void idbSet(RECENT_KEY, []).catch(() => {})
+    },
+    versionAnswer: async (yes) => {
+      const ask = get().versionAsk
+      set({ versionAsk: null })
+      if (!ask) return
+      const clean = !get().isDirty()
+      doc.setMeta({ autoVersion: yes })
+      if (!yes) {
+        // Sin otra escritura: el «No» viaja con el próximo guardado (y no se vuelve a preguntar).
+        if (clean) markSaved()
+        print(`No versions for "${ask.name}". VERSIONING turns them on.`)
+        return
+      }
+      print(`Versioning on for "${ask.name}": each save keeps a version (VERSIONS lists them).`)
+      // Recién guardado: se guarda de nuevo para que ese contenido quede como versión 1.
+      if (clean) await get().saveDocument()
+    },
+    setAutoVersion: (on) => {
+      if (doc.meta.autoVersion === on) {
+        print(on ? 'Versioning is already on for this drawing.' : 'Versioning is already off for this drawing.')
+        return
+      }
+      doc.setMeta({ autoVersion: on })
+      set({ versionAsk: null })
+      bump()
+      print(on ? 'Versioning on: from the next save, each save keeps a version (VERSIONS lists them).' : 'Versioning off: the versions already kept stay.')
+    },
+    drawingVersions: async () => {
+      const { docId, docName, docFolder, token } = get()
+      if (workspaceDir) {
+        if (!(await ensurePermission(workspaceDir))) return []
+        const vFolder = versionFolder(docFolder, docName)
+        return folderVersions(vFolder, await listFilesDated(workspaceDir, vFolder, DRAWING_EXT))
+      }
+      if (!docId || !token) return null
+      const list = await api.listDocumentVersions(docId)
+      return list.map((v) => ({ n: v.number, at: v.created_at }))
+    },
+    openVersion: async (n) => {
+      const { docId, docName, docFolder } = get()
+      let list: VersionInfo[] | null
+      try {
+        list = await get().drawingVersions()
+      } catch {
+        print('Could not read the versions.')
+        return
+      }
+      const info = list?.find((v) => v.n === n)
+      if (!info) {
+        print(`There is no version ${n} of "${docName}".`)
+        return
+      }
+      if (!(await askSaveChanges())) return
+      const opened = () =>
+        print(`Opened version ${n} of "${docName}": SAVE makes it the current drawing again (and keeps it as a new version).`)
+      try {
+        if (workspaceDir && info.path) {
+          const handle = await fileHandleAt(workspaceDir, versionFolder(docFolder, docName), info.path.split('/').pop() as string)
+          if (!handle) throw new Error('missing')
+          const text = await readTextFile(handle)
+          pushSnapshot('open')
+          doc.adopt(JSON.parse(text) as DocumentData)
+          restoreModelUcs()
+          applyViews()
+          // Suelta, como una copia `.bak`: el nombre sigue siendo el del dibujo y SAVE lo escribe como él.
+          currentFile = null
+          set({ docId: null, docName, docFolder, fsFilePath: null, currentLayerId: doc.currentLayer, openOpen: false, selection: [], viewportLayout: doc.viewportLayout })
+          opened()
+          warnMissingBlocks()
+          await xrefs.resolveOnOpen(docFolder)
+        } else if (docId) {
+          const payload = await api.getDocumentVersion(docId, n)
+          doc.load(payload.data)
+          restoreModelUcs()
+          applyViews()
+          // Mismo documento de la cuenta: SAVE lo actualiza con esta versión.
+          set({ docId, docName, docFolder, currentLayerId: doc.currentLayer, openOpen: false, selection: [], viewportLayout: doc.viewportLayout })
+          await xrefs.resolveOnOpen(null)
+          opened()
+          warnMissingBlocks()
+        }
+        bump()
+      } catch {
+        print(`Version ${n} could not be read.`)
+      }
     },
   }
 })

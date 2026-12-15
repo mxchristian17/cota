@@ -4052,6 +4052,35 @@ div.lt-row {
   text-overflow: ellipsis;
 }
 
+/* Pregunta del autoversionado después del primer guardado: arriba al centro, sin tapar la línea de comandos
+   ni la barra de progreso de los sólidos. */
+.version-ask-bar {
+  position: fixed;
+  /* Centrada con todo el ancho disponible (con `left: 50%` el texto sólo tendría la mitad y se partiría). */
+  left: 16px;
+  right: 16px;
+  width: fit-content;
+  margin: 0 auto;
+  top: 48px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: var(--c-raised);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-dialog);
+  font-size: 13px;
+}
+.version-ask-text {
+  min-width: 0;
+  overflow-wrap: anywhere; /* en el celular hace salto de línea en vez de cortar la pregunta */
+}
+.version-ask-bar .btn {
+  flex: none;
+}
+
 /* Bienvenida del primer minuto: ejemplos, abrir un archivo, primeros comandos. La estaca naranja marca la
    tarjeta que se va a abrir. */
 .modal.welcome {
