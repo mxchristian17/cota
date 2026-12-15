@@ -69,6 +69,44 @@ function copyPlain(v: unknown, depth: number): unknown {
   return out
 }
 
+/**
+ * Copia de una entidad igual a la que hace `cloneDocument` (comparte los vértices y caras de una malla y los píxeles de
+ * una imagen), para armar la copia de un dibujo de a partes (copia para deshacer preparada).
+ */
+export function cloneEntityShared(e: Entity): Entity {
+  if (e.type === 'MESH3D' && e.props?.vertices) return withMeshesShared([e.props], () => plainClone(e), (c) => [c.props as MeshProps])
+  if (e.type === 'IMAGE' && e.props?.data) return withImagesShared([e.props], () => plainClone(e), (c) => [c.props as ImageProps])
+  return plainClone(e)
+}
+
+/** Dueños de las listas de entidades, en el orden de `entityLists`: el dibujo, cada hoja y cada bloque. */
+const listOwners = (d: DocumentData): Array<{ entities?: Entity[] }> => [d, ...(d.layouts ?? []), ...(d.blocks ?? [])]
+
+/** Listas de entidades de un dibujo (el modelo, cada hoja y cada bloque), las mismas que copia `cloneDocument`. */
+export const entityLists = listsOf
+
+/**
+ * `cloneDocument` con las entidades ya copiadas (`copies`, en el orden de `entityLists`, con `cloneEntityShared`):
+ * copia el resto del dibujo (capas, estilos, variables, bloques y hojas sin sus entidades) y les pone esas listas.
+ */
+export function cloneDocumentWith(d: DocumentData, copies: Entity[][]): DocumentData {
+  const owners = listOwners(d)
+  const held = owners.map((o) => o.entities)
+  for (const o of owners) if (o.entities) o.entities = []
+  let copy: DocumentData
+  try {
+    copy = plainClone(d)
+  } finally {
+    owners.forEach((o, i) => {
+      if (held[i]) o.entities = held[i]
+    })
+  }
+  listOwners(copy).forEach((o, i) => {
+    if (held[i]) o.entities = copies[i]
+  })
+  return copy
+}
+
 /** Copia profunda de una entidad que comparte sus vértices y caras si es una malla (o sus píxeles si es una imagen). */
 export function cloneEntity<E extends Entity>(e: E): E {
   if (e.type === 'IMAGE' && e.props?.data) return withImagesShared([e.props], () => structuredClone(e), (copy) => [copy.props as ImageProps])
