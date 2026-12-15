@@ -189,15 +189,16 @@ export function requestAcis(key: string, props: SolidProps, format: 'sab' | 'sat
   })
 }
 
-export function requestKernelBackground(key: string, props: SolidProps): void {
+export function requestKernelBackground(key: string, props: SolidProps, fine = false): void {
   props = activeSolid(props)
   if (unavailable || results.get(key) || queued.has(key) || bgQueued.has(key) || looking.has(key) || slots.some((s) => s.inflight.some((j) => j.key === key))) return
+  // `fine`: teselado fino de una pieza importada (el de las vistas), para refinar la que se ve grande.
+  const job: Pending = { key, props, bg: true, ...(fine ? { fine } : {}) }
   if (!persistentCacheAvailable()) {
-    bgQueue.push({ key, props, bg: true })
+    bgQueue.push(job)
     bgQueued.add(key)
     return pump()
   }
-  const job: Pending = { key, props, bg: true }
   looking.add(key)
   lookingBg.set(key, job)
   lookupBatch.push(job)
@@ -289,6 +290,11 @@ export function clearKernelResults(): void {
   results.clear()
 }
 
+/** Olvida un resultado sin avisar (el refinado de piezas grandes suelta las mallas finas que ya no se ven). */
+export function forgetKernelResult(key: string): void {
+  results.delete(key)
+}
+
 function emitMessage(line: string): void {
   for (const fn of messageListeners) fn(line)
 }
@@ -341,8 +347,9 @@ function pump(): void {
       bgQueued.delete(job.key)
       const id = ++seq
       slot.headSince = performance.now()
-      slot.inflight.push({ id, key: job.key, props: job.props, bg: true })
-      slot.w.postMessage({ id, props: job.props, models: brepSourcesOf([job.props]) } satisfies KernelRequest)
+      const fine = job.fine ? { fine: true } : {}
+      slot.inflight.push({ id, key: job.key, props: job.props, bg: true, ...fine })
+      slot.w.postMessage({ id, props: job.props, models: brepSourcesOf([job.props]), ...fine } satisfies KernelRequest)
     }
     arm(slot, KERNEL_TIMEOUT_MS)
     idleCheck(slot)
@@ -395,7 +402,7 @@ function hang(slot: Slot): void {
   // El que seguía vuelve a la cola; el colgado queda como falla (malla).
   for (const j of slot.inflight.splice(0)) {
     if (j.bg) {
-      bgQueue.push({ key: j.key, props: j.props, bg: true })
+      bgQueue.push({ key: j.key, props: j.props, bg: true, ...(j.fine ? { fine: true } : {}) })
       bgQueued.add(j.key)
       continue
     }

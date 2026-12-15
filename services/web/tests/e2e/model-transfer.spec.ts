@@ -191,9 +191,21 @@ test.describe('Copiar en una pestaña del navegador y pegar en otra (B05)', () =
     await cmd(c, 'PASTEORIG')
     await expect(out(c)).toContainText('1 object(s) pasted.')
     expect(await st(c, `return s.doc.blocks.map((b) => b.name)`)).toEqual(['LM8UU'])
+    // La copia de A se guarda después del comando y el aviso llega a B por el canal entre pestañas (asíncrono): B lo
+    // espera antes de pegar (si no, con la máquina cargada pegaba su propia copia).
+    await b.evaluate(async () => {
+      const m = (await import('/src/core/io/sharedClipboard.ts' as string)) as { onSharedClip: (fn: () => void) => () => void }
+      ;(window as any).__clipSeen = new Promise<void>((done) => {
+        const off = m.onSharedClip(() => {
+          off()
+          done()
+        })
+      })
+    })
     await a.bringToFront()
     await cmd(a, 'COPYCLIP', 'ALL', '')
     await expect(out(a)).toContainText('3 object(s) copied to the clipboard.')
+    await b.evaluate(() => (window as any).__clipSeen)
     await b.bringToFront()
     await cmd(b, 'PASTEORIG')
     await expect(out(b)).toContainText('3 object(s) pasted.')

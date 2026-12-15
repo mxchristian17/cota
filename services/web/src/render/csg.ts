@@ -23,6 +23,9 @@ import { onBrepDisplays } from './brepDisplayPool'
 import { brepWire } from '../core/editing/brepLeaf'
 import { arcOfCircle, registerKernelEdges, type ExactEdge } from '../core/editing/exactEdges'
 
+/** Sufijo de la clave del teselado fino de una pieza importada (vistas y refinado, ver `viewKernelKey`). */
+const FINE_SUFFIX = '#fine'
+
 /** Segmentos de una primitiva curva, acotados (un `.cota` o la IA pueden traer valores absurdos). */
 export const MAX_SEGMENTS = 512
 // Sin valor (`undefined`) queda el predeterminado de three.js.
@@ -690,10 +693,36 @@ export function brepKernelMesh(props: BrepProps): OcctMesh | null {
   syncKernel()
   if (sysvars.SOLIDKERNEL !== 'OCCT' || !kernelAvailable()) return null
   const key = JSON.stringify(props)
+  // Refinada: si se vio grande y ya llegó su teselado fino, ése. Una hoja BREP no tiene operaciones que
+  // suprimir: su `viewKernelKey` es la clave más el sufijo (sin otro JSON por pieza en cada redibujo).
+  const fine = kernelResult(key + FINE_SUFFIX)
+  if (fine?.ok) {
+    fineMeshes.add(fine.mesh)
+    return fine.mesh
+  }
   const r = kernelResult(key)
   // Un resultado que ya está se usa aunque la pieza no se haya pedido (lo calculó la conversión en los ratos libres).
   if (!r && brepWanted(props.ref)) requestKernel(key, props)
   return r?.ok ? r.mesh : null
+}
+
+/** Mallas del núcleo con el teselado fino (las de las vistas y el refinado de piezas grandes). */
+const fineMeshes = new WeakSet<OcctMesh>()
+export const isFineMesh = (m: OcctMesh): boolean => fineMeshes.has(m)
+
+/**
+ * Las mallas del núcleo de una pieza importada sola que pudieron dibujarse, de la preferida a la otra (la fina y la
+ * de pantalla), sin pedir nada: las siluetas buscan la que se dibujó aunque haya llegado otra (ver `BrepRenders.peek`).
+ */
+export function brepKernelMeshes(props: BrepProps): Array<{ mesh: OcctMesh; fine: boolean }> {
+  if (sysvars.SOLIDKERNEL !== 'OCCT' || !kernelAvailable()) return []
+  const out: Array<{ mesh: OcctMesh; fine: boolean }> = []
+  const key = JSON.stringify(props)
+  const fine = kernelResult(key + FINE_SUFFIX)
+  if (fine?.ok) out.push({ mesh: fine.mesh, fine: true })
+  const coarse = kernelResult(key)
+  if (coarse?.ok) out.push({ mesh: coarse.mesh, fine: false })
+  return out
 }
 
 function exactGeometry(props: SolidProps, key: string): THREE.BufferGeometry | null {
@@ -763,8 +792,11 @@ function meshTopology(props: SolidProps): Topology {
   return topo
 }
 
-/** `background`: todo lo que llegó lo calculó la conversión en los ratos libres (su redibujo puede esperar). */
-type SolidsListener = (info: { background: boolean }) => void
+/**
+ * `background`: todo lo que llegó lo calculó la conversión en los ratos libres (su redibujo puede esperar); `refine`:
+ * son todas mallas finas del refinado de piezas grandes, que el usuario espera ver al quedarse quieto.
+ */
+type SolidsListener = (info: { background: boolean; refine?: boolean }) => void
 const solidsListeners = new Set<SolidsListener>()
 /** Avisa cuando cambia la geometría de sólidos ya dibujados (llegó el resultado del núcleo exacto, cambió el núcleo). */
 export function onSolidsChanged(fn: SolidsListener): () => void {
@@ -788,7 +820,8 @@ onKernelResults((keys) => {
   }
   // También con las fallas: lo que se mostraba como boceto pasa a la malla.
   const background = keys.map(wasBackground).every(Boolean)
-  if (keys.length) for (const fn of solidsListeners) fn({ background })
+  const refine = keys.every((k) => k.endsWith(FINE_SUFFIX))
+  if (keys.length) for (const fn of solidsListeners) fn({ background, ...(refine ? { refine } : {}) })
 })
 
 /**
@@ -1035,7 +1068,7 @@ export function solidMesh(props: SolidProps): MeshProps {
 }
 
 /** Clave del resultado con teselado fino de una pieza importada sola (para proyectarla en una vista). */
-export const viewKernelKey = (props: SolidProps): string => `${JSON.stringify(activeSolid(props))}#fine`
+export const viewKernelKey = (props: SolidProps): string => `${JSON.stringify(activeSolid(props))}${FINE_SUFFIX}`
 
 /**
  * Qué resultado del núcleo hay que esperar antes de usar un sólido en una vista (`'view'`: VIEWBASE, FLATSHOT, SOLPROF…)

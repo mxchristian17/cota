@@ -127,7 +127,7 @@ import { exactSolidMass, exactSolidVolume, onSolidsChanged, plotMesh, solidMesh,
 import { kernelAvailable, kernelResult, onKernelMessage, onKernelResults, requestKernel } from '../render/occtKernel'
 import { activeSolid } from '../core/editing/solidActive'
 import { convertAll, convertNow, type Conversion, type ConvertProgress } from '../render/brepConvert'
-import { noteActivity, startIdleConversion, userIdle } from '../render/brepIdle'
+import { IDLE_AFTER_MS, noteActivity, startIdleConversion, userIdle } from '../render/brepIdle'
 import { parseStl } from '../core/io/stl'
 import { requestViewGen } from '../ui/ViewGenDialog'
 import { requestToleranceDialog } from '../ui/GeometricToleranceDialog'
@@ -1196,18 +1196,31 @@ export const useStore = create<AppState>((set, get) => {
   // tarda); los snaps, las vistas y MASSPROP ya lo usan sin redibujar. Así un redibujo largo (un ensamble de miles de
   // piezas) no le cae encima al usuario que vuelve a trabajar.
   let idleRedraw: ReturnType<typeof setTimeout> | null = null
+  let idleRedrawDue = 0
+  /**
+   * Calma que se pide antes de un redibujo de fondo: la de siempre o, si redibujar cuesta mucho (un ensamble de miles de
+   * piezas), cuatro veces lo que tarda: así no le cae encima a quien sólo hizo una pausa corta.
+   */
+  const redrawCalm = () => Math.max(IDLE_AFTER_MS, 4 * kernelRedrawCost)
   const idleRedrawSolids = () => {
     idleRedraw = null
     if (kernelRedraw) return // ya viene uno
-    if (!userIdle()) {
+    if (!userIdle(performance.now(), redrawCalm())) {
+      idleRedrawDue = performance.now() + 1000
       idleRedraw = setTimeout(idleRedrawSolids, 1000)
       return
     }
     redrawSolids()
   }
-  onSolidsChanged(({ background }) => {
+  onSolidsChanged(({ background, refine }) => {
     if (background) {
-      idleRedraw ??= setTimeout(idleRedrawSolids, Math.max(0, kernelRedrawAt + Math.max(10_000, 5 * kernelRedrawCost) - performance.now()))
+      // El refinado de piezas grandes lo espera quien se quedó mirando: a lo sumo cada 2 s (o 3 veces lo que
+      // tarda el redibujo), también con calma. Adelanta un redibujo de los ratos libres que venía más tarde.
+      const due = kernelRedrawAt + (refine ? Math.max(2000, 3 * kernelRedrawCost) : Math.max(10_000, 5 * kernelRedrawCost))
+      if (idleRedraw && due >= idleRedrawDue) return
+      if (idleRedraw) clearTimeout(idleRedraw)
+      idleRedrawDue = due
+      idleRedraw = setTimeout(idleRedrawSolids, Math.max(0, due - performance.now()))
       return
     }
     if (kernelRedraw) return
