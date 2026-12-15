@@ -212,6 +212,8 @@ export const VIEW_HISTORY = 10
 
 const BG_COLOR = 0x1e1e1e
 const HIGHLIGHT = 0x00e5ff
+/** Tipos que `buildEntity` arma solo como un trazo (sin texto, relleno ni marco propio): van al lote del resaltado. */
+const OVERLAY_LINE_TYPES = new Set<Entity['type']>(['LINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'RECTANGLE', 'POLYLINE', 'SPLINE', 'VIEWPORT'])
 
 /** Etiqueta HTML de un texto con fuente: el elemento se crea sólo cuando se ve (`make`). */
 interface TextLabel {
@@ -1824,11 +1826,21 @@ export class Viewport {
     if (!selection.length) return
     const layerMap = new Map(layers.map((l) => [l.id, l]))
     const from = this.entityGroup.children.length
+    const coords = new Coords()
+    const lines = new LinePositions(this.origin.x, this.origin.y, this.origin.z)
     this.overlayBuild = true
     try {
-      for (const e of this.expanded ?? []) if (want.has(e.id)) this.buildEntity(e, layerMap, want)
+      for (const e of this.expanded ?? []) if (want.has(e.id) && !this.overlayLine(e, layerMap, coords, lines)) this.buildEntity(e, layerMap, want)
     } finally {
       this.overlayBuild = false
+    }
+    if (lines.length) {
+      // Los trazos simples elegidos, en un solo objeto.
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(lines.view(), 3))
+      const seg = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(HIGHLIGHT) }))
+      seg.renderOrder = 1
+      this.selOverlay.add(seg)
     }
     // Lo recién armado pasa al grupo del resaltado: encima de todo y fuera del pick (el lote ya tiene la pieza). De una
     // vez (`takeChildren`): sacarlos de a uno era cuadrático con miles de objetos elegidos.
@@ -1843,6 +1855,23 @@ export class Viewport {
       c.traverse((o) => (o.renderOrder = 1))
       this.selOverlay.add(c)
     }
+  }
+
+  /**
+   * Lo elegido que `buildEntity` armaría como un trazo simple (sin tipo de línea, sin ancho) va al lote `lines` del
+   * resaltado en vez de a un `THREE.Line` por pieza: elegir 100 mil objetos armaba 100 mil objetos de escena.
+   * Devuelve false si la entidad se arma de otra forma (textos, cotas, sólidos, imágenes, notas, trazos con tipo de
+   * línea o polilíneas con ancho); true si ya quedó resuelta (también una de capa oculta, que no se dibuja).
+   */
+  private overlayLine(e: Entity, layerMap: Map<string, Layer>, coords: Coords, lines: LinePositions): boolean {
+    if (!OVERLAY_LINE_TYPES.has(e.type)) return false
+    if (e.type === 'POLYLINE' && isWide(e.props)) return false
+    if (!layerVisible(layerMap.get(e.layer))) return true
+    const ltCtx = this.data?.linetypes
+    if (ltCtx && entityDashes(e, entityPattern(e, (id) => layerMap.get(id), ltCtx), ltCtx.plinegen)) return false
+    const nv = this.entityLineCoords(e, coords)
+    if (nv >= 2) lines.path(coords.a, nv)
+    return true
   }
 
   pickAt(clientX: number, clientY: number): string | null {

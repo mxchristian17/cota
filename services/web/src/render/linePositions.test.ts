@@ -17,9 +17,13 @@ describe('LinePositions', () => {
   let seed = 7
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 4e5
 
-  it('da lo mismo que juntar en number[] y restar el origen al final, mezclando push y path, al crecer', () => {
+  it.each([
+    ['un trozo', 1 << 20],
+    ['trozos chicos que cortan vértices', 7],
+    ['trozos de un tramo', 6],
+  ])('da lo mismo que juntar en number[] y restar el origen al final, mezclando push y path, al crecer (%s)', (_, chunk) => {
     const ref: number[] = []
-    const lp = new LinePositions(origin[0], origin[1], origin[2], 6)
+    const lp = new LinePositions(origin[0], origin[1], origin[2], 6, chunk)
     for (let k = 0; k < 300; k++) {
       if (k % 3 === 0) {
         const v = [rnd(), rnd(), rnd(), rnd(), rnd(), rnd()]

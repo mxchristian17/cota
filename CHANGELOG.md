@@ -4,6 +4,18 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.71.0] — 2026-12-15
+
+### Performance
+- **Selecting and editing many objects at once is faster.** The highlight of the picked lines, circles, arcs and
+  polylines is drawn as one batch instead of one object per piece, the Properties panel checks a change without
+  copying the whole selection, and very large line batches grow in fixed blocks instead of being copied again. With
+  100,000 objects, selecting everything is about 30% faster and changing the color of everything from the Properties
+  panel about 35% faster. In the benchmark COPY drops by 20% on a 50,000-object 2D drawing and by about 30% on a
+  5,000-block drawing.
+- Measured against the previous version in alternating runs and in both orders. No metric got worse beyond the spread
+  between runs.
+
 ## [2.70.0] — 2026-12-15
 
 ### Performance
