@@ -4,6 +4,16 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.74.0] — 2026-12-15
+
+### Changed
+- **Smoother imported parts up close.** While you are idle (`SOLIDIDLE` on), imported solids that fill more than
+  160 pixels on screen (the 48 largest in view) are re-tessellated finer in the background and drawn with that mesh
+  and its edges, so faces and arcs no longer look faceted when you zoom in. Memory for the finer meshes is capped
+  at 2 million triangles; parts seen longest ago go back to their regular mesh first. Background redraws in large
+  assemblies now wait for a calm period proportional to their cost, so they do not land when you only paused
+  briefly.
+
 ## [2.73.0] — 2026-12-15
 
 ### Added
