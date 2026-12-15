@@ -26,7 +26,7 @@ import { faceUcsAt, type FaceHit } from '../core/editing/faceUcs'
 import { rayFaces, solidPending, solidTopology } from '../core/editing/topology'
 import { DEFAULT_VISUAL_STYLE, type CameraMode, type ViewName, type VisualStyle } from '../core/view'
 import { CameraController, type ViewFrame } from './CameraController'
-import { brepKernelMesh, brepKernelMeshes, displaySolidEdges, displaySolidGeometry, displaySolidTopology, isFineMesh, previewSolidGeometry, viewKernelKey } from './csg'
+import { brepKernelMesh, brepKernelMeshes, displaySolidEdges, displaySolidGeometry, displaySolidTopology, exactSolidMesh, isFineMesh, previewSolidGeometry, viewKernelKey } from './csg'
 import { addRefineSource, type RefineItem } from './brepIdle'
 import { BrepRenders } from './brepRender'
 import { smoothSilhouettes, type SilhouetteView } from './smoothSilhouettes'
@@ -3478,6 +3478,8 @@ export class Viewport {
     const brepView: SilhouetteView = persp
       ? { eye: [cam.position.x - origin[0], cam.position.y - origin[1], cam.position.z - origin[2]] }
       : { dir: [toViewer.x, toViewer.y, toViewer.z] }
+    // Las mallas del núcleo de los demás sólidos están en coordenadas del dibujo (sin correr al origen de la vista).
+    const worldView: SilhouetteView = persp ? { eye: [cam.position.x, cam.position.y, cam.position.z] } : brepView
     const scratch: number[] = []
     // Las piezas de una inserción llevan el id de la inserción: la clave suma el orden dentro de ese id.
     const seen = new Map<string, number>()
@@ -3488,6 +3490,7 @@ export class Viewport {
       let src: object | null
       let topo: ReturnType<typeof solidTopology> = null
       let mesh: ReturnType<BrepRenders['peek']> = null
+      let exact: ReturnType<typeof exactSolidMesh> = null
       if (e.props.op === 'BREP') {
         // Pieza importada sola (en lote): por cruce de cero sobre la misma malla que se dibuja, sin armar su
         // topología, que en un ensamble de miles de piezas trababa la apertura. Con rosca va por el camino de los sólidos
@@ -3496,7 +3499,11 @@ export class Viewport {
         src = mesh = this.brepRenders.peek(e.props, origin, brepKernelMeshes(e.props))
       } else {
         if (solidPending(e.props)) continue // en boceto: sin siluetas hasta el resultado exacto
-        src = topo = solidTopology(e.props)
+        // Con la malla del núcleo exacto (normales de la superficie por vértice), por cruce de cero como las piezas
+        // importadas: sobre las aristas de los triángulos, la silueta de un empalme angosto (triángulos largos que
+        // cruzan la banda de lado a lado) salía en escalera.
+        exact = exactSolidMesh(e.props)
+        src = exact ?? (topo = solidTopology(e.props))
       }
       if (!src) continue
       const k = seen.get(e.id) ?? 0
@@ -3508,6 +3515,7 @@ export class Viewport {
       else {
         scratch.length = 0
         if (mesh) smoothSilhouettes(mesh, brepView, scratch)
+        else if (exact?.normals) smoothSilhouettes({ pos: exact.positions, nor: exact.normals, idx: exact.indices }, worldView, scratch)
         else if (topo) this.topologySilhouettes(topo, toViewer, persp ? cam.position : null, scratch)
         seg = mesh ? new Float32Array(scratch) : this.shifted(scratch)
       }

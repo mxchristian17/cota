@@ -250,3 +250,28 @@ describe('soldado de vértices con clave exacta', () => {
     }
   })
 })
+
+describe('caras exactas: un empalme teselado grueso es una sola cara', () => {
+  // Cuarto de cilindro de radio 2 a lo largo de x con tres rieles (0°, 45° y 90°): las facetas de cada lado del riel del
+  // medio se doblan 45°, más que el umbral de cara suave (25°).
+  const rail = (deg: number, x: number): number[] => {
+    const a = (deg * Math.PI) / 180
+    return [x, 2 * Math.cos(a), 2 * Math.sin(a)]
+  }
+  const pos: number[] = []
+  for (const [d0, d1] of [[0, 45], [45, 90]])
+    for (const x of [0, 10, 20]) pos.push(...rail(d0, x), ...rail(d0, x + 10), ...rail(d1, x), ...rail(d1, x), ...rail(d0, x + 10), ...rail(d1, x + 10))
+  const surf = new Array(pos.length / 9).fill(1)
+
+  it('con las caras del núcleo exacto: una cara, sin aristas adentro', () => {
+    const t = buildTopology(pos, surf, undefined, true)
+    expect(t.faceCount).toBe(1)
+    expect(t.edges).toHaveLength(0)
+  })
+
+  it('sin caras exactas sigue partida en el doblez', () => {
+    const t = buildTopology(pos, surf)
+    expect(t.faceCount).toBe(2)
+    expect(t.edges).toHaveLength(1)
+  })
+})

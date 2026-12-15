@@ -706,6 +706,19 @@ export function brepKernelMesh(props: BrepProps): OcctMesh | null {
   return r?.ok ? r.mesh : null
 }
 
+/**
+ * Malla del núcleo exacto con la que se dibuja un sólido que no es una pieza importada sola (ésa: `brepKernelMesh`), sin
+ * pedirla: null si se dibuja con la malla propia (hoja simple, núcleo de mallas, resultado que no llegó o que falló).
+ * Tiene las normales de la superficie en cada vértice: las siluetas salen por cruce de cero (`smoothSilhouettes`).
+ */
+export function exactSolidMesh(props: SolidProps): OcctMesh | null {
+  if (sysvars.SOLIDKERNEL !== 'OCCT' || !kernelAvailable()) return null
+  props = activeSolid(props) // sin las operaciones suprimidas o retrocedidas
+  if (!wantsKernel(props)) return null
+  const r = kernelResult(JSON.stringify(props))
+  return r?.ok && r.mesh.normals ? r.mesh : null
+}
+
 /** Mallas del núcleo con el teselado fino (las de las vistas y el refinado de piezas grandes). */
 const fineMeshes = new WeakSet<OcctMesh>()
 export const isFineMesh = (m: OcctMesh): boolean => fineMeshes.has(m)
