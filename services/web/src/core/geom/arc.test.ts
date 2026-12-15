@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { Vec3 } from '../math'
 import type { ArcProps } from '../document/types'
+import { Coords } from './coords'
 import {
   TAU,
   arcPointAtAngle,
@@ -25,6 +26,7 @@ import {
   normAngle,
   sweepOf,
   tessellateArc,
+  tessellateArcInto,
 } from './arc'
 
 const near = (v: Vec3, x: number, y: number, p = 6): void => {
@@ -188,5 +190,41 @@ describe('tessellateArc', () => {
     tessellateArc(arcs[2], 96)
     expect(spy.mock.calls.length).toBeLessThan(10) // antes: 2 por punto (97 puntos)
     spy.mockRestore()
+  })
+})
+
+describe('tessellateArcInto', () => {
+  const cases: ArcProps[] = [
+    { center: [10, -3, 2], radius: 7.25, startAngle: 0.3, endAngle: 2.9, normal: [0, 0, 1] },
+    { center: [0, 0, 0], radius: 1, startAngle: 5.5, endAngle: 0.4, normal: [0, 0, -1] },
+    { center: [1e5, 2e5, 0], radius: 0.001, startAngle: 1, endAngle: 1, normal: [0.3, -0.5, 0.8] },
+  ]
+  const flat = (c: Coords) => Array.from(c.a.subarray(0, c.n))
+  it('da los mismos números que tessellateArc, sin arreglos por punto', () => {
+    for (const a of cases) {
+      for (const seg of [undefined, 7, 96]) {
+        const ref = tessellateArc(a, seg).flat()
+        const out = new Coords()
+        expect(tessellateArcInto(a, out, seg)).toBe(ref.length / 3)
+        expect(flat(out).every((v, i) => Object.is(v, ref[i]))).toBe(true)
+        expect(out.n).toBe(ref.length)
+      }
+    }
+  })
+  it('sin ángulos es el círculo completo desde 0 (como el CIRCLE)', () => {
+    const c = { center: [3, 4, 5] as Vec3, radius: 2, normal: [0, 1, 0] as Vec3 }
+    const out = new Coords()
+    tessellateArcInto(c, out, 96)
+    expect(flat(out)).toEqual(tessellateArc({ ...c, startAngle: 0, endAngle: 0 }, 96).flat())
+  })
+  it('agrega al final y crece sin perder lo anterior', () => {
+    const out = new Coords()
+    out.push3(9, 9, 9)
+    for (let k = 0; k < 20; k++) tessellateArcInto(cases[0], out, 96) // más de lo que entra al principio
+    expect(out.points).toBe(1 + 20 * 97)
+    expect(flat(out).slice(0, 3)).toEqual([9, 9, 9])
+    expect(flat(out).slice(3, 3 + 97 * 3)).toEqual(tessellateArc(cases[0], 96).flat())
+    out.clear()
+    expect(out.n).toBe(0)
   })
 })
