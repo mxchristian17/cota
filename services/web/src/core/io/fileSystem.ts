@@ -28,6 +28,8 @@ export interface FsDirHandle {
   values(): AsyncIterable<FsDirHandle | FsFileHandle>
   queryPermission?(opts?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
   requestPermission?(opts?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
+  /** ¿Es la misma carpeta que `other`? (recientes) */
+  isSameEntry?(other: FsDirHandle): Promise<boolean>
 }
 
 /** Un dibujo encontrado en la carpeta de trabajo. */
