@@ -19,6 +19,16 @@ export interface ViewFrame {
  * Controla dos cámaras (ortográfica y perspectiva) sobre un objetivo orbitable,
  * con vistas estándar (TOP/BOTTOM/FRONT/BACK/LEFT/RIGHT/ISO).
  */
+/**
+ * Near de la perspectiva como fracción de la distancia al objetivo. La precisión de profundidad cae con
+ * d²/near: el near fijo de 0,1 daba ~2,4 mm a 2 m y ~24 cm a 20 m, y las aristas se mezclaban con las caras (puntitos
+ * en *Hidden*). Proporcional, la precisión relativa es la misma a cualquier distancia; sólo se recorta lo que queda
+ * más cerca de la cámara que esa fracción de la distancia al objetivo.
+ */
+export const PERSP_NEAR_RATIO = 1e-3
+/** Far de la perspectiva: lejos de todo dibujo (no cambia la precisión, que depende del near). */
+export const PERSP_FAR_MIN = 1_000_000
+
 export class CameraController {
   readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100000, 100000)
   readonly persp = new THREE.PerspectiveCamera(50, 1, 0.1, 1_000_000)
@@ -316,6 +326,8 @@ export class CameraController {
     const up = this.upVector()
 
     this.persp.aspect = aspect
+    this.persp.near = this.radius * PERSP_NEAR_RATIO
+    this.persp.far = Math.max(PERSP_FAR_MIN, this.radius * 10)
     this.persp.position.copy(eye)
     this.persp.up.copy(up)
     this.persp.lookAt(this.target)
