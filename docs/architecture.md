@@ -242,7 +242,7 @@ FastAPI, SQLModel, Alembic. Endpoints (all under `/api` when proxied):
 | Router | Endpoints |
 | --- | --- |
 | `auth` | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
-| `documents` | `GET/POST /documents`, `GET/PUT/DELETE /documents/{id}` |
+| `documents` | `GET/POST /documents`, `GET/PUT/DELETE /documents/{id}`, `GET/POST /documents/{id}/versions`, `GET /documents/{id}/versions/{n}` (versions kept on each save when versioning is on: up to 200 per document, deleted with it) |
 | `config` | `GET/PUT /config` (user settings) |
 | `convert` | `GET /convert/status`, `POST /convert/dwg-to-dxf`, `POST /convert/dxf-to-dwg` |
 | `ai` | `GET/PUT /ai/config` (the user's LLM provider and key), `PUT /ai/profiles` (sub-agent model profiles) |
