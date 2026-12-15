@@ -12,6 +12,7 @@ import { isAnnoSymbol, normalizeSymbolText } from '../core/dimension/annoSymbols
 import type { Deferred } from '../core/geom/tangency'
 import { create } from 'zustand'
 import { DocumentModel, MODEL_TAB } from '../core/document/DocumentModel'
+import { UndoPrefetch } from '../core/document/undoPrefetch'
 import { setTraceSnapshot, traceLog } from '../core/session/traceLog'
 import { noteCloseHit, notePoint } from '../core/geom/note'
 import { applyTextEdit, textEditStateOf, type TextEditState } from '../core/text/inplace'
@@ -156,6 +157,14 @@ export interface TemplateEntry {
 
 const MAX_OUTPUT = 200
 const MAX_UNDO = 100
+/**
+ * Copia para deshacer preparada: calma antes de empezar, tramo de copia, reintento con un comando en curso
+ * y vigía de cambios que no avisaron.
+ */
+const PREFETCH_QUIET_MS = 100
+const PREFETCH_SLICE_MS = 4
+const PREFETCH_BUSY_MS = 300
+const PREFETCH_WATCH_MS = 1000
 /** Comandos que no cambian el dibujo: no necesitan una copia para deshacer. */
 const VIEW_ONLY_COMMANDS = new Set(['ZOOM', 'PAN', 'REDRAW', 'REGEN', 'LIST', 'ID', 'DIST', 'HELP'])
 
@@ -1228,12 +1237,43 @@ export const useStore = create<AppState>((set, get) => {
     kernelRedraw = setTimeout(redrawSolids, Math.max(0, kernelRedrawAt + gap - performance.now()))
   })
   onKernelMessage((line) => print(line))
+  /**
+   * Copia para deshacer preparada en los ratos libres: cuando el dibujo lleva `PREFETCH_QUIET_MS` sin
+   * cambiar y no hay un comando, un lote ni una vista previa en curso, se copia de a tramos de `PREFETCH_SLICE_MS`. Un
+   * comando toma la copia lista en vez de copiar el dibujo entero al empezar.
+   */
+  const undoPrefetch = new UndoPrefetch(doc)
+  let prefetchTimer: ReturnType<typeof setTimeout> | null = null
+  const prefetchTick = () => {
+    prefetchTimer = null
+    if (engine.busy || scriptDepth || previewing || get().anim.playing) {
+      schedulePrefetch(PREFETCH_BUSY_MS)
+      return
+    }
+    if (!undoPrefetch.step(PREFETCH_SLICE_MS)) prefetchTimer = setTimeout(prefetchTick, 0)
+  }
+  /** (Re)programa la copia: cada cambio reinicia la espera. */
+  const schedulePrefetch = (ms = PREFETCH_QUIET_MS) => {
+    if (prefetchTimer) clearTimeout(prefetchTimer)
+    prefetchTimer = setTimeout(prefetchTick, ms)
+  }
+  // Un cambio que no pasó por `bump` (el dibujo tocado desde afuera, p. ej. una extensión o un test) también la prepara.
+  setInterval(() => {
+    if (!prefetchTimer && !undoPrefetch.ready) schedulePrefetch()
+  }, PREFETCH_WATCH_MS)
+  /** La copia del dibujo para un paso de deshacer: la preparada si sigue valiendo, si no una nueva. */
+  const undoCopy = (): DocumentData => {
+    const copy = undoPrefetch.take() ?? doc.toJSON()
+    schedulePrefetch()
+    return copy
+  }
   const bump = () => {
     doc.updateAssociativeDims() // las cotas asociativas siguen a la geometría
     doc.updateAssociativeHatches() // y los sombreados asociativos a su contorno
     // Las vistas proyectadas siguen alineadas con su vista madre.
     if (doc.activeLayout && alignDrawingViews(doc.activeLayout.entities)) doc.touch()
     set((s) => ({ version: s.version + 1 }))
+    schedulePrefetch()
   }
 
   /** Contenido de la fuente de una referencia externa, con los lectores de OPEN/IMPORT. */
@@ -1510,7 +1550,7 @@ export const useStore = create<AppState>((set, get) => {
   let previewBumps = 0
   const pushSnapshot = (label?: string) => {
     jointGesture = false
-    const snap = doc.toJSON()
+    const snap = undoCopy()
     if (label) undoLabels.set(snap, label)
     undoStack.push(snap)
     if (undoStack.length > MAX_UNDO) undoStack.shift()
@@ -2106,7 +2146,7 @@ export const useStore = create<AppState>((set, get) => {
       capturedVars = JSON.stringify(persistedSysvars())
       // Dentro de un lote de multicomandos el paso de deshacer es el del lote entero. Los que sólo miran no dejan paso
       // (copiar un dibujo de decenas de miles de objetos antes de cada ZOOM se notaba en un teléfono).
-      capturedBefore = scriptDepth || VIEW_ONLY_COMMANDS.has(name) ? null : doc.toJSON()
+      capturedBefore = scriptDepth || VIEW_ONLY_COMMANDS.has(name) ? null : undoCopy()
       capturedRev = doc.revision
     },
     onAfterCommand: (name, discard) => {
@@ -2128,8 +2168,9 @@ export const useStore = create<AppState>((set, get) => {
         undoStack.push(capturedBefore)
         if (undoStack.length > MAX_UNDO) undoStack.shift()
         redoStack.length = 0
-      }
+      } else undoPrefetch.giveBack(capturedBefore, capturedRev) // no cambió nada: sirve para el próximo
       capturedBefore = null
+      schedulePrefetch()
     },
   })
   registerDefaultCommands(engine)
@@ -2443,7 +2484,7 @@ export const useStore = create<AppState>((set, get) => {
         // en él (el panel de historial con un comando esperando).
         for (let t0 = Date.now(); engine.isBusy() && Date.now() - t0 < 2000; ) await new Promise((r) => setTimeout(r, 0))
       }
-      const before = doc.toJSON()
+      const before = undoCopy()
       const rev = doc.revision
       const inputs = parseScript(text)
       scriptDepth++

@@ -1189,6 +1189,14 @@ export class DocumentModel {
     this._rev++
   }
 
+  /**
+   * Los datos vivos, sin copiar: sólo para leerlos de a partes (la copia para deshacer preparada, `UndoPrefetch`).
+   * Quien los lee no los modifica.
+   */
+  get liveData(): DocumentData {
+    return this.data
+  }
+
   /** Serializa a un objeto plano (copia profunda; las mallas comparten vértices y caras, ver `cloneDocument`). */
   toJSON(): DocumentData {
     return cloneDocument(this.data)

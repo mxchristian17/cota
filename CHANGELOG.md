@@ -4,6 +4,16 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.76.0] — 2026-12-15
+
+### Performance
+- **Commands start without copying the whole drawing.** Each command that changes the drawing keeps a copy for undo.
+  That copy is now prepared while the drawing sits still (in 4 ms slices, never during a command, a script, an agent
+  preview or an animation) and the command takes it ready instead of copying everything when it starts: about
+  45 ms less per command with 50,000 objects and 165–300 ms less with 200,000. If anything changed in the meantime,
+  the copy is made as before. Undo and redo are unchanged. The prepared copy uses as much memory as one undo step
+  (meshes and images share their data, as in every undo step).
+
 ## [2.75.0] — 2026-12-15
 
 ### Fixed
