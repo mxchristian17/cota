@@ -66,6 +66,30 @@ function arcExtremes(g: Extract<Geo2D, { kind: 'arc' }>): P2[] {
   return out
 }
 
+/**
+ * Ángulos de las cotas de diámetro de círculos concéntricos (un eje escalonado o un cono visto de punta): el mayor
+ * sale a 60° y el siguiente a 30°, los dos en el cuadrante de arriba a la derecha, que las cotas lineales (abajo y a
+ * la izquierda) dejan libre; un tercero y un cuarto, a 120° y −30°. Así sus textos no se pisan.
+ */
+const CONCENTRIC_ANGLES = [Math.PI / 3, Math.PI / 6, (2 * Math.PI) / 3, -Math.PI / 6]
+
+/** Cuántos círculos elegidos comparten el centro del `i`-ésimo y son mayores (o iguales y anteriores) que él. */
+function concentricRank(chosen: Array<{ c: P2; r: number; mid?: number }>, i: number, tol: number): number {
+  const g = chosen[i]
+  let rank = 0
+  chosen.forEach((h, j) => {
+    if (j === i || h.mid !== undefined || Math.hypot(h.c[0] - g.c[0], h.c[1] - g.c[1]) > tol) return
+    if (h.r > g.r + tol || (Math.abs(h.r - g.r) <= tol && j < i)) rank++
+  })
+  return rank
+}
+
+/** ¿Otro círculo elegido comparte el centro del `i`-ésimo? */
+function hasConcentric(chosen: Array<{ c: P2; mid?: number }>, i: number, tol: number): boolean {
+  const g = chosen[i]
+  return chosen.some((h, j) => j !== i && h.mid === undefined && Math.hypot(h.c[0] - g.c[0], h.c[1] - g.c[1]) <= tol)
+}
+
 /** Valores distintos (con tolerancia), ordenados. */
 function distinct(values: number[], tol: number): number[] {
   const out: number[] = []
@@ -181,15 +205,18 @@ export function autodim(geo: Geo2D[], o: AutodimOptions): DimRequest[] {
         if (grp) grp.items.push(g)
         else groups.push({ r: g.r, items: [g] })
       }
-      for (const grp of groups) {
-        // El de más arriba a la derecha (su cota sale hacia afuera de la pieza).
-        const g = grp.items.reduce((a, b) => (b.c[0] + b.c[1] > a.c[0] + a.c[1] ? b : a))
-        const ang = g.mid ?? Math.PI / 4
+      // El de más arriba a la derecha (su cota sale hacia afuera de la pieza).
+      const chosen = groups.map((grp) => grp.items.reduce((a, b) => (b.c[0] + b.c[1] > a.c[0] + a.c[1] ? b : a)))
+      groups.forEach((grp, i) => {
+        const g = chosen[i]
+        const rank = g.mid === undefined ? concentricRank(chosen, i, tol) : -1
+        // Un círculo solo sale a 45°; los concéntricos, cada uno con su ángulo.
+        const ang = g.mid ?? (rank === 0 && !hasConcentric(chosen, i, tol) ? Math.PI / 4 : CONCENTRIC_ANGLES[rank % CONCENTRIC_ANGLES.length])
         const dir: P2 = [Math.cos(ang), Math.sin(ang)]
         const on: P2 = [g.c[0] + dir[0] * g.r, g.c[1] + dir[1] * g.r]
         const at: P2 = [g.c[0] + dir[0] * (g.r + o.offset), g.c[1] + dir[1] * (g.r + o.offset)]
         out.push({ kind, c: g.c, on, at, count: grp.items.length })
-      }
+      })
     }
     radial('diameter', circles)
     radial(

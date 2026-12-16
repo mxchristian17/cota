@@ -35,6 +35,24 @@ describe('AUTODIM', () => {
     expect(reqs.filter((r) => r.kind === 'radius')).toHaveLength(1)
   })
 
+  it('círculos concéntricos (un cono visto de punta): cada diámetro sale con su ángulo y los textos no se pisan', () => {
+    const geo: Geo2D[] = [
+      { kind: 'circle', c: [0, 0], r: 7 },
+      { kind: 'circle', c: [0, 0], r: 12.5 },
+      { kind: 'circle', c: [40, 0], r: 3 }, // un agujero aparte, con su centro propio
+    ]
+    const dia = autodim(geo, opts).flatMap((r) => (r.kind === 'diameter' ? [r] : []))
+    expect(dia).toHaveLength(3)
+    const deg = (r: number) => {
+      const d = dia.find((x) => Math.abs(Math.hypot(x.on[0] - x.c[0], x.on[1] - x.c[1]) - r) < 1e-9)!
+      return Math.round((Math.atan2(d.at[1] - d.c[1], d.at[0] - d.c[0]) * 180) / Math.PI)
+    }
+    // Los dos concéntricos, arriba a la derecha (donde no van las cotas lineales), separados 30°.
+    expect(deg(12.5)).toBe(60)
+    expect(deg(7)).toBe(30)
+    expect(deg(3)).toBe(45) // el que no es concéntrico sigue a 45°
+  })
+
   it('en cadena y sólo totales; una proyectada no repite el eje que comparte con su madre', () => {
     const geo: Geo2D[] = [...rect(0, 0, 50, 20), { kind: 'line', a: [20, 0], b: [20, 20] }]
     const chain = autodim(geo, { ...opts, type: 'chain' }).filter((r) => r.kind === 'linear' && r.axis === 'x')
