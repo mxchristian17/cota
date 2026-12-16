@@ -43,13 +43,14 @@ describe('AUTODIM', () => {
     ]
     const dia = autodim(geo, opts).flatMap((r) => (r.kind === 'diameter' ? [r] : []))
     expect(dia).toHaveLength(3)
-    const dir = (r: number) => {
+    const deg = (r: number) => {
       const d = dia.find((x) => Math.abs(Math.hypot(x.on[0] - x.c[0], x.on[1] - x.c[1]) - r) < 1e-9)!
-      return [Math.sign(d.at[0] - d.c[0]), Math.sign(d.at[1] - d.c[1])]
+      return Math.round((Math.atan2(d.at[1] - d.c[1], d.at[0] - d.c[0]) * 180) / Math.PI)
     }
-    expect(dir(12.5)).toEqual([1, 1]) // el mayor, arriba a la derecha
-    expect(dir(7)).toEqual([1, -1]) // el menor, abajo a la derecha
-    expect(dir(3)).toEqual([1, 1]) // el que no es concéntrico sigue a 45°
+    // Los dos concéntricos, arriba a la derecha (donde no van las cotas lineales), separados 30°.
+    expect(deg(12.5)).toBe(60)
+    expect(deg(7)).toBe(30)
+    expect(deg(3)).toBe(45) // el que no es concéntrico sigue a 45°
   })
 
   it('en cadena y sólo totales; una proyectada no repite el eje que comparte con su madre', () => {

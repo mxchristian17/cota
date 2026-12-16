@@ -68,9 +68,10 @@ function arcExtremes(g: Extract<Geo2D, { kind: 'arc' }>): P2[] {
 
 /**
  * Ángulos de las cotas de diámetro de círculos concéntricos (un eje escalonado o un cono visto de punta): el mayor
- * sale a 45° y los siguientes a −45°, 135° y −135°, para que sus textos no se pisen.
+ * sale a 60° y el siguiente a 30°, los dos en el cuadrante de arriba a la derecha, que las cotas lineales (abajo y a
+ * la izquierda) dejan libre; un tercero y un cuarto, a 120° y −30°. Así sus textos no se pisan.
  */
-const CONCENTRIC_ANGLES = [Math.PI / 4, -Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4]
+const CONCENTRIC_ANGLES = [Math.PI / 3, Math.PI / 6, (2 * Math.PI) / 3, -Math.PI / 6]
 
 /** Cuántos círculos elegidos comparten el centro del `i`-ésimo y son mayores (o iguales y anteriores) que él. */
 function concentricRank(chosen: Array<{ c: P2; r: number; mid?: number }>, i: number, tol: number): number {
@@ -81,6 +82,12 @@ function concentricRank(chosen: Array<{ c: P2; r: number; mid?: number }>, i: nu
     if (h.r > g.r + tol || (Math.abs(h.r - g.r) <= tol && j < i)) rank++
   })
   return rank
+}
+
+/** ¿Otro círculo elegido comparte el centro del `i`-ésimo? */
+function hasConcentric(chosen: Array<{ c: P2; mid?: number }>, i: number, tol: number): boolean {
+  const g = chosen[i]
+  return chosen.some((h, j) => j !== i && h.mid === undefined && Math.hypot(h.c[0] - g.c[0], h.c[1] - g.c[1]) <= tol)
 }
 
 /** Valores distintos (con tolerancia), ordenados. */
@@ -202,7 +209,9 @@ export function autodim(geo: Geo2D[], o: AutodimOptions): DimRequest[] {
       const chosen = groups.map((grp) => grp.items.reduce((a, b) => (b.c[0] + b.c[1] > a.c[0] + a.c[1] ? b : a)))
       groups.forEach((grp, i) => {
         const g = chosen[i]
-        const ang = g.mid ?? CONCENTRIC_ANGLES[concentricRank(chosen, i, tol) % CONCENTRIC_ANGLES.length]
+        const rank = g.mid === undefined ? concentricRank(chosen, i, tol) : -1
+        // Un círculo solo sale a 45°; los concéntricos, cada uno con su ángulo.
+        const ang = g.mid ?? (rank === 0 && !hasConcentric(chosen, i, tol) ? Math.PI / 4 : CONCENTRIC_ANGLES[rank % CONCENTRIC_ANGLES.length])
         const dir: P2 = [Math.cos(ang), Math.sin(ang)]
         const on: P2 = [g.c[0] + dir[0] * g.r, g.c[1] + dir[1] * g.r]
         const at: P2 = [g.c[0] + dir[0] * (g.r + o.offset), g.c[1] + dir[1] * (g.r + o.offset)]
