@@ -4,6 +4,14 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.79.0] — 2026-12-16
+
+### Fixed
+- **AUTODIM with concentric circles.** Diameter dimensions of circles that share a center (a cone or a stepped shaft
+  seen end-on, a counterbore) all left the center at 45°, so their texts landed on top of each other. Now the largest
+  keeps 45° and the next ones go to −45°, 135° and −135°. A circle with its own center still goes to 45°, and the
+  number and order of the dimensions do not change.
+
 ## [2.78.0] — 2026-12-15
 
 ### Performance
