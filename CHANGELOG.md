@@ -4,6 +4,15 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.80.0] — 2026-12-16
+
+### Fixed
+- **AUTODIM with concentric arcs.** A ring made with OFFSET of a rounded outline (R100 outside, R50 inside at each
+  corner) placed both radius dimensions on the same 45° line, so their texts landed on top of each other; a hole
+  centered on a rounded corner did the same with the corner radius. Now the largest arc keeps its dimension through
+  the middle of the arc and the smaller ones (and the hole) move a quarter of the arc to either side, always within
+  the arc. The number and order of the dimensions do not change.
+
 ## [2.79.0] — 2026-12-16
 
 ### Fixed

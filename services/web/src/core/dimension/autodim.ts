@@ -84,6 +84,36 @@ function concentricRank(chosen: Array<{ c: P2; r: number; mid?: number }>, i: nu
   return rank
 }
 
+/**
+ * Cotas de radio de arcos concéntricos (un anillo hecho con OFFSET de un contorno redondeado: R100 afuera, R50
+ * adentro, en cada esquina): el mayor sale por la mitad del arco y los menores, corridos un cuarto del arco a cada
+ * lado, siempre dentro de él (el punto marcado queda sobre el arco). Así las dos cotas no van por la misma línea.
+ */
+const ARC_SPREAD = [0, 1 / 4, -1 / 4, 3 / 8, -3 / 8]
+
+type RadialItem = { c: P2; r: number; mid?: number; sweep?: number }
+
+/** Cuántos arcos elegidos concéntricos con el `i`-ésimo van antes que él (para un arco, los mayores; para un círculo, todos). */
+function arcRank(chosen: RadialItem[], i: number, tol: number): number {
+  const g = chosen[i]
+  let rank = 0
+  chosen.forEach((h, j) => {
+    if (j === i || h.mid === undefined || Math.hypot(h.c[0] - g.c[0], h.c[1] - g.c[1]) > tol) return
+    if (g.mid === undefined || h.r > g.r + tol || (Math.abs(h.r - g.r) <= tol && j < i)) rank++
+  })
+  return rank
+}
+
+/** El arco elegido de mayor radio con el mismo centro que `g` (otro que él). */
+function largestConcentricArc(chosen: RadialItem[], g: RadialItem, tol: number): RadialItem | undefined {
+  let best: RadialItem | undefined
+  for (const h of chosen) {
+    if (h === g || h.mid === undefined || Math.hypot(h.c[0] - g.c[0], h.c[1] - g.c[1]) > tol) continue
+    if (!best || h.r > best.r) best = h
+  }
+  return best
+}
+
 /** ¿Otro círculo elegido comparte el centro del `i`-ésimo? */
 function hasConcentric(chosen: Array<{ c: P2; mid?: number }>, i: number, tol: number): boolean {
   const g = chosen[i]
@@ -197,36 +227,47 @@ export function autodim(geo: Geo2D[], o: AutodimOptions): DimRequest[] {
     if (py.type === 'chain' && list.length > 1) out.push({ kind: 'linear', axis: 'y', p1: base, p2: sideAt(y1, far), at: [colX(1), (y0 + y1) / 2] })
   }
   if (o.features === 'all') {
-    // Diámetros y radios: uno por medida, con la cantidad (n×) de los iguales.
-    const radial = (kind: 'diameter' | 'radius', list: Array<{ c: P2; r: number; mid?: number }>) => {
-      const groups: Array<{ r: number; items: typeof list }> = []
+    // Uno por medida, con la cantidad (n×) de los iguales: el de más arriba a la derecha (su cota sale hacia afuera).
+    const choose = (list: RadialItem[]) => {
+      const groups: Array<{ r: number; items: RadialItem[] }> = []
       for (const g of list) {
         const grp = groups.find((x) => Math.abs(x.r - g.r) <= tol)
         if (grp) grp.items.push(g)
         else groups.push({ r: g.r, items: [g] })
       }
-      // El de más arriba a la derecha (su cota sale hacia afuera de la pieza).
-      const chosen = groups.map((grp) => grp.items.reduce((a, b) => (b.c[0] + b.c[1] > a.c[0] + a.c[1] ? b : a)))
-      groups.forEach((grp, i) => {
-        const g = chosen[i]
-        const rank = g.mid === undefined ? concentricRank(chosen, i, tol) : -1
-        // Un círculo solo sale a 45°; los concéntricos, cada uno con su ángulo.
-        const ang = g.mid ?? (rank === 0 && !hasConcentric(chosen, i, tol) ? Math.PI / 4 : CONCENTRIC_ANGLES[rank % CONCENTRIC_ANGLES.length])
-        const dir: P2 = [Math.cos(ang), Math.sin(ang)]
-        const on: P2 = [g.c[0] + dir[0] * g.r, g.c[1] + dir[1] * g.r]
-        const at: P2 = [g.c[0] + dir[0] * (g.r + o.offset), g.c[1] + dir[1] * (g.r + o.offset)]
-        out.push({ kind, c: g.c, on, at, count: grp.items.length })
-      })
+      return groups.map((grp) => ({ item: grp.items.reduce((a, b) => (b.c[0] + b.c[1] > a.c[0] + a.c[1] ? b : a)), count: grp.items.length }))
     }
-    radial('diameter', circles)
-    radial(
-      'radius',
+    const dia = choose(circles)
+    const rad = choose(
       arcs.map((a) => {
         let sweep = a.a1 - a.a0
         while (sweep <= 0) sweep += 2 * Math.PI
-        return { c: a.c, r: a.r, mid: a.a0 + sweep / 2 }
+        return { c: a.c, r: a.r, mid: a.a0 + sweep / 2, sweep }
       }),
     )
+    const circlesChosen = dia.map((d) => d.item)
+    const all = [...circlesChosen, ...rad.map((d) => d.item)]
+    const push = (kind: 'diameter' | 'radius', g: RadialItem, ang: number, count: number) => {
+      const dir: P2 = [Math.cos(ang), Math.sin(ang)]
+      const on: P2 = [g.c[0] + dir[0] * g.r, g.c[1] + dir[1] * g.r]
+      const at: P2 = [g.c[0] + dir[0] * (g.r + o.offset), g.c[1] + dir[1] * (g.r + o.offset)]
+      out.push({ kind, c: g.c, on, at, count })
+    }
+    dia.forEach(({ item: g, count }, i) => {
+      // Un círculo con el centro de un arco elegido (un agujero en una esquina redondeada) se corre dentro de ese arco.
+      const arc = largestConcentricArc(all, g, tol)
+      if (arc?.mid !== undefined && arc.sweep !== undefined) {
+        const rank = arcRank(all, all.indexOf(g), tol) + concentricRank(circlesChosen, i, tol)
+        return push('diameter', g, arc.mid + ARC_SPREAD[rank % ARC_SPREAD.length] * arc.sweep, count)
+      }
+      // Un círculo solo sale a 45°; los concéntricos, cada uno con su ángulo.
+      const rank = concentricRank(circlesChosen, i, tol)
+      push('diameter', g, rank === 0 && !hasConcentric(circlesChosen, i, tol) ? Math.PI / 4 : CONCENTRIC_ANGLES[rank % CONCENTRIC_ANGLES.length], count)
+    })
+    rad.forEach(({ item: g, count }) => {
+      const rank = arcRank(all, all.indexOf(g), tol)
+      push('radius', g, (g.mid ?? 0) + ARC_SPREAD[rank % ARC_SPREAD.length] * (g.sweep ?? 0), count)
+    })
   }
   return out
 }

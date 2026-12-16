@@ -53,6 +53,41 @@ describe('AUTODIM', () => {
     expect(deg(3)).toBe(45) // el que no es concéntrico sigue a 45°
   })
 
+  it('arcos concéntricos (un anillo hecho con OFFSET): el radio mayor por la mitad del arco, el menor corrido', () => {
+    // Esquinas de un marco redondeado: afuera R10 y adentro R5, con el mismo centro en cada esquina.
+    const corner = (cx: number, cy: number, a0: number): Geo2D[] => [
+      { kind: 'arc', c: [cx, cy], r: 10, a0, a1: a0 + Math.PI / 2 },
+      { kind: 'arc', c: [cx, cy], r: 5, a0, a1: a0 + Math.PI / 2 },
+    ]
+    const geo: Geo2D[] = [...corner(60, 60, 0), ...corner(10, 60, Math.PI / 2), ...corner(10, 10, Math.PI), ...corner(60, 10, -Math.PI / 2)]
+    const rad = autodim(geo, opts).flatMap((r) => (r.kind === 'radius' ? [r] : []))
+    expect(rad).toHaveLength(2)
+    const of = (r: number) => rad.find((x) => Math.abs(Math.hypot(x.on[0] - x.c[0], x.on[1] - x.c[1]) - r) < 1e-9)!
+    const deg = (d: { c: number[]; at: number[] }) => Math.round((Math.atan2(d.at[1] - d.c[1], d.at[0] - d.c[0]) * 180) / Math.PI * 10) / 10
+    expect(of(10).count).toBe(4)
+    expect(of(5).count).toBe(4)
+    expect(of(10).c).toEqual([60, 60]) // la esquina de arriba a la derecha
+    expect(deg(of(10))).toBe(45)
+    expect(deg(of(5))).toBe(67.5) // dentro del arco (0°..90°), un cuarto corrido: ya no comparte la línea del mayor
+  })
+
+  it('un agujero con el centro de una esquina redondeada: su diámetro no va por la línea del radio', () => {
+    const geo: Geo2D[] = [
+      { kind: 'line', a: [0, 0], b: [40, 0] },
+      { kind: 'line', a: [50, 10], b: [50, 30] },
+      { kind: 'arc', c: [40, 10], r: 10, a0: -Math.PI / 2, a1: 0 }, // esquina de abajo a la derecha
+      { kind: 'circle', c: [40, 10], r: 3 },
+    ]
+    const reqs = autodim(geo, opts)
+    const ang = (k: 'radius' | 'diameter') => {
+      const d = reqs.find((r) => r.kind === k)!
+      if (d.kind !== k) throw new Error(k)
+      return Math.round((Math.atan2(d.at[1] - d.c[1], d.at[0] - d.c[0]) * 180) / Math.PI * 10) / 10
+    }
+    expect(ang('radius')).toBe(-45)
+    expect(ang('diameter')).toBe(-22.5)
+  })
+
   it('en cadena y sólo totales; una proyectada no repite el eje que comparte con su madre', () => {
     const geo: Geo2D[] = [...rect(0, 0, 50, 20), { kind: 'line', a: [20, 0], b: [20, 20] }]
     const chain = autodim(geo, { ...opts, type: 'chain' }).filter((r) => r.kind === 'linear' && r.axis === 'x')
