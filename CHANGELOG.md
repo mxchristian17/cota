@@ -4,6 +4,12 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.80.1] — 2026-12-16
+
+### Security
+- **Vite 8.3.8.** The build tool moves from 8.3.5 to 8.3.8, a patch release of the same line, which closes an advisory
+  about the development server when it is exposed to the network (GHSA-p4f5-76q4-ffq7). The app does not change.
+
 ## [2.80.0] — 2026-12-16
 
 ### Fixed
