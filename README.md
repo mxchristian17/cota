@@ -62,7 +62,7 @@ you can build.
 
 ## Video tutorial
 
-[![Video tutorial, Cota from scratch: a design desk modeled in 3D, its parts list and its dimensioned drawings, in 12 minutes](docs/images/tutorial-desk.jpg)](__VIDEO_URL__)
+[![Video tutorial, Cota from scratch: a design desk modeled in 3D, its parts list and its dimensioned drawings, in 12 minutes](docs/images/tutorial-desk.jpg)](https://www.youtube.com/watch?v=-q8ApUwq-T8)
 
 From an empty screen to a finished design desk in 12 minutes: commands and coordinates, layers, solids, blocks and
 copies, the parts list, an assembly drawing, part drawings with automatic dimensions, and the PDF. Narrated in

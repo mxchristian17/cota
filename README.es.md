@@ -51,7 +51,7 @@ sin instalar, sin cuenta, sin licencia.
 
 ## Video tutorial
 
-[![Video tutorial, Cota desde cero: un escritorio de diseño modelado en 3D, su lista de piezas y sus planos acotados, en 12 minutos](docs/images/tutorial-desk.jpg)](__VIDEO_URL__)
+[![Video tutorial, Cota desde cero: un escritorio de diseño modelado en 3D, su lista de piezas y sus planos acotados, en 12 minutos](docs/images/tutorial-desk.jpg)](https://www.youtube.com/watch?v=-q8ApUwq-T8)
 
 De la pantalla vacía a un escritorio de diseño terminado en 12 minutos: comandos y coordenadas, capas, sólidos,
 bloques y copias, la lista de piezas, el plano de conjunto, los planos de piezas con cotas automáticas y el PDF.

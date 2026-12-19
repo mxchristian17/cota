@@ -51,7 +51,7 @@ sem instalar, sem conta, sem licença.
 
 ## Tutorial em vídeo
 
-[![Tutorial em vídeo, o Cota do zero: uma escrivaninha de design modelada em 3D, sua lista de peças e suas pranchas cotadas, em 12 minutos](docs/images/tutorial-desk.jpg)](__VIDEO_URL__)
+[![Tutorial em vídeo, o Cota do zero: uma escrivaninha de design modelada em 3D, sua lista de peças e suas pranchas cotadas, em 12 minutos](docs/images/tutorial-desk.jpg)](https://www.youtube.com/watch?v=-q8ApUwq-T8)
 
 Da tela vazia a uma escrivaninha de design pronta em 12 minutos: comandos e coordenadas, camadas, sólidos, blocos e
 cópias, a lista de peças, a prancha de conjunto, as pranchas das peças com cotas automáticas e o PDF. Narrado em
