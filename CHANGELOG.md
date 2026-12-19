@@ -4,6 +4,11 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+### Documentation
+- **Video tutorial.** The README (English, Spanish and Portuguese) links a 12-minute tutorial in Spanish: from an
+  empty screen to a design desk modeled in 3D, with its parts list, an assembly drawing, part drawings with automatic
+  dimensions and the PDF. It is narrated by a synthetic voice and has subtitles.
+
 ## [2.80.1] — 2026-12-16
 
 ### Security

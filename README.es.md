@@ -14,6 +14,7 @@ sin instalar, sin cuenta, sin licencia.
 [English](README.md) · Español · [Português](README.pt-BR.md)
 
 [**Probalo ahora**](https://mxchristian17.github.io/cota/) ·
+[**Video tutorial**](#video-tutorial) ·
 [Documentación (en inglés)](https://mxchristian17.github.io/cota/docs/) ·
 [**Sponsor**](https://github.com/sponsors/mxchristian17)
 
@@ -47,6 +48,14 @@ sin instalar, sin cuenta, sin licencia.
 - **Empresas y sponsors.** Cota es gratis e independiente. [Sponsorearlo](https://github.com/sponsors/mxchristian17)
   paga compatibilidad de archivos, funciones nuevas y correcciones. Para conversarlo, escribile a
   [Christian por LinkedIn](https://www.linkedin.com/in/orengiachristian).
+
+## Video tutorial
+
+[![Video tutorial, Cota desde cero: un escritorio de diseño modelado en 3D, su lista de piezas y sus planos acotados, en 12 minutos](docs/images/tutorial-desk.jpg)](https://www.youtube.com/watch?v=-q8ApUwq-T8)
+
+De la pantalla vacía a un escritorio de diseño terminado en 12 minutos: comandos y coordenadas, capas, sólidos,
+bloques y copias, la lista de piezas, el plano de conjunto, los planos de piezas con cotas automáticas y el PDF.
+Narrado con voz sintética y con subtítulos. Grabado en Cota 2.80.1.
 
 ## Hecho en Cota
 

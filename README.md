@@ -14,6 +14,7 @@ no install, no account, no license fee.
 English · [Español](README.es.md) · [Português](README.pt-BR.md)
 
 [**Try it now**](https://mxchristian17.github.io/cota/) ·
+[**Video tutorial**](#video-tutorial) ·
 [**Documentation**](https://mxchristian17.github.io/cota/docs/) ·
 [Getting started](docs/getting-started.md) ·
 [User guide](docs/user-guide.md) ·
@@ -58,6 +59,14 @@ you can build.
 - **Companies and sponsors.** Cota is free and independent. [Sponsoring it](https://github.com/sponsors/mxchristian17)
   pays for file compatibility, new features and fixes. To talk about it, reach
   [Christian on LinkedIn](https://www.linkedin.com/in/orengiachristian).
+
+## Video tutorial
+
+[![Video tutorial, Cota from scratch: a design desk modeled in 3D, its parts list and its dimensioned drawings, in 12 minutes](docs/images/tutorial-desk.jpg)](https://www.youtube.com/watch?v=-q8ApUwq-T8)
+
+From an empty screen to a finished design desk in 12 minutes: commands and coordinates, layers, solids, blocks and
+copies, the parts list, an assembly drawing, part drawings with automatic dimensions, and the PDF. Narrated in
+Spanish by a synthetic voice, with Spanish subtitles. Recorded in Cota 2.80.1.
 
 ## Made in Cota
 
