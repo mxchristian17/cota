@@ -14,6 +14,7 @@ sem instalar, sem conta, sem licença.
 [English](README.md) · [Español](README.es.md) · Português
 
 [**Experimente agora**](https://mxchristian17.github.io/cota/) ·
+[**Tutorial em vídeo**](#tutorial-em-vídeo) ·
 [Documentação (em inglês)](https://mxchristian17.github.io/cota/docs/) ·
 [**Patrocine**](https://github.com/sponsors/mxchristian17)
 
@@ -47,6 +48,14 @@ sem instalar, sem conta, sem licença.
 - **Empresas e patrocinadores.** O Cota é gratuito e independente. [Patrociná-lo](https://github.com/sponsors/mxchristian17)
   paga compatibilidade de arquivos, novos recursos e correções. Para conversar, fale com o
   [Christian no LinkedIn](https://www.linkedin.com/in/orengiachristian).
+
+## Tutorial em vídeo
+
+[![Tutorial em vídeo, o Cota do zero: uma escrivaninha de design modelada em 3D, sua lista de peças e suas pranchas cotadas, em 12 minutos](docs/images/tutorial-desk.jpg)](__VIDEO_URL__)
+
+Da tela vazia a uma escrivaninha de design pronta em 12 minutos: comandos e coordenadas, camadas, sólidos, blocos e
+cópias, a lista de peças, a prancha de conjunto, as pranchas das peças com cotas automáticas e o PDF. Narrado em
+espanhol por uma voz sintética, com legendas em espanhol. Gravado no Cota 2.80.1.
 
 ## Feito no Cota
 
