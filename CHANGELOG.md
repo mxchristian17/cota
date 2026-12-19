@@ -4,6 +4,14 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.80.2] — 2026-12-19
+
+### Fixed
+- **Long command prompts no longer push the page sideways.** A prompt that lists many options, such as `INSERT` with a
+  large block library, stayed on one line and widened the command row past the window, so the whole page scrolled
+  sideways and most of the screen went blank. The prompt now shrinks and ends in «…», the input keeps a usable width,
+  and the full text is in the prompt's tooltip and in the command history.
+
 ### Documentation
 - **Video tutorial.** The README (English, Spanish and Portuguese) links a 12-minute tutorial in Spanish: from an
   empty screen to a design desk modeled in 3D, with its parts list, an assembly drawing, part drawings with automatic
