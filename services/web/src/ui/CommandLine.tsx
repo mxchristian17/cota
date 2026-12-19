@@ -175,7 +175,9 @@ export function CommandLine() {
         <span className="cmd-prompt-mark" aria-hidden="true">
           <UiIcon name="chevron-right" size={13} />
         </span>
-        <span className="cmd-prompt">{formatPrompt(prompt || 'Command:')}</span>
+        <span className="cmd-prompt" data-testid="cmd-prompt" title={prompt || 'Command:'}>
+          {formatPrompt(prompt || 'Command:')}
+        </span>
         <input
           autoFocus
           className="cmd-input"

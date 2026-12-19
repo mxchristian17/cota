@@ -1328,13 +1328,20 @@ select.prop-value {
   text-overflow: ellipsis;
   max-width: 62%;
 }
+/* Un pedido largo (INSERT lista todos los bloques) se recorta con «…» en vez de ensanchar la fila y correr la
+   página de costado; el texto entero queda en el title y en el historial. */
 .cmd-prompt {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--c-text);
   font-weight: 600;
   white-space: nowrap;
 }
 .cmd-input {
   flex: 1;
+  min-width: 120px;
   min-height: 26px;
   background: transparent;
   border: none;
