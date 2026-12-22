@@ -8,6 +8,8 @@ import { DIM_TABS, DIM_VAR_INFO, type DimTab } from '../core/dimension/style'
 import { formatDim } from '../core/dimension/dimGeometry'
 import { DimVarInput } from './DimVarInput'
 import { UiIcon } from './uiIcons'
+import { useRender } from '../store/render'
+import { assignMaterial, isRendered } from '../core/materials/assign'
 
 /**
  * Paleta de Propiedades como la del CAD clásico: selector de tipo con cantidades, categorías plegables y
@@ -242,6 +244,34 @@ function DimensionPanel({ dims }: { dims: DimensionEntity[] }) {
   )
 }
 
+/** Material de render: los del dibujo, y el panel con la biblioteca y el editor. */
+function MaterialRow({ ents }: { ents: Entity[] }) {
+  const doc = useStore((s) => s.doc)
+  const solid = ents.filter(isRendered)
+  if (!solid.length || solid.length !== ents.length) return null
+  const first = solid[0].material ?? ''
+  const value = solid.every((e) => (e.material ?? '') === first) ? first : null
+  const pick = (v: string): void => {
+    if (v === '__library') useRender.getState().toggleMaterials(true)
+    else if (v !== '__varies') useStore.getState().editRender('Material', 'scene', (d) => assignMaterial(d, solid, v || null))
+  }
+  return (
+    <label className="prop-row">
+      <span className="prop-key">Render material</span>
+      <select className="field prop-value" value={value ?? '__varies'} onChange={(e) => pick(e.target.value)} data-testid="prop-material">
+        {value === null && <option value="__varies">{VARIES}</option>}
+        <option value="">ByLayer</option>
+        {doc.materials.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.name}
+          </option>
+        ))}
+        <option value="__library">Library and editor…</option>
+      </select>
+    </label>
+  )
+}
+
 export function PropertiesPanel() {
   useStore((s) => s.version)
   const selection = useStore((s) => s.selection)
@@ -307,6 +337,7 @@ export function PropertiesPanel() {
               <UiIcon name={collapsed.has(c.name) ? 'chevron-right' : 'caret-down'} size={12} /> {c.name}
             </div>
             {!collapsed.has(c.name) && c.rows.map((r) => <Row key={`${r.scope}:${r.key}`} r={r} ids={ids} ents={grid.ents} />)}
+            {!collapsed.has(c.name) && c.name === 'General' && !grid.locked && <MaterialRow ents={grid.ents} />}
           </section>
         ))}
         {grid.dimensions && !grid.locked && <DimensionPanel dims={grid.ents as DimensionEntity[]} />}

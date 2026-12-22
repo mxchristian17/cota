@@ -1,7 +1,7 @@
 {
   "name": "cota",
   "private": true,
-  "version": "2.80.2",
+  "version": "2.81.0",
   "type": "module",
   "description": "Free, open-source 2D and 3D CAD that runs in the browser",
   "license": "Apache-2.0",
@@ -43,7 +43,11 @@
     "agent:eval:replay": "node tools/agent-eval/launch.mjs replay",
     "agent:eval:index": "node tools/agent-eval/launch.mjs index"
   },
+  "workspaces": [
+    "engines/*"
+  ],
   "dependencies": {
+    "@cota/render-webgpu": "1.0.0",
     "@node-projects/acad-ts": "3.6.0",
     "fflate": "0.8.3",
     "occt-import-js": "^0.0.23",
@@ -53,6 +57,7 @@
     "react-dom": "^19.3.1",
     "three": "^0.169.0",
     "three-bvh-csg": "^0.0.16",
+    "three-gpu-pathtracer": "0.0.23",
     "three-mesh-bvh": "^0.7.8",
     "zustand": "^5.0.16"
   },

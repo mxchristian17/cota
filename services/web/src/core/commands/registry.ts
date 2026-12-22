@@ -79,6 +79,7 @@ import { assemblyCommand, bcountCommand } from './impl/assembly'
 import { jointCommand } from './impl/joint'
 import { xattachCommand, xattachPromptCommand, xrefCommand, xrefPromptCommand } from './impl/xref'
 import { animateCommand, dashAnimateCommand } from './impl/animate'
+import { matassignCommand, materialsCommand, renderCommand } from './impl/render'
 import { purgeCommand } from './impl/purge'
 import { threadCommand } from './impl/thread'
 import { scriptCommand } from './impl/script'
@@ -187,6 +188,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   for (const c of [xattachCommand, xattachPromptCommand, xrefCommand, xrefPromptCommand]) engine.register(c)
   // Animaciones y video.
   for (const c of [animateCommand, dashAnimateCommand]) engine.register(c)
+  for (const c of [renderCommand, materialsCommand, matassignCommand]) engine.register(c)
   registerVariable(engine, pickstyleCommand)
   engine.register(purgeCommand)
   engine.register(threadCommand)

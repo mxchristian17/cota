@@ -362,12 +362,48 @@ Each change to an animation is one undo step.
 -ANIMATE eXport Hinge Gif 1280x720
 ```
 
+## RENDER
+
+Opens the render view: a photorealistic image of the model, with its materials, light and camera. It is calculated on
+your own computer.
+
+**Aliases** `RR` · **Menu** Insert › Render
+
+**Notes**
+
+- Also the **Render** button of the top bar and the **Render** tab next to **Model**.
+- The [rendering guide](../guides/rendering.md) explains the view, the materials, the light and the final image.
+
+## MATERIALS
+
+Shows or hides the **Materials** panel over the drawing: the library and the editor of the render view, for the
+selected objects.
+
+**Aliases** `MAT`, `RMAT` · **Menu** Insert › Render
+
+**Notes**
+
+- A click on a material applies it to the selection. Values that differ show `*VARIES*`.
+- The drawing keeps showing the layer colors; the materials are seen in the render view.
+
+## MATASSIGN
+
+Assigns a render material by name, without the panel. Useful in scripts.
+
+**Aliases** none · **Menu** Insert › Render
+
+**Steps**
+
+1. `Select objects:` solids, meshes, regions and blocks.
+2. `Material name or [?/ByLayer]:` a material of the drawing or of the library. `?` lists them; `ByLayer` removes the
+   material of the objects, which go back to the one of their layer.
+
 ## BCOUNT
 
 Counts the block references of each block in the selection or the whole drawing, nested ones included: each nested
 reference counts once per reference of its parent.
 
-**Aliases** none · **Menu** Insert › Assemblies
+**Aliases** none · **Menu** Insert › Render
 
 **Steps**
 

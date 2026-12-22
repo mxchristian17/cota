@@ -89,6 +89,7 @@ import { contentOfDrawing, contentOfImport, type XrefContent } from '../core/io/
 import { createXrefController, type XrefNotice, type XrefSource } from './xrefs'
 import { applyJointSolve } from '../core/assembly/joints'
 import { refreshJointRefs } from '../core/assembly/jointRefs'
+import { noteRenderEdit, useRender, type RenderEditKind } from './render'
 import { ANIM_IDLE, createAnimationController, type AnimExportOptions, type AnimUiState } from './animation'
 import { gifSink, webmMime, webmSink } from '../core/animation/video'
 import { cadReadsInFlight, dwgErrorMessage, dwgVersion, dxfTextToDwg, importCadInWorker } from '../core/io/dwg'
@@ -580,6 +581,12 @@ export interface AppState {
    * deja un solo paso de deshacer hasta el `end`. Es lo que va a llamar una animación con el tiempo.
    */
   setJointValue: (id: string, patch: { angle?: number; offset?: number }, phase?: 'live' | 'end') => void
+  /**
+   * Cambia materiales, luces o cámara del render. `label` null = sin paso de deshacer (mover la cámara). Los
+   * cambios seguidos con el mismo `gesture` (arrastrar un deslizador) dejan un solo paso. `kind` le dice a la vista de
+   * render qué rehacer.
+   */
+  editRender: (label: string | null, kind: RenderEditKind, fn: (doc: DocumentModel) => void, gesture?: string) => void
   /** Panel de animaciones (ANIMATE): abierto y estado de la reproducción. */
   animOpen: boolean
   anim: AnimUiState
@@ -1557,6 +1564,8 @@ export const useStore = create<AppState>((set, get) => {
   let previewing = false
   /** Revisiones que sumaron las vistas previas (el dibujo vuelve igual): no cuentan como cambios encima de un turno. */
   let previewBumps = 0
+  /** Último cambio del render hecho con un gesto (deslizador): los que siguen no suman pasos de deshacer. */
+  let renderGesture: { key: string; rev: number; top: UndoEntry | undefined; at: number } | null = null
   const pushSnapshot = (label?: string) => {
     jointGesture = false
     const snap = undoCopy()
@@ -1867,6 +1876,13 @@ export const useStore = create<AppState>((set, get) => {
     qselect: () => get().openQselect(),
     assembly: () => get().openAssembly(),
     xrefs: { ...xrefs.hooks, dialog: () => openXattach(), manager: () => get().openXrefManager() },
+    renderView: () => useRender.getState().show(),
+    materialsPanel: () => {
+      // El panel trabaja sobre el modelo: desde una lámina, primero vuelve.
+      const inLayout = !!doc.activeLayout
+      if (inLayout) get().setActiveTab(MODEL_TAB)
+      useRender.getState().toggleMaterials(inLayout || undefined)
+    },
     animatePanel: () => get().openAnimate(),
     // Después de que termina el comando: la vista previa no deja un paso de deshacer (el comando no cambió el dibujo).
     animatePreview: (id, t) =>
@@ -2611,6 +2627,22 @@ export const useStore = create<AppState>((set, get) => {
     },
     openQselect: () => set({ qselectOpen: true }),
     openAssembly: () => set({ assemblyOpen: true }),
+    editRender: (label, kind, fn, gesture) => {
+      const top = undoStack[undoStack.length - 1]
+      const same = !!gesture && renderGesture?.key === gesture && renderGesture.rev === doc.revision && renderGesture.top === top && Date.now() - renderGesture.at < 1500
+      if (label && !same) pushSnapshot(label)
+      const from = doc.revision
+      fn(doc)
+      if (doc.revision === from) {
+        // No cambió nada: el paso de deshacer estaría vacío.
+        if (label && !same) undoStack.pop()
+        return
+      }
+      renderGesture = gesture ? { key: gesture, rev: doc.revision, top: undoStack[undoStack.length - 1], at: Date.now() } : null
+      noteRenderEdit({ from, to: doc.revision, kind })
+      set((s) => ({ version: s.version + 1 }))
+      schedulePrefetch()
+    },
     animOpen: false,
     anim: { ...ANIM_IDLE },
     openAnimate: () => {

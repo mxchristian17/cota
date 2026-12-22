@@ -230,6 +230,23 @@ flowchart LR
   enc --> gif[GIF]
   enc --> webm[WebM]
 ```
+- **Rendering** (`RENDER`): `src/render/realistic/` turns the model into plain arrays (triangles, UVs in meters, rounded
+  edges) and talks to an engine through the `RenderEngine` interface. `engines/webgpu` is a workspace package with its
+  own version of three.js: a WebGPU path tracer with Open Image Denoise. `engineGl.ts` is the WebGL 2 fallback. Both load
+  the first time the view opens. The light (studio, sky, night) and the library textures are calculated, not
+  downloaded. `ui/render/` has the view and the panels; every edit goes through `editRender` in the store, one undo
+  step per gesture.
+
+```mermaid
+flowchart LR
+  doc[(Drawing: materials, render setup)] --> conv[convert: arrays]
+  conv --> eng{RenderEngine}
+  eng --> gpu[WebGPU + denoise]
+  eng --> gl[WebGL 2]
+  ui[Render view, Materials panel] -->|editRender| doc
+  ui --> ses[session: preview, final image, PNG and EXR]
+  ses --> eng
+```
 - `core/io/fileSystem.ts` uses the File System Access API for a working folder on disk.
 - `core/io/apiClient.ts` talks to the server same-origin under `/api` (the Vite dev server or Nginx proxies it),
   so no CORS setup is needed. `core/io/backend.ts` turns the server features off when the app is built with

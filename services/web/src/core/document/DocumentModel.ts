@@ -1,3 +1,7 @@
+import type { MaterialDef } from '../materials/types'
+import { readMaterial } from '../materials/material'
+import { readSetup, type RenderSetup } from '../render/setup'
+import { withUsedTextures } from '../materials/transfer'
 import { viewDimFactor } from '../drawing/viewDims'
 import type { NamedView } from '../view'
 import { cleanNumbersDeep } from '../geom/clean'
@@ -103,6 +107,19 @@ export class DocumentModel {
     this.normalizeDimStyles()
     this.normalizeLinetypes()
     this.compactShades()
+    this.normalizeMaterials()
+  }
+
+  /** Materiales de un archivo: se leen los válidos y se sueltan las referencias a los que no están. */
+  private normalizeMaterials(): void {
+    if (this.data.materials) {
+      const list = Array.isArray(this.data.materials) ? this.data.materials.flatMap((m) => readMaterial(m) ?? []) : []
+      if (list.length) this.data.materials = list
+      else delete this.data.materials
+    }
+    const ids = new Set(this.materials.map((m) => m.id))
+    for (const l of this.data.layers) if (l.material !== undefined && !ids.has(l.material)) delete l.material
+    for (const e of this.everyEntity()) if (e.material !== undefined && !ids.has(e.material)) delete e.material
   }
 
   /**
@@ -514,6 +531,50 @@ export class DocumentModel {
     if (list.length) this.data.animations = structuredClone(list)
     else delete this.data.animations
     this._rev++
+  }
+  // --- Materiales de render ------------------------------------------------------------------
+  /** Ajustes del render, completos: se cambian con `setRenderSetup`. */
+  get renderSetup(): RenderSetup {
+    return readSetup(this.data.render)
+  }
+  setRenderSetup(patch: Partial<RenderSetup>): void {
+    this.data.render = readSetup({ ...this.renderSetup, ...patch })
+    this._rev++
+  }
+  get materials(): readonly MaterialDef[] {
+    return this.data.materials ?? []
+  }
+  /** Reemplaza la lista de materiales (los que cambian van como objetos nuevos). */
+  setMaterials(list: MaterialDef[]): void {
+    if (list.length) this.data.materials = list
+    else delete this.data.materials
+    this._rev++
+  }
+  nextMaterialId(): string {
+    let max = 0
+    for (const m of this.materials) max = Math.max(max, Number(/^M(\d+)$/.exec(m.id)?.[1] ?? 0))
+    return `M${max + 1}`
+  }
+  /** Imagen de una textura (`data:` URL), o undefined. */
+  texture(key: string): string | undefined {
+    return this.data.textures?.[key]
+  }
+  /** Guarda una imagen y devuelve su clave; la misma imagen queda guardada una sola vez. */
+  addTexture(url: string): string {
+    const all = this.data.textures ?? {}
+    const have = Object.keys(all).find((k) => all[k] === url)
+    if (have) return have
+    let i = 1
+    while (all[`T${i}`] !== undefined) i++
+    this.data.textures = { ...all, [`T${i}`]: url }
+    this._rev++
+    return `T${i}`
+  }
+  /** Todas las entidades del dibujo: modelo, hojas y definiciones de bloque. */
+  *everyEntity(): Iterable<Entity> {
+    yield* this.data.entities
+    for (const l of this.layouts) yield* l.entities
+    for (const b of this.blocks) yield* b.entities
   }
   /** Componentes fijos del ensamble que existen todavía. */
   get grounded(): string[] {
@@ -1204,7 +1265,7 @@ export class DocumentModel {
 
   /** Lo que se guarda (archivo, servidor): el dibujo sin los modelos exactos que ya no usa ninguna entidad. */
   toFileJSON(): DocumentData {
-    return withUsedBreps(this.toJSON())
+    return withUsedTextures(withUsedBreps(this.toJSON()))
   }
 
   /**
@@ -1212,7 +1273,7 @@ export class DocumentModel {
    * `withUsedBreps` arma un objeto nuevo. Mismo texto, sin la copia profunda (la mitad del tiempo de SAVE).
    */
   toFileText(): string {
-    return JSON.stringify(withUsedBreps(this.data))
+    return JSON.stringify(withUsedTextures(withUsedBreps(this.data)))
   }
 
   /** Agrega el modelo exacto de un sólido importado (si no estaba) y devuelve su `ref` para la hoja `BREP`. */

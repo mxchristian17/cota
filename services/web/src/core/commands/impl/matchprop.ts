@@ -3,8 +3,8 @@ import type { Entity } from '../../document/types'
 import type { Command } from '../types'
 
 /** Propiedades que copia `MATCHPROP` (sus *Property Settings*). */
-export type MatchSetting = 'Color' | 'Layer' | 'Linetype' | 'LtScale' | 'Lineweight' | 'Text' | 'Dimension' | 'Hatch' | 'Polyline'
-const ALL: MatchSetting[] = ['Color', 'Layer', 'Linetype', 'LtScale', 'Lineweight', 'Text', 'Dimension', 'Hatch', 'Polyline']
+export type MatchSetting = 'Color' | 'Layer' | 'Linetype' | 'LtScale' | 'Lineweight' | 'Text' | 'Dimension' | 'Hatch' | 'Polyline' | 'Material'
+const ALL: MatchSetting[] = ['Color', 'Layer', 'Linetype', 'LtScale', 'Lineweight', 'Text', 'Dimension', 'Hatch', 'Polyline', 'Material']
 
 /** Ajustes activos de la sesión (en el CAD clásico se recuerdan entre usos del comando). */
 const active = new Set<MatchSetting>(ALL)
@@ -40,6 +40,12 @@ export function matchProperties(doc: DocumentModel, src: Entity, dst: Entity, se
   if (on.has('Lineweight') && dst.lineWeight !== src.lineWeight) {
     if (src.lineWeight === undefined) delete dst.lineWeight
     else dst.lineWeight = src.lineWeight
+    changed = true
+  }
+  // Material de render.
+  if (on.has('Material') && dst.material !== src.material) {
+    if (src.material === undefined) delete dst.material
+    else dst.material = src.material
     changed = true
   }
   if (on.has('LtScale') && dst.ltScale !== src.ltScale) {

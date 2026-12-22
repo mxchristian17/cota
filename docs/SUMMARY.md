@@ -17,6 +17,7 @@ side navigation; each link below it is a page, in reading order.
 - [Text, blocks, hatches and dimensions](guides/annotation.md)
 - [Dimensioning to IRAM and ISO](guides/drafting-standards.md)
 - [3D modeling](guides/3d-modeling.md)
+- [Rendering](guides/rendering.md)
 - [Layouts and plotting](guides/layouts-plotting.md)
 - [Files](guides/files.md)
 - [Modeling agent](guides/agent.md)

@@ -1,3 +1,4 @@
+import { mergeMaterials, remapMaterial, type MaterialPack } from '../materials/transfer'
 import type { DocumentModel } from '../document/DocumentModel'
 import type { BlockDef, BrepModel, DocumentData, Entity, InsertProps, Layer, LinetypeDefData } from '../document/types'
 import type { DimStyleDef } from '../dimension/style'
@@ -13,7 +14,7 @@ import type { ImportedBrep } from './importedBrep'
  */
 
 /** Contenido de la fuente de una referencia: lo del espacio modelo, con `layer` = nombre de la capa de la fuente. */
-export interface XrefContent {
+export interface XrefContent extends MaterialPack {
   format: 'cota' | 'dwg' | 'dxf' | 'step'
   /** Unidades del dibujo fuente (sólo `.cota`; un DWG/DXF va a escala 1, un STEP ya llega en las del dibujo). */
   units?: string
@@ -67,6 +68,7 @@ export function contentOfDrawing(d: DocumentData): XrefContent {
     dimStyles: d.dimStyles ?? [],
     linetypes: d.linetypes ?? [],
     ...(d.breps ? { brepModels: d.breps } : {}),
+    ...(d.materials ? { materials: d.materials, textures: d.textures } : {}),
   }
 }
 
@@ -105,6 +107,7 @@ export function applyXrefContent(doc: DocumentModel, name: string, c: XrefConten
   if (!def) return 0
   registerImportedBreps(c.breps)
   doc.addBrepModels(c.brepModels)
+  const mats = mergeMaterials(doc, c)
   for (const t of c.linetypes) if (!doc.linetype(t.name)) doc.loadLinetype(t.name, t, true)
   for (const st of c.dimStyles) if (!doc.dimStyleDef(st.name)) doc.saveDimStyle(st)
   const svc = new LayerService(doc)
@@ -115,9 +118,10 @@ export function applyXrefContent(doc: DocumentModel, name: string, c: XrefConten
     const n = `${name}|${src}`
     const hit = idByName.get(n.toLowerCase())
     if (hit) return hit
-    const { name: _n, id: _id, ...opts } = spec.get(src.toLowerCase()) ?? { name: src }
+    const { name: _n, id: _id, ...found } = spec.get(src.toLowerCase()) ?? { name: src }
     void _n
     void _id
+    const opts = remapMaterial({ ...found } as Partial<Layer>, mats)
     const l = svc.create(n, { color: '#ffffff', lineWeight: 0.25, lineType: 'CONTINUOUS', ...opts })
     idByName.set(n.toLowerCase(), l.id)
     return l.id
@@ -126,7 +130,7 @@ export function applyXrefContent(doc: DocumentModel, name: string, c: XrefConten
   for (const l of c.layers) layerId(l.name)
   const nested = new Map(c.blocks.map((b) => [b.name, `${name}|${b.name}`]))
   const moved = (e: Entity): Entity => {
-    const out = { ...e, id: doc.nextEntityId(), layer: layerId(e.layer) } as Entity
+    const out = remapMaterial({ ...e, id: doc.nextEntityId(), layer: layerId(e.layer) } as Entity, mats)
     if (out.type === 'INSERT' && nested.has(out.props.name)) out.props = { ...out.props, name: nested.get(out.props.name)! } as InsertProps
     if (out.lineType && out.lineType !== 'BYBLOCK' && out.lineType !== 'BYLAYER') doc.loadLinetype(out.lineType)
     if (out.type === 'DIMENSION' && c.format !== 'cota' && doc.dimStyleDef(out.props.styleName ?? '')) doc.restyleDimension(out.props, out.props.styleName, out.props.overrides)

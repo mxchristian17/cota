@@ -1,6 +1,7 @@
 import { brepsOf, solidTrees } from '../document/brepStore'
 import { LayerService } from '../layers/LayerService'
 import { cloneEntityInput, translateEntity } from './edit'
+import { mergeMaterials, packMaterials, remapMaterial, type MaterialPack } from '../materials/transfer'
 import type { DocumentModel } from '../document/DocumentModel'
 import type { BlockDef, BrepModel, Entity, EntityInput, InsertProps, Layer, SolidProps } from '../document/types'
 import type { Pt } from '../math'
@@ -10,7 +11,7 @@ import type { Pt } from '../math'
  * necesitan para verse igual en otro dibujo, como en el CAD clásico: las definiciones de los bloques que insertan
  * (también las anidadas) y sus capas. Son datos simples: se guardan para las otras pestañas (ver `sharedClipboard`).
  */
-export interface ClipData {
+export interface ClipData extends MaterialPack {
   /** Identifica la copia: se pega la más nueva de todas las pestañas. */
   id: string
   /** Momento de la copia (ms desde 1970). */
@@ -99,13 +100,15 @@ export function makeClip(doc: DocumentModel, ents: Entity[], base: Pt): ClipData
   const blocks = blocksUsedBy(doc, ents).map((b) => structuredClone(b))
   const used = new Set<string>(ents.map((e) => e.layer))
   for (const b of blocks) for (const e of b.entities) used.add(e.layer)
+  const layers = doc.layers.filter((l) => used.has(l.id)).map((l) => ({ ...l }))
   return {
     id: newClipId(),
     at: Date.now(),
     base: { ...base },
     items: ents.map(cloneEntityInput),
     blocks,
-    layers: doc.layers.filter((l) => used.has(l.id)).map((l) => ({ ...l })),
+    layers,
+    ...packMaterials(doc.materials, (k) => doc.texture(k), [...ents, ...layers, ...blocks.flatMap((b) => b.entities)]),
     ...withBreps([...solidTrees(ents), ...blocks.flatMap((b) => solidTrees(b.entities))]),
   }
 }
@@ -117,10 +120,10 @@ function withBreps(trees: SolidProps[]): { breps?: Record<string, BrepModel> } {
 }
 
 /** Huella de una definición para compararla con otra de otro dibujo: sin ids y con las capas por nombre. */
-function blockSignature(b: BlockDef, layerName: (id: string) => string): string {
+function blockSignature(b: BlockDef, layerName: (id: string) => string, materialId: (id: string) => string | undefined): string {
   return JSON.stringify(
     // `undefined` no se escribe: la huella no lleva el id ni el id de la capa.
-    b.entities.map((e) => [layerName(e.layer), { ...e, id: undefined, layer: undefined }]),
+    b.entities.map((e) => [layerName(e.layer), { ...e, id: undefined, layer: undefined, material: e.material && materialId(e.material) }]),
   )
 }
 
@@ -146,6 +149,8 @@ function freeAnonymousName(name: string, taken: Set<string>): string {
 export function pasteClip(doc: DocumentModel, clip: ClipData, d: { x: number; y: number; z: number }, skipInsert?: (block: string) => boolean): PasteReport {
   const report: PasteReport = { ids: [], addedBlocks: [], keptBlocks: [], addedLayers: [], missing: [], missingRefs: 0, skipped: 0 }
   doc.addBrepModels(clip.breps)
+  // Materiales de render: los ids son de cada dibujo.
+  const mats = mergeMaterials(doc, clip)
   // Capas por nombre.
   const layerId = new Map<string, string>()
   const layers = new LayerService(doc)
@@ -156,7 +161,7 @@ export function pasteClip(doc: DocumentModel, clip: ClipData, d: { x: number; y:
       continue
     }
     try {
-      const made = layers.create(l.name, { ...l, id: undefined }) // con un id nuevo del dibujo
+      const made = layers.create(l.name, remapMaterial({ ...l, id: undefined }, mats)) // con un id nuevo del dibujo
       layerId.set(l.id, made.id)
       report.addedLayers.push(made.name)
     } catch {
@@ -179,7 +184,7 @@ export function pasteClip(doc: DocumentModel, clip: ClipData, d: { x: number; y:
       taken.add(b.name)
       continue
     }
-    if (blockSignature(have, docLayerName) === blockSignature(b, clipLayerName)) continue // la misma: se usa la del dibujo
+    if (blockSignature(have, docLayerName, (id) => id) === blockSignature(b, clipLayerName, (id) => mats.get(id))) continue // la misma: se usa la del dibujo
     if (b.name.startsWith('*')) {
       const name = freeAnonymousName(b.name, taken)
       taken.add(name)
@@ -189,7 +194,7 @@ export function pasteClip(doc: DocumentModel, clip: ClipData, d: { x: number; y:
   }
   for (const b of toAdd) {
     const entities = b.entities.map((e) => {
-      const copy = structuredClone(e)
+      const copy = remapMaterial(structuredClone(e), mats)
       copy.id = doc.nextEntityId()
       copy.layer = mapLayer(e.layer)
       renameRefs(copy.type, copy.props, rename)
@@ -202,7 +207,7 @@ export function pasteClip(doc: DocumentModel, clip: ClipData, d: { x: number; y:
 
   // Los objetos.
   for (const it of clip.items) {
-    const input = structuredClone(it)
+    const input = remapMaterial(structuredClone(it), mats)
     renameRefs(input.type, input.props, rename)
     if (input.type === 'INSERT') {
       const name = (input.props as InsertProps).name

@@ -14,6 +14,10 @@ import { PlotDialog } from './ui/PlotDialog'
 import { QSelectDialog } from './ui/QSelectDialog'
 import { AssemblyDialog } from './ui/AssemblyDialog'
 import { AnimationPanel } from './ui/AnimationPanel'
+import { RenderView } from './ui/render/RenderView'
+import { MaterialsPanel } from './ui/render/MaterialsPanel'
+import { useRender } from './store/render'
+import './ui/render/render.css'
 import { ScriptDialog } from './ui/ScriptDialog'
 import { AgentPanel } from './ui/AgentPanel'
 import { MobileApp } from './ui/mobile/MobileApp'
@@ -393,7 +397,13 @@ export default function App() {
   const toolIconSize = useStore((s) => s.toolIconSize)
 
   // Vista para el celular en obra: reemplaza el editor completo.
-  if (mobile) return <MobileApp />
+  if (mobile)
+    return (
+      <>
+        <MobileApp />
+        <RenderView />
+      </>
+    )
   const phone = isPhone()
 
   return (
@@ -446,6 +456,9 @@ export default function App() {
         {/* Barra única: los menús van en la misma línea que la barra superior. */}
         <CommandBar />
         <div className="spacer" />
+        <button className="btn ghost" onClick={() => useRender.getState().show()} title="Render: photorealistic image of the model (RENDER)" data-testid="render-button">
+          <UiIcon name="render" size={14} /> Render
+        </button>
         {installable && !isStandalone() && (
           <button className="btn ghost" onClick={() => void promptInstall()} title="Install Cota as an app: its own window, without the address bar, with a desktop shortcut; works offline" data-testid="install-app">
             Install app
@@ -494,6 +507,7 @@ export default function App() {
           <StatusBar />
         </section>
         {!cleanScreen && palette.open && palette.dock === 'right' && <PropertiesPalette />}
+        {!cleanScreen && <MaterialsPanel />}
         {!cleanScreen && <AgentPanel />}
       </div>
 
@@ -530,6 +544,7 @@ export default function App() {
       <QSelectDialog />
       <AssemblyDialog />
       <AnimationPanel />
+      <RenderView />
       <ScriptDialog />
       <ViewGenDialog />
       <GeometricToleranceDialog />

@@ -92,6 +92,9 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`ASSEMBLY`](reference/insert.md#assembly) | `ASM` | Assembly browser: the component tree with quantities, the parts list (CSV) and select, isolate or hide a component |
 | [`JOINT`](reference/insert.md#joint) | `MATE` | Joint two assembly components (rigid, revolute, slider, cylindrical, coincident, concentric, distance or angle); edit, flip, ground, delete, update or list joints |
 | [`ANIMATE`](reference/insert.md#animate) | `ANIM` | Animation panel: animate assembly joints, the camera and an exploded view; play, keep a frame and export video (WebM or GIF) |
+| [`RENDER`](reference/insert.md#render) | `RR` | Render view: photorealistic image of the model with materials, light and camera; it runs on your computer |
+| [`MATERIALS`](reference/insert.md#materials) | `MAT`, `RMAT` | Materials panel: choose, assign and edit the render materials of the selected objects |
+| [`MATASSIGN`](reference/insert.md#matassign) | — | Assign a render material by name (from the drawing or the library) to the selected objects; ByLayer removes it |
 | [`BCOUNT`](reference/insert.md#bcount) | — | Count the block references by name, nested ones included, in the selection or the whole drawing |
 | [`XATTACH`](reference/insert.md#xattach) | `XA` | Attach a drawing (.cota, DWG, DXF) or a STEP part as a linked external reference |
 | [`XREF`](reference/insert.md#xref) | `XR`, `EXTERNALREFERENCES`, `ER` | External References manager: status, Reload, Unload, Detach, Bind, path and Open of each linked file |

@@ -79,9 +79,12 @@ Every example comes with its `.cota` file and the commands used to make it: see 
 
 ## Features
 
+![A sideboard modeled and rendered in Cota](docs/images/render-sideboard.jpg)
+
 | Area | What you get |
 | --- | --- |
 | **Drafting** | Line, polyline (with arcs and widths), arc, circle, ellipse, spline, polygon, rectangle, text and multiline text, hatch (patterns, solid fill, islands, associative), blocks with attributes |
+| **Rendering** | [Photorealistic images](docs/guides/rendering.md) of the model, calculated on your own computer: a material library with every parameter editable, studio, sun and night light, camera with depth of field, PNG and EXR |
 | **Editing** | Move, copy, rotate, scale, mirror, offset, stretch, lengthen, trim, extend, break, join, fillet, chamfer, array (rectangular and polar), align, explode, match properties, grips |
 | **Precision** | Snap, ortho, object snaps (endpoint, midpoint, center, geometric center, node, quadrant, intersection, perpendicular, tangent, nearest), object snap tracking, user coordinate systems, measuring |
 | **3D modeling** | Box, cylinder, cone, sphere, torus, extrude, revolve, union / subtract / intersect, fillet and chamfer edges, solid history (edit parameters, suppress, roll back), 3D-aware rotate, mirror and array in any view, visual styles (wireframe, hidden, shaded, shaded with edges), unfolded view cube (first or third angle), perspective, multiple viewports, named views |

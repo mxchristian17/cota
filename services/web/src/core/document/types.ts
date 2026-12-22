@@ -18,6 +18,8 @@ export interface Layer {
   frozen?: boolean
   /** *New VP Freeze*: la capa nace congelada en los viewports de layout nuevos (VPLAYER Vpvisdflt). */
   newVpFreeze?: boolean
+  /** Material de render de lo que está en la capa y no tiene uno propio: id de `materials`. */
+  material?: string
 }
 
 export interface UcsDef {
@@ -702,6 +704,8 @@ export interface EntityCommon {
   lineWeight?: number
   /** Transparencia propia, 0 (opaco) a 1; ausente = opaco. Se ve como su color mezclado con el fondo. */
   transparency?: number
+  /** Material de render propio: id de `materials`; ausente = el de la capa. */
+  material?: string
   /** Firma de tamaño de sólidos y mallas: esfera envolvente y clave del contenido. */
   size?: import('../render/lod').SizeSig
 }
@@ -1090,6 +1094,12 @@ export interface DocumentData {
   vars?: DrawingVars
   /** Vistas guardadas (-VIEW Save). */
   views?: NamedView[]
+  /** Materiales de render del dibujo. */
+  materials?: import('../materials/types').MaterialDef[]
+  /** Luz, cámara e imagen del render. Se lee con `readSetup`. */
+  render?: import('../render/setup').RenderSetup
+  /** Imágenes que usan los materiales, por su clave (`data:` URL). */
+  textures?: Record<string, string>
   /** Modelos exactos de los sólidos importados (hojas `BREP`), por su `ref`. */
   breps?: Record<string, BrepModel>
   meta: {
