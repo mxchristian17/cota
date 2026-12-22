@@ -4,9 +4,23 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.81.1] — 2026-12-22
+
 ### Added
 - Two rendered examples that open with their materials, light and camera: a sideboard and a house. See
   [examples](examples/README.md).
+
+### Fixed
+- **Going back from Render to Model no longer shows an error.** The WebGL 2 engine failed while closing and kept its
+  memory, so each visit made the page heavier. Now everything it used is released.
+
+### Changed
+- **Render is much lighter.** Equal parts are converted and kept in memory once, edges are rounded only where the
+  camera can see it and with far fewer triangles, and the heavy work runs outside the page, so the window keeps
+  responding while the scene is prepared.
+- **Phones and small computers have their own limits** for textures, preview and final size. When a drawing is too
+  large for the device, Cota says so before starting and lets you go back or render it anyway.
+- The material library opens with its samples ready, without using the graphics card.
 
 ## [2.81.0] — 2026-12-22
 

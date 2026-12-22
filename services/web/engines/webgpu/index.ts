@@ -4,8 +4,8 @@ import { PhysicalCamera } from 'three-gpu-pathtracer'
 import { OIDNDenoiser, WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu'
 import { initUNetFromURL } from 'oidn-webgpu'
 import type { RenderSetup } from '../../src/core/render/setup'
-import { applyCamera, applyLook, FILM, grabCanvas, SceneBuilder, type LensCamera, type ThreeNs } from '../../src/render/realistic/build'
-import type { EngineCamera, EngineEvents, EngineStage, Pixels, RenderEngine, RenderScene } from '../../src/render/realistic/types'
+import { applyCamera, applyLook, closeAll, FILM, grabCanvas, SceneBuilder, type LensCamera, type ThreeNs } from '../../src/render/realistic/build'
+import type { EngineCamera, EngineEvents, EngineStage, Pixels, Prepared, RenderEngine, RenderScene } from '../../src/render/realistic/types'
 
 /** Tiempo de GPU por cuadro que se busca, en ms. */
 const FRAME_MS = 40
@@ -124,8 +124,8 @@ export class GpuEngine implements RenderEngine {
     this.tracer.reset()
   }
 
-  updateLighting(setup: RenderSetup): void {
-    this.builder.applyLighting(setup)
+  updateLighting(setup: RenderSetup, prepared?: Prepared): void {
+    this.builder.applyLighting(setup, prepared)
     if (!this.ready) return
     this.restart()
     this.tracer.updateEnvironment()
@@ -198,9 +198,6 @@ export class GpuEngine implements RenderEngine {
 
   dispose(): void {
     this.dead = true
-    this.denoiser.dispose()
-    this.tracer.dispose()
-    this.builder.dispose()
-    this.renderer.dispose()
+    closeAll([() => this.denoiser.dispose(), () => this.tracer.dispose(), () => this.builder.dispose(), () => this.renderer.dispose()])
   }
 }

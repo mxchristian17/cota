@@ -2,11 +2,24 @@ import * as THREE from 'three'
 import { RENDER_DEFAULTS } from '../../core/render/setup'
 import type { MaterialDef } from '../../core/materials/types'
 import { SceneBuilder } from './build'
+import ready from './libraryThumbs.json'
 import { makeEnvironment } from './environment'
 import type { Pixels } from './types'
 import { tangents } from './uv'
 
 const SIZE = 112
+const READY = new Set<string>(ready)
+
+const looks = (def: MaterialDef): string => JSON.stringify({ ...def, id: undefined, name: undefined, category: undefined })
+/** Nombre corto del aspecto de un material: es el del archivo de su muestra ya dibujada. */
+export function thumbId(def: MaterialDef): string {
+  let [a, b] = [2166136261, 5381]
+  for (const c of looks(def)) {
+    a = Math.imul(a ^ c.charCodeAt(0), 16777619)
+    b = (Math.imul(b, 33) + c.charCodeAt(0)) | 0
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36)
+}
 /** Diámetro de la bola de muestra, en metros: la veta y el tejido se ven a su tamaño real. */
 const BALL = 0.24
 
@@ -17,22 +30,36 @@ class Thumbs {
   private readonly cache = new Map<string, string>()
   private readonly queue = new Map<string, { def: MaterialDef; images: ReadonlyMap<string, Pixels>; done: Array<(url: string) => void> }>()
   private busy = false
+  private idle: ReturnType<typeof setTimeout> | undefined
 
   key(def: MaterialDef): string {
-    return JSON.stringify({ ...def, id: undefined, name: undefined, category: undefined })
+    return looks(def)
   }
 
   cached(def: MaterialDef): string | undefined {
-    return this.cache.get(this.key(def))
+    const key = this.key(def)
+    const have = this.cache.get(key)
+    if (have) return have
+    // Las de fábrica vienen dibujadas (`tools/material-thumbs.mjs`): no usan la GPU.
+    const id = thumbId(def)
+    if (!READY.has(id)) return undefined
+    const url = `${import.meta.env.BASE_URL}render/library/${id}.webp`
+    this.cache.set(key, url)
+    return url
   }
 
   get(def: MaterialDef, images: ReadonlyMap<string, Pixels>, done: (url: string) => void): () => void {
-    const key = this.key(def)
-    const have = this.cache.get(key)
+    const have = this.cached(def)
     if (have) {
       done(have)
       return () => {}
     }
+    return this.compute(def, images, done)
+  }
+
+  /** Dibuja la muestra aunque haya una hecha. */
+  compute(def: MaterialDef, images: ReadonlyMap<string, Pixels>, done: (url: string) => void): () => void {
+    const key = this.key(def)
     const job = this.queue.get(key) ?? { def, images, done: [] }
     job.done.push(done)
     this.queue.set(key, job)
@@ -44,7 +71,12 @@ class Thumbs {
   }
 
   private next(): void {
-    if (this.busy || !this.queue.size) return
+    clearTimeout(this.idle)
+    if (this.busy) return
+    if (!this.queue.size) {
+      this.idle = setTimeout(() => this.release(), 2000)
+      return
+    }
     this.busy = true
     setTimeout(() => {
       this.busy = false
@@ -85,6 +117,15 @@ class Thumbs {
     } catch {
       return null
     }
+  }
+
+  /** Sin nada que dibujar no se ocupa la GPU: los celulares admiten pocos contextos a la vez. */
+  release(): void {
+    clearTimeout(this.idle)
+    this.env?.dispose()
+    this.renderer?.dispose()
+    this.renderer?.forceContextLoss()
+    this.env = this.renderer = null
   }
 
   private boot(): THREE.WebGLRenderer {

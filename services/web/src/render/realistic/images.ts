@@ -3,8 +3,14 @@ import { imagesUsed } from '../../core/materials/material'
 import type { Pixels } from './types'
 
 /** Una textura no gana nada con más que esto y ocupa cuatro veces la memoria por cada duplicación. */
-const MAX_SIDE = 4096
+let maxSide = 4096
 const cache = new Map<string, Promise<Pixels | null>>()
+
+/** Lado máximo de una imagen en este equipo. */
+export function limitImages(side: number): void {
+  if (side !== maxSide) cache.clear()
+  maxSide = side
+}
 
 async function decode(src: string): Promise<Pixels | null> {
   try {
@@ -12,7 +18,7 @@ async function decode(src: string): Promise<Pixels | null> {
     const bmp = new Image()
     bmp.src = src
     await bmp.decode()
-    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height))
+    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height))
     const c = document.createElement('canvas')
     c.width = Math.max(1, Math.round(bmp.width * k))
     c.height = Math.max(1, Math.round(bmp.height * k))

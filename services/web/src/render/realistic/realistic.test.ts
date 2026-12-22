@@ -6,6 +6,7 @@ import { buildScene, layerMaterial, toDrawing, toRender } from './convert'
 import { daySky, environmentKey, makeEnvironment, sunDirection } from './environment'
 import { mapTransform, materialMaps, physicalValues } from './physical'
 import { heightOf, normalMap, pattern } from './procedural'
+import type { RenderPart, Shape } from './types'
 import { revolutionAxis } from './uv'
 
 const box = (id: string, origin: [number, number, number], width: number, depth: number, height: number, extra: object = {}) =>
@@ -13,6 +14,13 @@ const box = (id: string, origin: [number, number, number], width: number, depth:
 const docWith = (...ents: never[]): DocumentModel => {
   const layers = [{ id: '0', name: '0', color: '#ffffff', visible: true, frozen: false, locked: false }]
   return new DocumentModel({ units: 'mm', layers, entities: ents, blocks: [], constraints: [], parameters: [] } as never)
+}
+
+/** Una pieza como triángulos sueltos y en su lugar de la escena. */
+function soup(p: RenderPart): Shape {
+  const take = (a: Float32Array, k: number): Float32Array => Float32Array.from([...p.shape.index].flatMap((i) => [...a.subarray(i * k, i * k + k)]))
+  const position = take(p.shape.position, 3).map((v, i) => v + p.offset[i % 3])
+  return { position, normal: take(p.shape.normal, 3), uv: take(p.shape.uv, 2), tangent: take(p.shape.tangent, 4), index: p.shape.index }
 }
 
 describe('conversión del dibujo', () => {
@@ -27,7 +35,7 @@ describe('conversión del dibujo', () => {
   })
 
   it('las normales miran hacia afuera y las tangentes son perpendiculares', () => {
-    const p = buildScene(docWith(box('a', [0, 0, 0], 600, 400, 200))).parts[0]
+    const p = soup(buildScene(docWith(box('a', [0, 0, 0], 600, 400, 200))).parts[0])
     for (let v = 0; v < p.position.length / 3; v++) {
       const n = p.normal.subarray(3 * v, 3 * v + 3)
       const out = n[0] * p.position[3 * v] + n[1] * (p.position[3 * v + 1] - 0.1) + n[2] * p.position[3 * v + 2]
@@ -39,7 +47,7 @@ describe('conversión del dibujo', () => {
   })
 
   it('la textura mide lo real y la veta corre a lo largo de la pieza', () => {
-    const p = buildScene(docWith(box('a', [0, 0, 0], 100, 1800, 30))).parts[0]
+    const p = soup(buildScene(docWith(box('a', [0, 0, 0], 100, 1800, 30))).parts[0])
     let max = 0
     for (let i = 0; i < p.uv.length; i += 2) max = Math.max(max, p.uv[i])
     expect(max).toBeCloseTo(1.8, 3)
@@ -72,7 +80,7 @@ describe('aristas redondeadas a la vista', () => {
   }
   it('no cambia la forma, y en la arista la normal queda entre las dos caras', () => {
     const d = docWith(box('a', [0, 0, 0], 600, 400, 200))
-    const [hard, soft] = [buildScene(d).parts[0], buildScene(d, 1).parts[0]]
+    const [hard, soft] = [soup(buildScene(d).parts[0]), soup(buildScene(d, 1).parts[0])]
     expect(area(soft.position)).toBeCloseTo(area(hard.position), 6)
     expect(soft.position.length).toBeGreaterThan(hard.position.length)
     let edge = 0
@@ -91,7 +99,7 @@ describe('aristas redondeadas a la vista', () => {
   })
   it('el borde de un cilindro también se redondea y la pared sigue lisa', () => {
     const d = docWith({ id: 'c', type: 'SOLID3D', layer: '0', props: { op: 'CYLINDER', base: [0, 0, 0], radius: 50, height: 700, segments: 48 } } as never)
-    const p = buildScene(d, 1).parts[0]
+    const p = soup(buildScene(d, 1).parts[0])
     let rim = 0
     for (let i = 0; i < p.position.length; i += 3) if (Math.abs(p.position[i + 1] - 0.7) < 1e-6 && Math.hypot(p.position[i], p.position[i + 2]) > 0.0499) {
       rim++
@@ -105,9 +113,9 @@ describe('aristas redondeadas a la vista', () => {
 
 describe('piezas redondas', () => {
   it('reconoce un cilindro y no una caja cuadrada', () => {
-    const cyl = buildScene(docWith({ id: 'c', type: 'SOLID3D', layer: '0', props: { op: 'CYLINDER', base: [0, 0, 0], radius: 50, height: 700, segments: 48 } } as never)).parts[0]
+    const cyl = soup(buildScene(docWith({ id: 'c', type: 'SOLID3D', layer: '0', props: { op: 'CYLINDER', base: [0, 0, 0], radius: 50, height: 700, segments: 48 } } as never)).parts[0])
     expect(revolutionAxis(cyl.position, cyl.normal)).toBe(1)
-    const b = buildScene(docWith(box('a', [0, 0, 0], 50, 50, 700))).parts[0]
+    const b = soup(buildScene(docWith(box('a', [0, 0, 0], 50, 50, 700))).parts[0])
     expect(revolutionAxis(b.position, b.normal)).toBeNull()
   })
 })

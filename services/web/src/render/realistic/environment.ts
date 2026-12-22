@@ -216,13 +216,14 @@ const night = (w: number, h: number): Environment =>
     return [k * 0.78, k * 0.88, k * 1.12]
   })
 
-const MAKE: Record<LightingPreset, (s: RenderSetup) => Environment> = {
+const MAKE: Record<LightingPreset, (s: RenderSetup, size: number) => Environment> = {
   studio: () => studio('studio', 512, 256),
   softbox: () => studio('softbox', 512, 256),
-  sun: (s) => daySky(s.sunAzimuth, s.sunElevation, s.turbidity, 2048, 1024, s.clouds),
+  sun: (s, size) => daySky(s.sunAzimuth, s.sunElevation, s.turbidity, size, size / 2, s.clouds),
   overcast: () => overcast(256, 128),
   night: () => night(128, 64),
 }
 
 export const environmentKey = (s: RenderSetup): string => (s.lighting === 'sun' ? `sun|${s.sunAzimuth}|${s.sunElevation}|${s.turbidity}|${s.clouds}` : s.lighting)
-export const makeEnvironment = (s: RenderSetup): Environment => MAKE[s.lighting](s)
+/** `size`: ancho del cielo en píxeles. */
+export const makeEnvironment = (s: RenderSetup, size = 2048): Environment => MAKE[s.lighting](s, size)
