@@ -60,8 +60,8 @@ const RIGS: Record<'studio' | 'softbox', { base: Rgb; boxes: Softbox[] }> = {
     // Casi todo oscuro: una luz angosta de costado que roza las formas, y dos filos desde atrás.
     base: [0.016, 0.016, 0.018],
     boxes: [
-      { az: -84, el: 24, w: 30, h: 58, color: [13, 12.2, 11], fade: 0.7 },
-      { az: 152, el: 30, w: 12, h: 84, color: [7, 7.5, 8.4], fade: 0.4 },
+      { az: -84, el: 24, w: 30, h: 58, color: [8.6, 8, 7.2], fade: 0.7 },
+      { az: 152, el: 30, w: 12, h: 84, color: [6, 6.4, 7.2], fade: 0.4 },
       { az: 84, el: 18, w: 5, h: 80, color: [3.4, 3.7, 4.2], fade: 0.5 },
     ],
   },
