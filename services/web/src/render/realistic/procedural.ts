@@ -255,7 +255,8 @@ export function pattern(kind: ProceduralKind, seed = 1, size = PATTERN_SIZE): Pa
   }
   const out = { size, tint, height }
   cache.set(key, out)
-  if (cache.size > 24) cache.delete(cache.keys().next().value!)
+  // Cada patrón de 1024 ocupa 16 MB.
+  if (cache.size > 3) cache.delete(cache.keys().next().value!)
   return out
 }
 

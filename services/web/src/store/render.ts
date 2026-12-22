@@ -21,7 +21,9 @@ export const lastRenderEdit = (): RenderEdit | null => lastEdit
 export interface RenderStatus {
   /** `live` = vista previa; `final` = imagen final en curso; `result` = imagen final terminada. */
   mode: 'live' | 'final' | 'result'
-  stage: EngineStage | 'loading' | 'empty' | 'error'
+  stage: EngineStage | 'loading' | 'preparing' | 'heavy' | 'empty' | 'error'
+  /** Avance al preparar la escena, de 0 a 1. */
+  prepared: number
   samples: number
   maxSamples: number
   paused: boolean
@@ -33,7 +35,7 @@ export interface RenderStatus {
   seconds: number
 }
 
-export const RENDER_IDLE: RenderStatus = { mode: 'live', stage: 'loading', samples: 0, maxSamples: 0, paused: false, engine: null, unsupported: new Set(), message: null, seconds: 0 }
+export const RENDER_IDLE: RenderStatus = { mode: 'live', stage: 'loading', prepared: 0, samples: 0, maxSamples: 0, paused: false, engine: null, unsupported: new Set(), message: null, seconds: 0 }
 
 interface RenderUi {
   open: boolean

@@ -24,6 +24,8 @@ export function statusText(s: RenderStatus): string {
   if (s.stage === 'loading') return 'Starting the render engine…'
   if (s.stage === 'empty') return 'Nothing to render'
   if (s.stage === 'error') return 'Could not render'
+  if (s.stage === 'heavy') return 'Too large for this device'
+  if (s.stage === 'preparing') return `Preparing the model… ${Math.round(100 * s.prepared)}%`
   if (s.stage === 'building') return 'Preparing the model…'
   if (s.stage === 'compiling') return 'Preparing the materials…'
   if (s.stage === 'denoising') return 'Cleaning the noise…'
@@ -76,6 +78,7 @@ function Workspace() {
       saveCamera: (c) => setSetup('camera', { camera: c }),
       pick: pickPiece,
       pickMany: pickPieces,
+      notify: (m) => useStore.getState().notify(m),
     })
     setSession(s)
     model.current!.prepend(s.picker.canvas)
@@ -223,7 +226,17 @@ function Workspace() {
               <button className="btn primary" onClick={toModel}>Back to the model</button>
             </div>
           )}
-          {(status.stage === 'loading' || (status.samples === 0 && (status.stage === 'building' || status.stage === 'compiling'))) && (
+          {status.stage === 'heavy' && (
+            <div className="rv-over" data-testid="render-heavy">
+              <h2>This drawing is large for this device</h2>
+              <p>It has {status.message}, and the browser could close while rendering. Save your drawing first, turn off layers you don't need, or render it on a computer.</p>
+              <div className="rv-over-actions">
+                <button className="btn primary" onClick={toModel}>Back to the model</button>
+                <button className="btn" onClick={() => session?.renderAnyway()} data-testid="render-anyway">Render anyway</button>
+              </div>
+            </div>
+          )}
+          {(status.stage === 'loading' || status.stage === 'preparing' || (status.samples === 0 && (status.stage === 'building' || status.stage === 'compiling'))) && (
             <div className="rv-wait" role="status">
               <span className="rv-spin" aria-hidden="true" />
               {statusText(status)}
@@ -317,7 +330,7 @@ function ModelTools({ session, count }: { session: RenderSession | null; count: 
 function Status({ session }: { session: RenderSession | null }) {
   const s = useRender((r) => r.status)
   const pct = s.maxSamples ? Math.min(100, (100 * s.samples) / s.maxSamples) : 0
-  const working = s.stage !== 'done' && s.stage !== 'empty' && s.stage !== 'error'
+  const working = !['done', 'empty', 'error', 'heavy'].includes(s.stage)
   return (
     <div className="rv-status" data-testid="render-status" data-stage={s.stage} data-mode={s.mode} data-samples={s.samples} data-engine={s.engine ?? ''}>
       <span role="status">{statusText(s)}</span>
@@ -378,7 +391,7 @@ function Finish({ session, docName }: { session: RenderSession | null; docName: 
           </>
         )}
       </MenuButton>
-      <button className={`btn${main ? '' : ' primary'}`} disabled={!ready || s.mode === 'final'} onClick={() => session?.renderFinal()} title="Renders the picture at its final size and quality" data-testid="render-final">
+      <button className={`btn${main ? '' : ' primary'}`} disabled={!ready || s.mode === 'final'} onClick={() => void session?.renderFinal()} title="Renders the picture at its final size and quality" data-testid="render-final">
         {main ? 'Render again' : 'Render image'}
       </button>
     </div>

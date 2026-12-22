@@ -1,5 +1,7 @@
 import type { MaterialDef } from '../../core/materials/types'
 import type { RenderSetup } from '../../core/render/setup'
+import type { Environment } from './environment'
+import type { ShapeOptions } from './shape'
 
 /** Imagen en memoria, 4 bytes por píxel, fila de arriba primero. */
 export interface Pixels {
@@ -8,20 +10,34 @@ export interface Pixels {
   data: Uint8ClampedArray
 }
 
-/** Una pieza del render: triángulos sueltos en metros, con Y hacia arriba, respecto del centro de la escena. */
+/** Forma de una pieza, en metros desde su esquina mínima y con Y hacia arriba: las piezas iguales comparten la misma. */
+export interface Shape {
+  position: Float32Array
+  normal: Float32Array
+  /** En metros: la textura las divide por su tamaño real. */
+  uv: Float32Array
+  /** xyz + signo, 4 por vértice. */
+  tangent: Float32Array
+  index: Uint32Array
+}
+
+/** Triángulos sueltos de una pieza tal como vienen del dibujo, sin filos ni texturas. */
+export interface RawShape {
+  position: Float32Array
+  normal: Float32Array
+}
+
 export interface RenderPart {
   /** Id del objeto del dibujo (el de la inserción, si salió de un bloque). */
   id: string
   /** Clave en `RenderScene.materials`. */
   material: string
-  position: Float32Array
-  normal: Float32Array
-  /** Triángulos antes de redondear las aristas: de acá salen las líneas de la vista del modelo. */
-  plain: Float32Array
-  /** En metros: la textura las divide por su tamaño real. */
-  uv: Float32Array
-  /** xyz + signo, 4 por vértice. */
-  tangent: Float32Array
+  shape: Shape
+  raw: RawShape
+  /** Dónde va la esquina de la forma, respecto del centro de la escena. */
+  offset: [number, number, number]
+  /** Tamaño de la pieza en metros. */
+  size: [number, number, number]
 }
 
 export interface RenderBounds {
@@ -34,11 +50,26 @@ export interface RenderScene {
   materials: Map<string, MaterialDef>
   /** Imágenes que usan los materiales, por su clave. */
   images: Map<string, Pixels>
+  /** Piezas (por orden) que llevan los filos redondeados. */
+  soft?: ReadonlySet<number>
+  /** Texturas y cielo ya calculados; lo que falta lo calcula el motor en el momento. */
+  prepared?: Prepared
   bounds: RenderBounds
   /** Metros por unidad del dibujo y centro (en unidades del dibujo) que se restó. */
   metersPerUnit: number
   origin: [number, number, number]
 }
+
+export interface Prepared {
+  maps: Map<string, Pixels>
+  env: { key: string; env: Environment }
+}
+
+export type PrepareJob =
+  | { kind: 'shape'; raw: RawShape; options: ShapeOptions }
+  | { kind: 'maps'; material: MaterialDef; images: ReadonlyMap<string, Pixels>; detail: number; keys: string[] }
+  | { kind: 'sky'; setup: RenderSetup; size: number }
+export type PrepareResult = { kind: 'shape'; shape: Shape } | { kind: 'maps'; maps: Array<[string, Pixels]> } | { kind: 'sky'; env: Environment }
 
 /** Cámara del motor, en el espacio de `RenderScene`. */
 export interface EngineCamera {
@@ -79,7 +110,7 @@ export interface RenderEngine {
   setScene(scene: RenderScene, setup: RenderSetup, camera: EngineCamera): Promise<void>
   /** Cambiaron valores de los materiales, no las piezas ni qué material usan. */
   updateMaterials(scene: RenderScene): void
-  updateLighting(setup: RenderSetup): void
+  updateLighting(setup: RenderSetup, prepared?: Prepared): void
   /** Exposición y curva de tonos: no obliga a empezar de nuevo. */
   setLook(setup: RenderSetup): void
   setCamera(camera: EngineCamera): void

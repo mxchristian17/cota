@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { PhysicalCamera, WebGLPathTracer } from 'three-gpu-pathtracer'
 import type { RenderSetup } from '../../core/render/setup'
-import { applyCamera, applyLook, FILM, flipRows, grabCanvas, SceneBuilder, type LensCamera } from './build'
-import type { EngineCamera, EngineEvents, EngineStage, Pixels, RenderEngine, RenderScene } from './types'
+import { applyCamera, applyLook, closeAll, FILM, flipRows, grabCanvas, SceneBuilder, type LensCamera } from './build'
+import type { EngineCamera, EngineEvents, EngineStage, Pixels, Prepared, RenderEngine, RenderScene } from './types'
 
 /** Lo que este motor no calcula: el editor lo avisa. */
 const UNSUPPORTED = ['diffuseRoughness', 'anisotropy', 'anisotropyRotation', 'dispersion', 'translucency', 'translucencyColor', 'translucencyDirection']
@@ -30,7 +30,9 @@ export class GlEngine implements RenderEngine {
   private readonly tracer: WebGLPathTracer & { readonly isCompiling?: boolean }
   private readonly builder = new SceneBuilder(THREE)
   private readonly camera = new PhysicalCamera() as unknown as LensCamera
-  private readonly probe = new Uint8Array(4)
+  /** Aviso de la GPU para el último paso, y cuándo se pidió. */
+  private fence: WebGLSync | null = null
+  private asked = 0
   private view: EngineCamera | null = null
   private size = { w: 1, h: 1 }
   private max = 0
@@ -38,7 +40,11 @@ export class GlEngine implements RenderEngine {
   private ready = false
   private dead = false
 
-  constructor(private readonly events: EngineEvents) {
+  /** `texture`: lado de las texturas del motor. */
+  constructor(
+    private readonly events: EngineEvents,
+    texture = 1024,
+  ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(1)
     this.canvas = this.renderer.domElement
@@ -50,8 +56,9 @@ export class GlEngine implements RenderEngine {
     t.bounces = 8
     t.filterGlossyFactor = 0.5
     t.dynamicLowRes = false
-    t.rasterizeScene = true
+    t.rasterizeScene = false
     t.tiles.set(3, 3)
+    t.textureSize.set(texture, texture)
     this.tracer = t
   }
 
@@ -99,8 +106,8 @@ export class GlEngine implements RenderEngine {
     this.tracer.reset()
   }
 
-  updateLighting(setup: RenderSetup): void {
-    this.builder.applyLighting(setup)
+  updateLighting(setup: RenderSetup, prepared?: Prepared): void {
+    this.builder.applyLighting(setup, prepared)
     this.tracer.updateEnvironment()
     this.tracer.updateLights()
     this.tracer.reset()
@@ -127,18 +134,29 @@ export class GlEngine implements RenderEngine {
   step(): void {
     if (this.dead || !this.ready) return
     const done = this.max > 0 && this.tracer.samples >= this.max
+    // Sin esperar a la GPU, los pasos se encolan; esperarla quieto trabaría la página: se pregunta en cada cuadro.
+    if (this.fence && !this.finished()) return
     if (this.paused || done) return this.report(done ? 'done' : 'rendering')
-    const t0 = performance.now()
+    this.asked = performance.now()
     try {
       this.tracer.renderSample()
-      // Sin esperar a la GPU, los pasos se encolan y la página deja de responder.
-      const gl = this.renderer.getContext()
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.probe)
+      const gl = this.renderer.getContext() as WebGL2RenderingContext
+      this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+      gl.flush()
     } catch (err) {
       return this.fail(err instanceof Error ? err.message : String(err))
     }
-    if (!this.tracer.isCompiling) this.adapt(performance.now() - t0)
     this.report(this.tracer.isCompiling ? 'compiling' : this.max > 0 && this.tracer.samples >= this.max ? 'done' : 'rendering')
+  }
+
+  /** ¿La GPU terminó el último paso? */
+  private finished(): boolean {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    if (gl.clientWaitSync(this.fence!, 0, 0) === gl.TIMEOUT_EXPIRED) return false
+    gl.deleteSync(this.fence)
+    this.fence = null
+    if (!this.tracer.isCompiling) this.adapt(performance.now() - this.asked)
+    return true
   }
 
   /** Reparte cada muestra en más o menos partes, según lo que tarda esta GPU. Sólo entre muestras completas. */
@@ -167,9 +185,17 @@ export class GlEngine implements RenderEngine {
   dispose(): void {
     this.dead = true
     this.canvas.removeEventListener('webglcontextlost', this.onLost)
-    this.tracer.dispose()
-    this.builder.dispose()
-    this.renderer.dispose()
-    this.renderer.forceContextLoss()
+    // El `dispose` de esta versión de la biblioteca siempre falla (cierra un `_renderQuad` que no existe): se cierran sus partes.
+    const t = this.tracer as unknown as Record<'_pathTracer' | '_lowResPathTracer', { dispose(): void; material: { dispose(): void } }> & { _quad: { dispose(): void; material: { dispose(): void } } }
+    closeAll([
+      () => t._pathTracer.dispose(),
+      () => t._pathTracer.material.dispose(),
+      () => t._lowResPathTracer.dispose(),
+      () => t._quad.material.dispose(),
+      () => t._quad.dispose(),
+      () => this.builder.dispose(),
+      () => this.renderer.dispose(),
+      () => this.renderer.forceContextLoss(),
+    ])
   }
 }

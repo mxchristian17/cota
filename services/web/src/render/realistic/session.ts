@@ -2,12 +2,14 @@ import type { DocumentModel } from '../../core/document/DocumentModel'
 import type { RenderCamera, RenderSetup } from '../../core/render/setup'
 import { lastRenderEdit, RENDER_IDLE, type RenderStatus } from '../../store/render'
 import { onSolidsChanged } from '../csg'
-import { backdropHeading } from './build'
+import { deviceBudget, finalSize } from './budget'
+import { backdropHeading, closeAll } from './build'
 import { defaultCamera, engineCamera, orbitOf, orbitPosition, type Orbit, type P3 } from './camera'
-import { buildScene, toDrawing, toRender } from './convert'
+import { prepareScene, SceneTooBig, softParts, toDrawing, toRender } from './convert'
 import { encodeExr } from './exr'
-import { loadImages } from './images'
+import { limitImages, loadImages } from './images'
 import { PickView } from './pickView'
+import { Preparer } from './preparer'
 import type { EngineCamera, EngineEvents, EngineProgress, RenderEngine, RenderScene } from './types'
 
 export interface SessionHost {
@@ -18,15 +20,14 @@ export interface SessionHost {
   saveCamera(c: RenderCamera): void
   pick(id: string | null, remove: boolean): void
   pickMany(ids: string[], remove: boolean): void
+  notify(message: string): void
 }
 
 /** La vista previa limpia el ruido y muestra la imagen en cada parada: enseguida, y después cada vez mejor. */
 const LIVE_PASSES = [8, 32, 128]
-/** Lado largo de la vista previa, en píxeles: alcanza para decidir y cualquier equipo la mueve. */
-const LIVE_MAX = 960
 const WEIGHTS = `${import.meta.env.BASE_URL}render/denoise.tza`
 
-async function createEngine(events: EngineEvents, skipGpu: boolean): Promise<RenderEngine | null> {
+async function createEngine(events: EngineEvents, skipGpu: boolean, texture: number): Promise<RenderEngine | null> {
   if (!skipGpu && 'gpu' in navigator) {
     try {
       const { GpuEngine } = await import('@cota/render-webgpu')
@@ -37,7 +38,7 @@ async function createEngine(events: EngineEvents, skipGpu: boolean): Promise<Ren
     }
   }
   const { GlEngine } = await import('./engineGl')
-  return GlEngine.supported() ? new GlEngine(events) : null
+  return GlEngine.supported() ? new GlEngine(events, texture) : null
 }
 
 /**
@@ -61,11 +62,16 @@ export class RenderSession {
   private solidsTimer: ReturnType<typeof setTimeout> | undefined
   /** Cámara de un gesto en curso, todavía sin guardar. */
   private moving: RenderCamera | null = null
+  private readonly budget = deviceBudget()
+  private readonly preparer = new Preparer(this.budget)
+  /** El usuario decidió seguir con una escena demasiado grande para el equipo. */
+  private force = false
   /** Última imagen limpia: tapa el grano mientras la vista previa sigue mejorando. */
   private readonly still = document.createElement('canvas')
 
   constructor(private readonly host: SessionHost) {
     host.setStatus(RENDER_IDLE)
+    limitImages(this.budget.image)
     this.picker = new PickView({ pick: host.pick, pickMany: host.pickMany })
     // El núcleo exacto termina después: ahí las curvas dejan de ser facetas.
     this.offSolids = onSolidsChanged(() => {
@@ -87,7 +93,7 @@ export class RenderSession {
       progress: (p) => (mine.engine === this.engine || !mine.engine) && this.onProgress(p),
       failed: (m) => (mine.engine === this.engine || !mine.engine) && this.onFailed(m),
     }
-    const engine = await createEngine(events, this.gpuFailed)
+    const engine = await createEngine(events, this.gpuFailed, this.budget.texture)
     if (this.disposed) return engine?.dispose()
     if (!engine) return this.host.setStatus({ stage: 'error', message: 'This browser cannot render: it needs WebGPU or WebGL 2 with floating point textures. Update the browser or turn on hardware acceleration.' })
     mine.engine = this.engine = engine
@@ -103,8 +109,9 @@ export class RenderSession {
 
   private onFailed(message: string): void {
     const wasGpu = this.engine?.kind === 'webgpu'
-    this.engine?.dispose()
+    const broken = this.engine
     this.engine = null
+    if (broken) closeAll([() => broken.dispose()])
     if (wasGpu && !this.disposed) {
       // Se perdió la GPU o el motor no anda en este equipo: sigue el de respaldo.
       this.gpuFailed = true
@@ -166,7 +173,8 @@ export class RenderSession {
     const a = this.aspect()
     const r = this.box?.getBoundingClientRect()
     const dpr = Math.min(2, window.devicePixelRatio || 1)
-    const w = Math.min(LIVE_MAX, Math.max(240, (r?.width ?? 800) * dpr), LIVE_MAX * a, Math.max(240, (r?.height ?? 600) * dpr) * a)
+    const max = this.budget.live
+    const w = Math.min(max, Math.max(240, (r?.width ?? 800) * dpr), max * a, Math.max(240, (r?.height ?? 600) * dpr) * a)
     return [Math.round(w), Math.max(1, Math.round(w / a))]
   }
 
@@ -195,9 +203,9 @@ export class RenderSession {
     const doc = this.host.doc()
     this.rev = doc.revision
     const setup = doc.renderSetup
-    const scene = buildScene(doc, setup.edgeWidth)
-    scene.images = await loadImages(doc)
-    if (turn !== this.building || this.disposed || !this.engine) return
+    const stale = (): boolean => turn !== this.building || this.disposed || !this.engine
+    const scene = await this.prepare(doc, stale)
+    if (!scene || stale()) return
     this.scene = scene
     this.picker.setScene(scene)
     this.engine.canvas.hidden = !scene.parts.length
@@ -209,7 +217,37 @@ export class RenderSession {
     this.engine.setSize(...this.liveSize())
     const cam = this.engineCam()
     this.heading = backdropHeading(cam)
+    // La vista para elegir y el motor cargan cada uno en su cuadro: juntos trababan la página.
+    await new Promise((next) => setTimeout(next))
+    if (stale()) return
     await this.engine.setScene(scene, setup, cam)
+  }
+
+  /** La escena lista para el motor, con sus texturas y su cielo; null si dejó de hacer falta o no se pudo. */
+  private async prepare(doc: DocumentModel, stale: () => boolean): Promise<RenderScene | null> {
+    const say = (part: number): void => {
+      if (!stale()) this.host.setStatus({ stage: 'preparing', prepared: part })
+    }
+    say(0)
+    try {
+      const scene = await prepareScene(doc, { budget: this.budget, preparer: this.preparer, progress: say, stale, force: this.force })
+      if (!scene) return null
+      scene.images = await loadImages(doc)
+      scene.prepared = await this.preparer.all(scene.materials.values(), scene.images, doc.renderSetup)
+      say(1)
+      return scene
+    } catch (err) {
+      if (stale()) return null
+      if (err instanceof SceneTooBig) this.host.setStatus({ stage: 'heavy', message: `${(err.triangles / 1e6).toFixed(1)} million triangles` })
+      else this.host.setStatus({ stage: 'error', message: err instanceof Error ? err.message : String(err) })
+      return null
+    }
+  }
+
+  /** Sigue con una escena que puede no entrar en este equipo. */
+  renderAnyway(): void {
+    this.force = true
+    void this.rebuild()
   }
 
   /** El dibujo cambió: rehace sólo lo necesario. */
@@ -233,15 +271,26 @@ export class RenderSession {
       return this.engine.setLook(setup)
     }
     this.live()
-    if (kind === 'light') return this.engine.updateLighting(setup)
+    if (kind === 'light') {
+      const rev = this.rev
+      void this.preparer.all(s.materials.values(), s.images, setup).then((prepared) => {
+        if (this.disposed || this.scene !== s || this.rev !== rev) return
+        s.prepared = prepared
+        this.engine?.updateLighting(setup, prepared)
+      }, () => {})
+      return
+    }
     // Valores de los materiales: las piezas siguen usando los mismos.
     for (const m of doc.materials) if (s.materials.has(m.id)) s.materials.set(m.id, m)
     this.picker.setColors(s)
-    void loadImages(doc).then((images) => {
-      if (this.disposed || this.scene !== s || this.rev !== doc.revision) return
-      s.images = images
-      this.engine?.updateMaterials(s)
-    })
+    const rev = this.rev
+    void loadImages(doc)
+      .then(async (images) => ({ images, prepared: await this.preparer.all(s.materials.values(), images, setup) }))
+      .then((ready) => {
+        if (this.disposed || this.scene !== s || this.rev !== rev) return
+        Object.assign(s, ready)
+        this.engine?.updateMaterials(s)
+      }, () => {})
   }
 
   resize(): void {
@@ -289,7 +338,17 @@ export class RenderSession {
   private commitCamera(): void {
     const c = this.moving
     this.moving = null
-    if (c) this.host.saveCamera(c)
+    if (!c) return
+    this.host.saveCamera(c)
+    if (this.edgesMissing()) void this.rebuild()
+  }
+
+  /** ¿Desde esta cámara se ven filos que la escena no tiene? */
+  private edgesMissing(): boolean {
+    const s = this.scene
+    if (!s?.parts.length) return false
+    const have = s.soft
+    return [...softParts(s.parts, s, this.setup(), this.budget.softTriangles)].some((i) => !have?.has(i))
   }
 
   /** La cámara pasa a ver lo mismo que la vista del modelo. */
@@ -340,14 +399,17 @@ export class RenderSession {
   }
 
   /** Calcula la imagen al tamaño final. Cualquier cambio del dibujo o de la cámara vuelve a la vista previa. */
-  renderFinal(): void {
+  async renderFinal(): Promise<void> {
+    if (this.edgesMissing()) await this.rebuild()
     if (!this.engine || !this.scene?.parts.length) return
     const s = this.setup()
     this.still.hidden = true
     this.started = performance.now()
     this.host.setStatus({ mode: 'final', stage: 'rendering', samples: 0, maxSamples: s.samples, seconds: 0, paused: false })
     this.engine.pause(false)
-    this.engine.setSize(s.width, s.height)
+    const [w, h] = finalSize(s.width, s.height, this.budget)
+    if (w !== s.width) this.host.notify(`This device renders up to ${w} × ${h}.`)
+    this.engine.setSize(w, h)
     this.engine.setTarget(s.samples, s.denoise)
     this.applyCamera()
   }
@@ -375,8 +437,9 @@ export class RenderSession {
     this.disposed = true
     cancelAnimationFrame(this.raf)
     clearTimeout(this.solidsTimer)
-    this.offSolids()
-    this.engine?.dispose()
-    this.picker.dispose()
+    const e = this.engine
+    this.engine = null
+    this.scene = null
+    closeAll([this.offSolids, () => e?.dispose(), () => this.picker.dispose(), () => this.preparer.dispose()])
   }
 }

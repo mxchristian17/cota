@@ -26,7 +26,7 @@ export function MaterialThumb({ def, size = 56 }: { def: MaterialDef | undefined
   return (
     <span className="rv-thumb" style={{ width: size, height: size, background: m.color ?? MATERIAL_DEFAULTS.color }}>
       {/* La muestra anterior queda a la vista mientras se calcula la nueva: sin parpadeo al arrastrar. */}
-      {(url ?? shot?.url) && <img src={url ?? shot?.url} alt="" draggable={false} />}
+      {(url ?? shot?.url) && <img src={url ?? shot?.url} alt="" draggable={false} loading="lazy" />}
     </span>
   )
 }

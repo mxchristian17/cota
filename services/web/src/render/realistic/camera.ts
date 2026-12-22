@@ -49,7 +49,7 @@ export function fitOrbit(b: RenderBounds, az: number, el: number, fov: number, a
 }
 
 /** Cámara de arranque de un dibujo: tres cuartos, un poco desde arriba, con toda la escena en cuadro. */
-export function defaultCamera(s: RenderScene, aspect: number, focalLength = 60, az = -0.6, el = 0.26): RenderCamera {
+export function defaultCamera(s: Pick<RenderScene, 'bounds' | 'origin' | 'metersPerUnit'>, aspect: number, focalLength = 60, az = -0.6, el = 0.26): RenderCamera {
   const o = fitOrbit(s.bounds, az, el, verticalFov(focalLength, aspect), aspect)
   return { position: toDrawing(s, orbitPosition(o)), target: toDrawing(s, o.target), focalLength }
 }

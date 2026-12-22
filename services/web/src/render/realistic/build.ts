@@ -2,7 +2,7 @@ import type * as Three from 'three'
 import type { RenderSetup } from '../../core/render/setup'
 import { environmentKey, makeEnvironment } from './environment'
 import { mapTransform, materialMaps, physicalValues, type EngineSlot } from './physical'
-import type { EngineCamera, Pixels, RenderBounds, RenderPart, RenderScene } from './types'
+import type { EngineCamera, Pixels, Prepared, RenderBounds, RenderScene, Shape } from './types'
 
 /**
  * Arma la escena de three de un motor. Recibe `three` por parámetro porque cada motor usa su propia versión (WebGPU pide
@@ -46,9 +46,17 @@ export class SceneBuilder {
       this.materials.delete(id)
     }
     this.applyMaterials(src)
-    for (const p of src.parts) this.scene.add(new this.T.Mesh(this.geometry(p), this.materials.get(p.material)))
+    // Las piezas iguales comparten geometría: el motor WebGPU la guarda una sola vez.
+    const made = new Map<Shape, Three.BufferGeometry>()
+    for (const p of src.parts) {
+      let g = made.get(p.shape)
+      if (!g) made.set(p.shape, (g = this.geometry(p.shape)))
+      const mesh = new this.T.Mesh(g, this.materials.get(p.material))
+      mesh.position.set(...p.offset)
+      this.scene.add(mesh)
+    }
     this.addBackdrop(src.bounds, setup, camera)
-    this.applyLighting(setup)
+    this.applyLighting(setup, src.prepared)
     this.scene.updateMatrixWorld(true)
   }
 
@@ -78,7 +86,7 @@ export class SceneBuilder {
           keep.add(key)
           tex = this.textures.get(key) ?? null
           if (!tex) {
-            tex = this.texture(map.pixels(), map.srgb)
+            tex = this.texture(src.prepared?.maps.get(map.key) ?? map.pixels(), map.srgb)
             tex.repeat.set(...at.repeat)
             tex.offset.set(...at.offset)
             tex.rotation = at.rotation
@@ -97,12 +105,12 @@ export class SceneBuilder {
     }
   }
 
-  applyLighting(setup: RenderSetup): void {
+  applyLighting(setup: RenderSetup, prepared?: Prepared): void {
     const T = this.T
     const key = environmentKey(setup)
     if (this.env?.key !== key) {
       this.env?.tex.dispose()
-      const e = makeEnvironment(setup)
+      const e = prepared?.env.key === key ? prepared.env.env : makeEnvironment(setup)
       const tex = new T.DataTexture(e.data as Float32Array<ArrayBuffer>, e.width, e.height, T.RGBAFormat, T.FloatType)
       tex.mapping = T.EquirectangularReflectionMapping
       tex.minFilter = tex.magFilter = T.LinearFilter
@@ -168,18 +176,19 @@ export class SceneBuilder {
     this.lights.length = 0
   }
 
-  private geometry(p: Pick<RenderPart, 'position' | 'normal' | 'uv' | 'tangent'>): Three.BufferGeometry {
+  private geometry(p: Shape): Three.BufferGeometry {
     const g = new this.T.BufferGeometry()
     g.setAttribute('position', new this.T.BufferAttribute(p.position, 3))
     g.setAttribute('normal', new this.T.BufferAttribute(p.normal, 3))
     g.setAttribute('uv', new this.T.BufferAttribute(p.uv, 2))
     g.setAttribute('tangent', new this.T.BufferAttribute(p.tangent, 4))
+    g.setIndex(new this.T.BufferAttribute(p.index, 1))
     return g
   }
 
   private texture(px: Pixels, srgb: boolean): Three.DataTexture {
     const T = this.T
-    const t = new T.DataTexture(new Uint8Array(px.data), px.width, px.height, T.RGBAFormat, T.UnsignedByteType)
+    const t = new T.DataTexture(new Uint8Array(px.data.buffer as ArrayBuffer, px.data.byteOffset, px.data.length), px.width, px.height, T.RGBAFormat, T.UnsignedByteType)
     t.wrapS = t.wrapT = T.RepeatWrapping
     t.minFilter = t.magFilter = T.LinearFilter
     if (srgb) t.colorSpace = T.SRGBColorSpace
@@ -207,7 +216,7 @@ export function backdropHeading(camera: EngineCamera): number {
  * Piso o telón sin fin (piso, curva y pared en una sola superficie), detrás de la escena vista desde la cámara. El radio
  * de la curva crece con la escena: con uno chico se nota el quiebre.
  */
-export function backdropGeometry(kind: 'floor' | 'cyclorama', b: RenderBounds, camera: EngineCamera): Pick<RenderPart, 'position' | 'normal' | 'uv' | 'tangent'> {
+export function backdropGeometry(kind: 'floor' | 'cyclorama', b: RenderBounds, camera: EngineCamera): Shape {
   const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], 0.05)
   const cx = (b.min[0] + b.max[0]) / 2
   const cz = (b.min[2] + b.max[2]) / 2
@@ -246,7 +255,7 @@ export function backdropGeometry(kind: 'floor' | 'cyclorama', b: RenderBounds, c
     v++
   }
   for (let i = 0; i + 1 < prof.length; i++) for (const [k, s] of [[i, -1], [i, 1], [i + 1, 1], [i, -1], [i + 1, 1], [i + 1, -1]] as const) put(k, s)
-  return { position, normal, uv, tangent }
+  return { position, normal, uv, tangent, index: Uint32Array.from({ length: tris * 3 }, (_, i) => i) }
 }
 
 /** Una `PhysicalCamera` de cualquiera de los dos motores. */
@@ -299,4 +308,15 @@ export function flipRows(data: Float32Array, width: number, height: number): Flo
   const row = width * 4
   for (let y = 0; y < height; y++) out.set(data.subarray(y * row, (y + 1) * row), (height - 1 - y) * row)
   return out
+}
+
+/** Cierra todo aunque algo falle: una biblioteca que no sabe cerrarse no puede dejar tomada la memoria del resto. */
+export function closeAll(steps: ReadonlyArray<() => void>): void {
+  for (const close of steps) {
+    try {
+      close()
+    } catch (err) {
+      console.warn('Render: something could not be closed.', err)
+    }
+  }
 }

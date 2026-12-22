@@ -355,6 +355,11 @@
   max-width: 44ch;
   padding: var(--sp-5);
 }
+.rv-over-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
 .rv-over h2 {
   font-size: var(--fs-xl);
 }

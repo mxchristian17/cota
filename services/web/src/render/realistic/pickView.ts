@@ -3,7 +3,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 import { paramOf } from '../../core/materials/material'
 import { fitOrbit, orbitPosition, type Orbit, type P3 } from './camera'
 import { attachOrbit } from './orbitControls'
-import type { RenderScene } from './types'
+import type { RawShape, RenderScene } from './types'
 
 export interface PickHost {
   /** Clic: suma (o con Shift quita) la pieza; null = clic en el vacío. */
@@ -75,15 +75,22 @@ export class PickView {
 
   setScene(s: RenderScene): void {
     this.clear()
+    // Sin filos ni texturas, y las piezas iguales comparten geometría.
+    const made = new Map<RawShape, { g: THREE.BufferGeometry; e: THREE.BufferGeometry }>()
     for (const p of s.parts) {
-      const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.BufferAttribute(p.position as Float32Array<ArrayBuffer>, 3))
-      g.setAttribute('normal', new THREE.BufferAttribute(p.normal as Float32Array<ArrayBuffer>, 3))
-      const hull = new THREE.BufferGeometry()
-      hull.setAttribute('position', new THREE.BufferAttribute(p.plain as Float32Array<ArrayBuffer>, 3))
-      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
+      let shared = made.get(p.raw)
+      if (!shared) {
+        const g = new THREE.BufferGeometry()
+        g.setAttribute('position', new THREE.BufferAttribute(p.raw.position as Float32Array<ArrayBuffer>, 3))
+        g.setAttribute('normal', new THREE.BufferAttribute(p.raw.normal as Float32Array<ArrayBuffer>, 3))
+        made.set(p.raw, (shared = { g, e: new THREE.EdgesGeometry(g, 28) }))
+      }
+      const mesh = new THREE.Mesh(shared.g, new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
       mesh.raycast = acceleratedRaycast
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(hull, 28), new THREE.LineBasicMaterial({ color: '#1a1c1f', transparent: true, opacity: 0.4 }))
+      const edges = new THREE.LineSegments(shared.e, new THREE.LineBasicMaterial({ color: '#1a1c1f', transparent: true, opacity: 0.4 }))
+      mesh.position.set(...p.offset)
+      edges.position.set(...p.offset)
+      mesh.updateMatrixWorld()
       mesh.userData.id = p.id
       this.group.add(mesh, edges)
       this.pieces.push({ id: p.id, mesh, edges })
@@ -172,7 +179,7 @@ export class PickView {
       const pos = p.mesh.geometry.getAttribute('position')
       let inside = 0
       for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i).project(this.camera)
+        v.fromBufferAttribute(pos, i).add(p.mesh.position).project(this.camera)
         const x = ((v.x + 1) / 2) * w
         const y = ((1 - v.y) / 2) * h
         if (v.z < 1 && x >= lx && x <= hx && y >= ly && y <= hy) inside++

@@ -1,3 +1,6 @@
+import { insetFace, type Side } from './faceInset'
+import { weldRows } from './weld'
+
 /**
  * Aristas redondeadas a la vista. Ninguna pieza real tiene aristas perfectas: el filo siempre toma un hilo de luz, y sin
  * él un render parece de juguete. Acá no se cambia la forma: junto a cada arista viva se agrega una franja angosta donde
@@ -6,6 +9,8 @@
 type V3 = [number, number, number]
 
 interface HardEdge {
+  /** Esquina del triángulo de donde sale. */
+  key: number
   a: V3
   b: V3
   /** Normales de la cara vecina en cada punta. */
@@ -33,23 +38,17 @@ interface Vert {
   n: V3
 }
 
-export function softenEdges(pos: Float32Array, nor: Float32Array, width: number): { position: Float32Array; normal: Float32Array } {
+/** `limit`: con más triángulos que esto, la pieza queda como está. */
+export function softenEdges(pos: Float32Array, nor: Float32Array, width: number, limit = Infinity): { position: Float32Array; normal: Float32Array } {
   const count = pos.length / 9
   const same = { position: pos, normal: nor }
   if (!(width > 0) || !count) return same
   // Puntos soldados a una millonésima de metro.
-  const ids = new Map<string, number>()
-  const vid = new Int32Array(count * 3)
-  for (let i = 0; i < vid.length; i++) {
-    const k = `${Math.round(pos[3 * i] * 1e6)},${Math.round(pos[3 * i + 1] * 1e6)},${Math.round(pos[3 * i + 2] * 1e6)}`
-    let id = ids.get(k)
-    if (id === undefined) ids.set(k, (id = ids.size))
-    vid[i] = id
-  }
+  const { ids: vid, count: points } = weldRows(count * 3, 3, (r, c) => pos[3 * r + c] * 1e6)
   const P = (i: number): V3 => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]
   const N = (i: number): V3 => [nor[3 * i], nor[3 * i + 1], nor[3 * i + 2]]
   const owner = new Map<number, number>()
-  const key = (a: number, b: number): number => a * ids.size + b
+  const key = (a: number, b: number): number => a * points + b
   for (let t = 0; t < count; t++) for (let k = 0; k < 3; k++) owner.set(key(vid[3 * t + k], vid[3 * t + ((k + 1) % 3)]), 3 * t + k)
 
   // Caras: triángulos unidos por aristas suaves. Las aristas vivas y convexas quedan en la lista de su cara.
@@ -79,7 +78,7 @@ export function softenEdges(pos: Float32Array, nor: Float32Array, width: number)
     const d = unit(sub(b, a))
     const h = sub(c, a)
     const along = dot(h, d)
-    hard.push([t, { a, b, na: m1, nb: m2, inward: unit([h[0] - along * d[0], h[1] - along * d[1], h[2] - along * d[2]]) }])
+    hard.push([t, { key: i, a, b, na: m1, nb: m2, inward: unit([h[0] - along * d[0], h[1] - along * d[1], h[2] - along * d[2]]) }])
   }
   if (!hard.length || hard.length > MAX_EDGES) return same
   const byFace = new Map<number, HardEdge[]>()
@@ -96,16 +95,57 @@ export function softenEdges(pos: Float32Array, nor: Float32Array, width: number)
     outP.push(...v.p)
     outN.push(...softNormal(v, near, width))
   }
+  const byRoot = new Map<number, number[]>()
   for (let t = 0; t < count; t++) {
-    const tri = [0, 1, 2].map((k): Vert => ({ p: P(3 * t + k), n: N(3 * t + k) }))
-    const near = (byFace.get(root(t)) ?? []).filter((e) => close(tri, e, width))
-    let polys: Vert[][] = [tri]
-    for (const e of near) polys = polys.flatMap((q) => split(q, e, width))
-    for (const q of polys) for (let k = 1; k + 1 < q.length; k++) {
-      put(q[0], near)
-      put(q[k], near)
-      put(q[k + 1], near)
+    const r = root(t)
+    const list = byRoot.get(r)
+    if (list) list.push(t)
+    else byRoot.set(r, [t])
+  }
+  for (const [r, tris] of byRoot) {
+    const edges = byFace.get(r) ?? []
+    if (edges.length && flatFace(tris, edges)) continue
+    for (const t of tris) {
+      const tri = [0, 1, 2].map((k): Vert => ({ p: P(3 * t + k), n: N(3 * t + k) }))
+      const near = edges.filter((e) => close(tri, e, width))
+      let polys: Vert[][] = [tri]
+      for (const e of near) polys = polys.flatMap((q) => (touches(q, e, width) ? split(q, e, width) : [q]))
+      for (const q of polys) for (let k = 1; k + 1 < q.length; k++) {
+        put(q[0], near)
+        put(q[k], near)
+        put(q[k + 1], near)
+      }
+      if (outP.length / 9 > limit) return same
     }
+  }
+
+  /** Una cara plana se arma por su contorno; false si no es plana o no se puede. */
+  function flatFace(tris: readonly number[], edges: readonly HardEdge[]): boolean {
+    const n = unit(N(3 * tris[0]))
+    let area = 0
+    for (const t of tris) {
+      for (let k = 0; k < 3; k++) if (dot(N(3 * t + k), n) < 0.99999) return false
+      const [a, b, c] = [P(3 * t), P(3 * t + 1), P(3 * t + 2)]
+      const [x, y] = [sub(b, a), sub(c, a)]
+      area += dot([x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], n) / 2
+    }
+    const own = root(tris[0])
+    const hardAt = new Map(edges.map((e) => [e.key, e]))
+    const at = new Map<number, V3>()
+    const sides: Array<Side & { edge?: HardEdge }> = []
+    for (const t of tris) for (let k = 0; k < 3; k++) {
+      const [i, j] = [3 * t + k, 3 * t + ((k + 1) % 3)]
+      const twin = owner.get(key(vid[j], vid[i]))
+      if (twin !== undefined && root(Math.floor(twin / 3)) === own) continue
+      const edge = hardAt.get(i)
+      at.set(vid[i], P(i))
+      at.set(vid[j], P(j))
+      sides.push({ from: vid[i], to: vid[j], soft: !!edge, edge })
+    }
+    const f = insetFace(sides, (v) => at.get(v)!, n, width, area)
+    if (!f) return false
+    for (const i of f.tris) put({ p: [...f.points[i]], n }, f.touching[i].flatMap((k) => sides[k].edge ?? []))
+    return true
   }
   return { position: new Float32Array(outP), normal: new Float32Array(outN) }
 }
@@ -117,6 +157,21 @@ function close(tri: readonly Vert[], e: HardEdge, w: number): boolean {
     if (Math.min(tri[0].p[k], tri[1].p[k], tri[2].p[k]) > Math.max(e.a[k], e.b[k]) + w) return false
   }
   return true
+}
+
+/** ¿La franja toca de verdad este pedazo? Sin esto, cada arista de un agujero corta toda la cara. */
+function touches(q: readonly Vert[], e: HardEdge, w: number): boolean {
+  const ab = sub(e.b, e.a)
+  const len = Math.hypot(...ab) || 1
+  let [lo, hi, near] = [Infinity, -Infinity, Infinity]
+  for (const v of q) {
+    const d = sub(v.p, e.a)
+    const s = dot(d, ab) / len
+    if (s < lo) lo = s
+    if (s > hi) hi = s
+    near = Math.min(near, dot(d, e.inward))
+  }
+  return near < w * 0.999 && hi > -w && lo < len + w
 }
 
 /** Corta el polígono por el borde interior de la franja. */

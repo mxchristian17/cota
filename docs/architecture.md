@@ -234,12 +234,16 @@ flowchart LR
   edges) and talks to an engine through the `RenderEngine` interface. `engines/webgpu` is a workspace package with its
   own version of three.js: a WebGPU path tracer with Open Image Denoise. `engineGl.ts` is the WebGL 2 fallback. Both load
   the first time the view opens. The light (studio, sky, night) and the library textures are calculated, not
-  downloaded. `ui/render/` has the view and the panels; every edit goes through `editRender` in the store, one undo
+  downloaded. `convert.ts` keeps equal parts once, in local coordinates; `prepare.worker.ts` rounds the edges and
+  calculates textures and sky outside the page, and `budget.ts` sets the limits of each device. The library samples in
+  `public/render/library/` are made by the app itself: run `tools/material-thumbs.mjs` after changing the library.
+  `ui/render/` has the view and the panels; every edit goes through `editRender` in the store, one undo
   step per gesture.
 
 ```mermaid
 flowchart LR
   doc[(Drawing: materials, render setup)] --> conv[convert: arrays]
+  conv <--> work[workers: edges, textures, sky]
   conv --> eng{RenderEngine}
   eng --> gpu[WebGPU + denoise]
   eng --> gl[WebGL 2]
