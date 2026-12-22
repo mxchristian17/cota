@@ -456,8 +456,8 @@ export default function App() {
         {/* Barra única: los menús van en la misma línea que la barra superior. */}
         <CommandBar />
         <div className="spacer" />
-        <button className="btn ghost" onClick={() => useRender.getState().show()} title="Render: photorealistic image of the model (RENDER)" data-testid="render-button">
-          <UiIcon name="render" size={14} /> Render
+        <button className="btn ghost render-btn" aria-label="Render" onClick={() => useRender.getState().show()} title="Render: photorealistic image of the model (RENDER)" data-testid="render-button">
+          <UiIcon name="render" size={14} /> <span className="render-label">Render</span>
         </button>
         {installable && !isStandalone() && (
           <button className="btn ghost" onClick={() => void promptInstall()} title="Install Cota as an app: its own window, without the address bar, with a desktop shortcut; works offline" data-testid="install-app">
