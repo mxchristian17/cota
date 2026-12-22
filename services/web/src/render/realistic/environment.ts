@@ -57,11 +57,12 @@ const RIGS: Record<'studio' | 'softbox', { base: Rgb; boxes: Softbox[] }> = {
     ],
   },
   softbox: {
-    base: [0.035, 0.035, 0.038],
+    // Casi todo oscuro: una luz angosta de costado que roza las formas, y dos filos desde atrás.
+    base: [0.016, 0.016, 0.018],
     boxes: [
-      { az: -72, el: 32, w: 40, h: 70, color: [20, 19.2, 18], fade: 0.7 },
-      { az: 150, el: 28, w: 12, h: 90, color: [13, 13.5, 14.5], fade: 0.4 },
-      { az: 82, el: 20, w: 6, h: 80, color: [6, 6.3, 6.8], fade: 0.5 },
+      { az: -84, el: 24, w: 30, h: 58, color: [13, 12.2, 11], fade: 0.7 },
+      { az: 152, el: 30, w: 12, h: 84, color: [7, 7.5, 8.4], fade: 0.4 },
+      { az: 84, el: 18, w: 5, h: 80, color: [3.4, 3.7, 4.2], fade: 0.5 },
     ],
   },
 }
@@ -210,8 +211,9 @@ const overcast = (w: number, h: number): Environment =>
 /** Noche: una luz azulada mínima; el resto lo ponen las lámparas y los materiales con luz propia. */
 const night = (w: number, h: number): Environment =>
   fill(w, h, (d) => {
-    const k = 0.02 + 0.05 * smooth(-0.1, 0.5, d[1])
-    return [k * 0.55, k * 0.75, k * 1.3]
+    // Azul suave: con uno más saturado, la madera (que casi no devuelve azul) queda negra.
+    const k = 0.03 + 0.07 * smooth(-0.3, 0.5, d[1])
+    return [k * 0.78, k * 0.88, k * 1.12]
   })
 
 const MAKE: Record<LightingPreset, (s: RenderSetup) => Environment> = {

@@ -185,6 +185,18 @@ describe('luz', () => {
     }
     expect(environmentKey({ ...setup, lighting: 'sun' })).toContain('135')
   })
+  it('Dramatic es mucho más oscura que Studio, y Night más que Dramatic, sin dejar la madera en negro', () => {
+    const light = (lighting: 'studio' | 'softbox' | 'night'): number[] => {
+      const { data, width, height } = makeEnvironment({ ...setup, lighting })
+      const sum = [0, 0, 0]
+      for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) for (let c = 0; c < 3; c++) sum[c] += data[(j * width + i) * 4 + c] * Math.sin(((j + 0.5) / height) * Math.PI)
+      return sum.map((v) => v / (width * height))
+    }
+    const [studio, dramatic, night] = [light('studio'), light('softbox'), light('night')]
+    expect(dramatic[1]).toBeLessThan(studio[1] * 0.4)
+    expect(night[1]).toBeLessThan(dramatic[1])
+    expect(night[0] / night[2]).toBeGreaterThan(0.6)
+  })
 })
 
 describe('ajustes del render', () => {
