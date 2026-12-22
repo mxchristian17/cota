@@ -1,6 +1,7 @@
 # Examples
 
-Sample drawings made in Cota by typing commands, the same way a user would. Open a `.cota` file with
+Sample drawings made in Cota. Most were drawn by typing commands, the same way a user would; the bike frame, the
+sideboard and the house were built by a script. Open a `.cota` file with
 `OPEN` (the file picker; with a working folder or an account, pick *Device*). The drawings use Spanish layer names and title blocks (IRAM drafting standard), which is
 also a good example of how to set up your own.
 
@@ -220,3 +221,42 @@ interference between parts (checked with the kernel).
    bridges) picking the part. `AUTODIM` with a crossing window (`Baseline`, `All` or `Overall`) dimensions each view;
    the diameters are a `DIMLINEAR` across each circle with its text typed as `%%c40` (shown as Ø40).
 5. **PDF:** `PUBLISH CR56-01 Geometria,CR56-02 Detalles`.
+
+## Sideboard — photorealistic render
+
+| File | What it is |
+| --- | --- |
+| `aparador.cota` | The model (179 solids, mm) with its materials, studio light and camera |
+| [`../docs/images/render-sideboard.jpg`](../docs/images/render-sideboard.jpg) | *Render image* at 1600 × 1000 with 96 light rays per pixel |
+
+**What it is:** an 1800 × 460 sideboard with fluted walnut doors, a travertine top, brass legs and handle, and on top a
+glass lamp, two vases, three books and a chrome sphere.
+
+**How it was made:** a script wrote the solids with the parameters of `BOX`, `CYLINDER`, `SPHERE`, `TORUS`, `EXTRUDE` and
+`REVOLVE`: the flutes are Ø24.8 cylinders along the rounded outline, and the vases and the lamp base are revolved
+profiles. Eleven materials come from the library of the Render view and two are edited copies, the lamp glass and the
+ceramic. The light is *Studio* on a *Seamless* backdrop.
+
+**Try it:** open the file, run `RENDER` and press *Render image*. In the *Light* tab, *Night* leaves the lamp as the main
+light.
+
+## House — photorealistic render
+
+| File | What it is |
+| --- | --- |
+| `casa.cota` | The house, pool and terrace (254 solids, m) with their materials, sunlight and camera |
+| `casa-jardin.py` | The script that adds the garden and writes `casa-jardin.cota` (31 MB, not in the repository) |
+| [`../docs/images/render-house.jpg`](../docs/images/render-house.jpg) | *Render image* of the house with its garden, at 1600 × 900 with 110 light rays per pixel |
+
+**What it is:** a two-story house with a cantilevered upper volume, glazed fronts, a furnished interior, a teak terrace and
+a pool.
+
+**How it was made:** a script wrote the solids, almost all of them boxes and cylinders. The trees, hedges and grass of the
+image are meshes with one face per leaf and per blade near the camera; that is why they are apart. To get the
+whole scene, from the root of the repository:
+
+```bash
+python3 examples/casa-jardin.py
+```
+
+The light is *Sunlight*, with the sun at 31° and some clouds.

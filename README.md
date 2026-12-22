@@ -70,16 +70,19 @@ Spanish by a synthetic voice, with Spanish subtitles. Recorded in Cota 2.80.1.
 
 ## Made in Cota
 
+| | |
+| --- | --- |
+| [![A walnut sideboard with a travertine top and brass details, rendered in a photo studio](docs/images/render-sideboard.jpg)](examples/README.md#sideboard--photorealistic-render) | [![A modern house with a pool and a garden, rendered in sunlight with a cloudy sky](docs/images/render-house.jpg)](examples/README.md#house--photorealistic-render) |
+| Sideboard: photorealistic render in studio light | House: photorealistic render with sun, sky and clouds |
+
 | | | |
 | --- | --- | --- |
 | [![A vented, cross-drilled disc brake with its hub, studs and four-piston caliper](examples/freno-disco.png)](examples/README.md#disc-brake--3d-assembly) | [![Two IPE 100 beams spliced with end plates and four bolts](examples/empalme-ipe100.png)](examples/README.md#bolted-splice-of-two-ipe-100-beams--3d-assembly) | [![A bearing support drawing sheet with projected views, dimensions and a title block](examples/soporte-rodamiento-lamina.png)](examples/README.md#bearing-support--3d-part-and-drawing-sheet) |
 | Disc brake: 23 solids built with typed commands | Bolted splice of two IPE 100 beams | Bearing support: 3D part to dimensioned sheet |
 
-Every example comes with its `.cota` file and the commands used to make it: see [examples](examples/).
+Every example comes with its `.cota` file and how it was made: see [examples](examples/).
 
 ## Features
-
-![A sideboard modeled and rendered in Cota](docs/images/render-sideboard.jpg)
 
 | Area | What you get |
 | --- | --- |

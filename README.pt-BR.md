@@ -59,12 +59,17 @@ espanhol por uma voz sintética, com legendas em espanhol. Gravado no Cota 2.80.
 
 ## Feito no Cota
 
+| | |
+| --- | --- |
+| [![Aparador de nogueira com tampo de travertino e detalhes de latão, renderizado em um estúdio de fotografia](docs/images/render-sideboard.jpg)](examples/README.md#sideboard--photorealistic-render) | [![Casa moderna com piscina e jardim, renderizada com sol e céu com nuvens](docs/images/render-house.jpg)](examples/README.md#house--photorealistic-render) |
+| Aparador: render hiper-realista com luz de estúdio | Casa: render hiper-realista com sol, céu e nuvens |
+
 | | | |
 | --- | --- | --- |
 | [![Disco de freio ventilado e furado com cubo, prisioneiros e pinça de quatro pistões](examples/freno-disco.png)](examples/README.md#disc-brake--3d-assembly) | [![Duas vigas IPE 100 emendadas com chapas de topo e quatro parafusos](examples/empalme-ipe100.png)](examples/README.md#bolted-splice-of-two-ipe-100-beams--3d-assembly) | [![Prancha de um suporte de rolamento com vistas projetadas, cotas e carimbo](examples/soporte-rodamiento-lamina.png)](examples/README.md#bearing-support--3d-part-and-drawing-sheet) |
 | Freio a disco: 23 sólidos feitos com comandos | Emenda parafusada de duas IPE 100 | Suporte de rolamento: da peça 3D à prancha cotada |
 
-Cada exemplo vem com seu arquivo `.cota` e os comandos usados: veja os [exemplos](examples/README.md).
+Cada exemplo vem com seu arquivo `.cota` e como foi feito: veja os [exemplos](examples/README.md).
 
 ## O que o Cota ainda não faz
 

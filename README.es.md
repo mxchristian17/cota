@@ -59,12 +59,17 @@ Narrado con voz sintética y con subtítulos. Grabado en Cota 2.80.1.
 
 ## Hecho en Cota
 
+| | |
+| --- | --- |
+| [![Aparador de nogal con tapa de travertino y detalles de latón, renderizado en un estudio de fotografía](docs/images/render-sideboard.jpg)](examples/README.md#sideboard--photorealistic-render) | [![Casa moderna con pileta y jardín, renderizada con sol y cielo con nubes](docs/images/render-house.jpg)](examples/README.md#house--photorealistic-render) |
+| Aparador: render hiperrealista con luz de estudio | Casa: render hiperrealista con sol, cielo y nubes |
+
 | | | |
 | --- | --- | --- |
 | [![Disco de freno ventilado y perforado con su maza, espárragos y pinza de cuatro pistones](examples/freno-disco.png)](examples/README.md#disc-brake--3d-assembly) | [![Dos vigas IPE 100 empalmadas con chapas de testa y cuatro bulones](examples/empalme-ipe100.png)](examples/README.md#bolted-splice-of-two-ipe-100-beams--3d-assembly) | [![Plano de un soporte de rodamiento con vistas proyectadas, cotas y rótulo](examples/soporte-rodamiento-lamina.png)](examples/README.md#bearing-support--3d-part-and-drawing-sheet) |
 | Freno a disco: 23 sólidos hechos con comandos | Empalme abulonado de dos IPE 100 | Soporte de rodamiento: de la pieza 3D al plano acotado |
 
-Cada ejemplo trae su archivo `.cota` y los comandos con que se hizo: ver [ejemplos](examples/README.md).
+Cada ejemplo trae su archivo `.cota` y cómo se hizo: ver [ejemplos](examples/README.md).
 
 ## Lo que Cota todavía no hace
 
