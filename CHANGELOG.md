@@ -4,6 +4,10 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+### Added
+- Two rendered examples that open with their materials, light and camera: a sideboard and a house. See
+  [examples](examples/README.md).
+
 ## [2.81.0] — 2026-12-22
 
 ### Added

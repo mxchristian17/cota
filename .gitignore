@@ -40,3 +40,6 @@ test-results/
 *.log
 .DS_Store
 Thumbs.db
+
+# === Examples too large for git (examples/casa-jardin.py writes it) ===
+examples/casa-jardin.cota
