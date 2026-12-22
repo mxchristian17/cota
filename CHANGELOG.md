@@ -4,6 +4,23 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.81.0] — 2026-12-22
+
+### Added
+- **Photorealistic rendering.** The new **Render** view (button, tab next to Model, or `RENDER`) turns the model into a
+  realistic image, calculated on your own computer: nothing is uploaded. It opens full screen with studio light already
+  set, and the picture gets sharper while you work. It uses WebGPU and cleans the noise; without WebGPU it falls back to
+  WebGL 2 and says so. See the [rendering guide](docs/guides/rendering.md).
+- **Materials.** A library of woods, metals, stones, fabrics, glass, plastics and paints, and an editor with every
+  parameter: color, roughness, metal, transparency, relief, reflection, varnish, sheen, own light and their textures,
+  calculated by Cota or from your own pictures, at real size. Apply them with a click or by dragging, to one part or
+  to many: what differs shows `*VARIES*`, and a change is one undo step.
+- **Materials from the drawing.** `MATERIALS` opens the library and the editor as a panel in the model view, `MATASSIGN`
+  assigns one by name and Properties has a **Render material** row. They are saved in the `.cota` and travel with
+  `COPY`, blocks, the clipboard and `MATCHPROP`.
+- **Light, camera and image.** Studio, dramatic, night, sun and sky with clouds, and overcast light, plus your own
+  lights; lens, straight verticals and depth of field; PNG (with a transparent background) and EXR.
+
 ## [2.80.2] — 2026-12-19
 
 ### Fixed

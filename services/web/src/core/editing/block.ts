@@ -430,8 +430,8 @@ function attributeText(child: Extract<Entity, { type: 'ATTDEF' }>, ins: InsertPr
  * Tipo de línea de un objeto del bloque: ByBlock toma el de la inserción (y si la inserción es
  * ByLayer, el de su capa); la escala propia se multiplica por la de la inserción.
  */
-function byBlockCommon(child: Entity, ins: InsertCommon & { layer: string }, sr: number): Pick<Entity, 'lineType' | 'ltScale' | 'color' | 'lineWeight'> {
-  const out: Pick<Entity, 'lineType' | 'ltScale' | 'color' | 'lineWeight'> = {}
+function byBlockCommon(child: Entity, ins: InsertCommon & { layer: string }, sr: number): Pick<Entity, 'lineType' | 'ltScale' | 'color' | 'lineWeight' | 'material'> {
+  const out: Pick<Entity, 'lineType' | 'ltScale' | 'color' | 'lineWeight' | 'material'> = {}
   const lt = child.lineType?.toUpperCase()
   if (lt === BYBLOCK) out.lineType = ins.lineType && ins.lineType.toUpperCase() !== BYBLOCK ? ins.lineType : BYLAYER_OF + ins.layer
   else if (child.lineType !== undefined) out.lineType = child.lineType
@@ -441,6 +441,8 @@ function byBlockCommon(child: Entity, ins: InsertCommon & { layer: string }, sr:
   // la capa del objeto (la de la inserción si está en la capa 0).
   if (child.color?.toUpperCase() === BYBLOCK) out.color = ins.color?.startsWith('#') || ins.color?.toUpperCase() === BYBLOCK ? ins.color : undefined
   if (child.lineWeight === BYBLOCK_WEIGHT) out.lineWeight = ins.lineWeight !== undefined && (ins.lineWeight >= 0 || ins.lineWeight === BYBLOCK_WEIGHT) ? ins.lineWeight : undefined
+  // Material de render: el del objeto del bloque; si no tiene, el de la inserción (y si no, el de la capa).
+  if (child.material === undefined && ins.material !== undefined) out.material = ins.material
   return out
 }
 
@@ -448,7 +450,7 @@ function byBlockCommon(child: Entity, ins: InsertCommon & { layer: string }, sr:
 export const BYBLOCK_WEIGHT = -2
 
 /** Lo propio de una inserción que pasa a lo ByBlock de su bloque. */
-type InsertCommon = Pick<Entity, 'lineType' | 'ltScale' | 'color' | 'lineWeight'>
+type InsertCommon = Pick<Entity, 'lineType' | 'ltScale' | 'color' | 'lineWeight' | 'material'>
 
 function expandInsert(props: InsertProps, byName: Map<string, BlockDef>, ownerId: string, depth: number, opts: ExpandOptions, layer: string, insCommon: InsertCommon = {}, frozenAs: string | null = null): Entity[] {
   if (depth > MAX_DEPTH) return []
@@ -466,7 +468,7 @@ function expandInsert(props: InsertProps, byName: Map<string, BlockDef>, ownerId
     const common = opts.keepLayers ? {} : byBlockCommon(child, ins, sr)
     if (child.type === 'INSERT') {
       // Expande el bloque anidado y luego aplica la transform de ESTA inserción.
-      const nested: InsertCommon = { lineType: common.lineType, ltScale: common.ltScale, color: 'color' in common ? common.color : child.color, lineWeight: 'lineWeight' in common ? common.lineWeight : child.lineWeight }
+      const nested: InsertCommon = { lineType: common.lineType, ltScale: common.ltScale, color: 'color' in common ? common.color : child.color, lineWeight: 'lineWeight' in common ? common.lineWeight : child.lineWeight, material: common.material ?? child.material }
       for (const ge of expandInsert(child.props, byName, ownerId, depth + 1, opts, lay, nested, frozenAs)) {
         out.push({ ...transformEntity(ge, props, mesh), id: ownerId })
       }
@@ -496,7 +498,7 @@ export function expandEntities(entities: Entity[], blocks: BlockDef[] | undefine
   const out: Entity[] = []
   for (const e of list) {
     if (e.type === 'INSERT')
-      out.push(...expandInsert(e.props, byName, e.id, 0, opts, e.layer, { lineType: e.lineType, ltScale: e.ltScale, color: e.color, lineWeight: e.lineWeight }, opts.frozenInto?.has(e.layer) ? e.layer : null))
+      out.push(...expandInsert(e.props, byName, e.id, 0, opts, e.layer, { lineType: e.lineType, ltScale: e.ltScale, color: e.color, lineWeight: e.lineWeight, material: e.material }, opts.frozenInto?.has(e.layer) ? e.layer : null))
     else out.push(e)
   }
   opts.memo?.sweep()

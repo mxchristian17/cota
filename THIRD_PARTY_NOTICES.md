@@ -20,6 +20,16 @@ from the Help dialog.
 | [occt-wasm](https://github.com/andymai/occt-wasm) TypeScript wrapper, in the solid kernel's Worker (the OpenCascade module itself is below) | 5.17.1 | MIT |
 | [polygon-clipping](https://github.com/mfogel/polygon-clipping) (uses [splaytree](https://github.com/w8r/splay-tree) 3.2, MIT, and [robust-predicates](https://github.com/mourner/robust-predicates) 3.0, public domain) | 0.15.7 | MIT |
 
+### Render view (loaded on demand)
+
+| Package | Version | License |
+| --- | --- | --- |
+| [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer) (WebGPU engine 0.0.31, WebGL 2 fallback 0.0.23) | 0.0.31, 0.0.23 | MIT |
+| [three.js](https://threejs.org), a second copy used only by the WebGPU engine | 0.187 | MIT |
+| [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), used only by the WebGPU engine | 0.10 | MIT |
+| [oidn-webgpu](https://github.com/pissang/oidn-webgpu) | 0.7.1 | MIT |
+| [Open Image Denoise weights](https://github.com/RenderKit/oidn-weights) (`render/denoise.tza` in the build, unmodified) | — | Apache-2.0 |
+
 ### OpenCascade for STEP/IGES (loaded on demand)
 
 Opening a STEP or IGES file loads [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, a WebAssembly

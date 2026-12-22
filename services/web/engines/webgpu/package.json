@@ -1,0 +1,18 @@
+{
+  "name": "@cota/render-webgpu",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Motor de render WebGPU, con su propia versión de three (la app usa otra).",
+  "main": "index.ts",
+  "dependencies": {
+    "oidn-webgpu": "0.7.1",
+    "three": "0.187.0",
+    "three-gpu-pathtracer": "0.0.31",
+    "three-mesh-bvh": "0.10.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "@webgpu/types": "^0.1.74"
+  }
+}

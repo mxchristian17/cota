@@ -23,7 +23,8 @@ export function serviceWorker(publicDir = 'public'): Plugin {
       )
       let fromPublic: string[] = []
       try {
-        fromPublic = readdirSync(join(process.cwd(), publicDir))
+        // Sólo archivos: `render/` (pesos de la limpieza de ruido) se baja la primera vez que se renderiza.
+        fromPublic = readdirSync(join(process.cwd(), publicDir), { withFileTypes: true }).flatMap((f) => (f.isFile() ? [f.name] : []))
       } catch {
         /* sin carpeta pública */
       }
@@ -89,6 +90,18 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith(new URL(OCCT_PATH, self.registration.scope).pathname)) {
     event.respondWith(
       caches.open(OCCT_CACHE).then((c) =>
+        c.match(req).then((hit) => hit || fetch(req).then((res) => {
+          if (res.ok) c.put(req, res.clone())
+          return res
+        })),
+      ),
+    )
+    return
+  }
+  // Limpieza de ruido del render: igual, con el nombre de la app (se vuelve a bajar con cada versión).
+  if (url.pathname.startsWith(new URL('render/', self.registration.scope).pathname)) {
+    event.respondWith(
+      caches.open(CACHE).then((c) =>
         c.match(req).then((hit) => hit || fetch(req).then((res) => {
           if (res.ok) c.put(req, res.clone())
           return res

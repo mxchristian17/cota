@@ -3375,6 +3375,7 @@ div.lt-row {
   /* El nombre del dibujo se lleva el lugar (antes «radiadc»): la carpeta y el autoguardado quedan como íconos (el
      punto del autoguardado dice si está activo; los dos conservan su nombre accesible y su ayuda). */
   .app-phone .topbar .workspace-label,
+  .app-phone .topbar .render-label,
   .app-phone .topbar .autosave-label,
   .app-phone .topbar .spacer {
     display: none;

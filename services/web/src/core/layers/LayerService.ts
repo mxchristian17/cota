@@ -47,6 +47,7 @@ export class LayerService {
       printable: opts.printable ?? true,
       ...(opts.frozen ? { frozen: true } : {}),
       ...(opts.newVpFreeze ? { newVpFreeze: true } : {}),
+      ...(opts.material ? { material: opts.material } : {}),
     }
     this.doc.layers.push(layer)
     this.doc.touch()

@@ -1,0 +1,41 @@
+import type { DocumentModel } from '../../core/document/DocumentModel'
+import { imagesUsed } from '../../core/materials/material'
+import type { Pixels } from './types'
+
+/** Una textura no gana nada con más que esto y ocupa cuatro veces la memoria por cada duplicación. */
+const MAX_SIDE = 4096
+const cache = new Map<string, Promise<Pixels | null>>()
+
+async function decode(src: string): Promise<Pixels | null> {
+  try {
+    // Con un elemento de imagen: la política de seguridad de la página no deja leer un `data:` con `fetch`.
+    const bmp = new Image()
+    bmp.src = src
+    await bmp.decode()
+    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height))
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(bmp.width * k))
+    c.height = Math.max(1, Math.round(bmp.height * k))
+    const q = c.getContext('2d', { willReadFrequently: true })!
+    q.drawImage(bmp, 0, 0, c.width, c.height)
+    return { width: c.width, height: c.height, data: q.getImageData(0, 0, c.width, c.height).data }
+  } catch {
+    return null
+  }
+}
+
+/** Lee las imágenes que usan los materiales del dibujo. Una que no se puede leer se saltea. */
+export async function loadImages(doc: DocumentModel): Promise<Map<string, Pixels>> {
+  const out = new Map<string, Pixels>()
+  await Promise.all(
+    [...imagesUsed(doc.materials)].map(async (key) => {
+      const src = doc.texture(key)
+      if (!src?.startsWith('data:')) return
+      let p = cache.get(src)
+      if (!p) cache.set(src, (p = decode(src)))
+      const px = await p
+      if (px) out.set(key, px)
+    }),
+  )
+  return out
+}

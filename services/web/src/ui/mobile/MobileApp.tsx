@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../store/store'
+import { useRender } from '../../store/render'
 import { isViewLayerName } from '../../core/layers/visibility'
 import { ViewportView } from '../ViewportView'
 import { OpenDialog } from '../OpenDialog'
@@ -376,6 +377,16 @@ export function MobileApp() {
               <div className="m-list">
                 <button className="m-row" onClick={open} data-testid="m-open">
                   Open drawing…
+                </button>
+                <button
+                  className="m-row"
+                  onClick={() => {
+                    setSheet(null)
+                    useRender.getState().show()
+                  }}
+                  data-testid="m-render"
+                >
+                  Render
                 </button>
                 {noImage > 0 && (
                   <button

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/store'
+import { useRender } from '../store/render'
 import { MODEL_TAB } from '../core/document/DocumentModel'
 import { focusCommandLine } from './focus'
 import { UiIcon } from './uiIcons'
@@ -84,6 +85,9 @@ export function LayoutTabs() {
         }}
       >
         Model
+      </button>
+      <button className="layout-tab" data-testid="tab-Render" title="Photorealistic image of the model" onClick={() => useRender.getState().show()}>
+        Render
       </button>
       {layouts.map((l) =>
         editing?.id === l.id ? (
