@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useStore, type TemplateEntry } from '../store/store'
 import { NO_TEMPLATE_ID } from '../core/layout/template'
-import { DARK_THEME, LIGHT_THEME, type Theme } from '../core/theme'
 import { sysvars, type PersistedSysvars } from '../core/commands/sysvars'
 import { UiIcon } from './uiIcons'
 import { ICON_PX, ICON_SIZES, type IconSize } from './iconGrid'
 import { ToolIcon } from './Toolbar'
+import { ThemeCards, ThemeEditor } from './ThemePicker'
 
 /** Tamaños de los íconos de las barras, con su medida en píxeles. */
 const TB_SIZE_LABEL: Record<IconSize, string> = {
@@ -32,13 +32,6 @@ const TABS = [
 ] as const
 type TabId = (typeof TABS)[number]['id']
 const TAB_KEY = 'cota.optionsTab'
-
-const COLOR_FIELDS: Array<{ key: keyof Theme; label: string }> = [
-  { key: 'background', label: 'Background' },
-  { key: 'gridMajor', label: 'Grid (major)' },
-  { key: 'gridMinor', label: 'Grid (minor)' },
-  { key: 'crosshairColor', label: 'Crosshair' },
-]
 
 const DISPLAY_FIELDS: Field[] = [
   { kind: 'select', key: 'UCSICON', label: 'UCS icon', options: [[0, 'Off'], [1, 'On, at the corner'], [3, 'On, at the origin when it fits']] },
@@ -195,9 +188,6 @@ export function OptionsDialog() {
     close()
     for (const i of inputs) submitCommand(i)
   }
-  const sameAs = (t: Theme): boolean =>
-    (['background', 'gridMajor', 'gridMinor', 'crosshairColor'] as const).every((k) => theme[k] === t[k])
-
   return (
     <div className="modal-backdrop" onClick={close} data-testid="options-dialog">
       <div className="modal modal-md options-modal" role="dialog" aria-modal="true" aria-labelledby="options-title" onClick={(e) => e.stopPropagation()}>
@@ -224,26 +214,9 @@ export function OptionsDialog() {
         <div className="form options-body" role="tabpanel">
           {tab === 'display' && (
             <>
-              <h3>Color scheme</h3>
-              <div className="theme-presets">
-                <button className={`btn${sameAs(DARK_THEME) ? ' active' : ''}`} onClick={() => setTheme(DARK_THEME)} data-testid="theme-dark">
-                  Dark
-                </button>
-                <button className={`btn${sameAs(LIGHT_THEME) ? ' active' : ''}`} onClick={() => setTheme(LIGHT_THEME)} data-testid="theme-light">
-                  Light
-                </button>
-              </div>
-              {COLOR_FIELDS.map((f) => (
-                <label key={f.key} className="color-row">
-                  <span>{f.label}</span>
-                  <input
-                    type="color"
-                    value={theme[f.key] as string}
-                    onChange={(e) => setTheme({ [f.key]: e.target.value } as Partial<Theme>)}
-                    data-testid={`theme-${f.key}`}
-                  />
-                </label>
-              ))}
+              <h3>Theme</h3>
+              <ThemeCards own />
+              <ThemeEditor />
               <h3>Crosshair and view</h3>
               <label className="color-row">
                 <span>Crosshair size (px)</span>

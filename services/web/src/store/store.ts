@@ -28,7 +28,8 @@ import type { AnimationDef, DimensionProps, DocumentData, DrawingVars, Entity, H
 import { IMAGE_EXTS, imageFileName, isImageFile } from '../core/geom/image'
 import { drawingImages } from '../core/commands/impl/image'
 import { rebuildHatchLoops } from '../core/hatch/assoc'
-import { DEFAULT_THEME, normalizeTheme, type Theme } from '../core/theme'
+import { BUILTIN_THEMES, copyTheme, DEFAULT_THEME, editTheme, freeName, isBuiltin, normalizeTheme, normalizeThemes, readThemeFile, type Theme } from '../core/theme'
+import { applyThemeToPage } from '../ui/applyTheme'
 import { DEFAULT_OSNAP, normalizeOsnap, type OsnapConfig, type OsnapKind } from '../core/snap/osnap'
 import type { Pt, Vec3 } from '../core/math'
 import type { PreviewShape } from '../core/preview'
@@ -225,6 +226,8 @@ export interface AppState {
   /** Menú contextual de cotas (clic derecho con cotas seleccionadas), en coordenadas de pantalla. */
   dimMenu: { x: number; y: number; world: Vec3 } | null
   theme: Theme
+  /** Los temas propios; los listos están en `BUILTIN_THEMES`. */
+  userThemes: Theme[]
   optionsOpen: boolean
   /** Contador que cambia cuando se modifican las variables persistidas (re-render de OPTIONS). */
   sysvarRev: number
@@ -456,7 +459,16 @@ export interface AppState {
   editDimensions: (ids: string[], fn: (p: DimensionProps) => void) => void
   /** *Continue/Baseline Dimension* desde una cota existente (menú contextual). */
   chainFromDimension: (id: string, baseline: boolean) => void
+  /** Cambia colores (o el nombre) del tema activo; si es uno de los listos, crea uno propio con el cambio. */
   setTheme: (patch: Partial<Theme>) => void
+  /** Elige un tema por su id o su nombre. */
+  pickTheme: (idOrName: string) => boolean
+  /** Copia el tema activo como propio, listo para editar. */
+  newTheme: () => void
+  /** Borra un tema propio; si era el activo, vuelve el oficial. */
+  deleteTheme: (id: string) => void
+  /** Suma el tema de un archivo y lo elige. */
+  importTheme: (text: string) => boolean
   openOptions: () => void
   closeOptions: () => void
   /** Cambia variables de FILLET/CHAMFER persistidas (diálogo OPTIONS). */
@@ -757,14 +769,7 @@ function dxfPageSetup(s: { width: number; height: number; margins: [number, numb
   }
 }
 
-/** Refleja el color/tamaño de crosshair del tema en variables CSS. */
-function setCrosshairVars(theme: Theme): void {
-  if (typeof document === 'undefined') return
-  const r = document.documentElement.style
-  r.setProperty('--crosshair-color', theme.crosshairColor)
-  r.setProperty('--crosshair-size', `${theme.crosshairSize}px`)
-}
-setCrosshairVars(DEFAULT_THEME)
+applyThemeToPage(DEFAULT_THEME)
 
 /** Clave del handle de la carpeta de trabajo en IndexedDB. */
 const WORKSPACE_KEY = 'workspaceDir'
@@ -868,9 +873,14 @@ export const useStore = create<AppState>((set, get) => {
   }
 
   /** Aplica el tema a todos los viewports vivos y a las variables CSS. */
+  const activateTheme = ({ theme, themes }: { theme: Theme; themes?: Theme[] }) => {
+    set({ theme, userThemes: themes ?? get().userThemes })
+    applyTheme(theme)
+    saveConfig()
+  }
   const applyTheme = (theme: Theme) => {
     get().viewports.forEach((vp) => vp.setTheme(theme))
-    setCrosshairVars(theme)
+    applyThemeToPage(theme)
   }
 
   // --- Importación de geometría (reutilizada por OBJ/DXF/DWG) ---
@@ -2001,6 +2011,11 @@ export const useStore = create<AppState>((set, get) => {
     attachImages: () => get().attachImages(),
     exportModel: (fmt) => get().exportModel(fmt),
     openOptions: () => get().openOptions(),
+    themes: () => {
+      const now = get().theme.name
+      return [now, ...[...BUILTIN_THEMES, ...get().userThemes].map((t) => t.name).filter((n) => n !== now)]
+    },
+    pickTheme: (name) => get().pickTheme(name),
     openOsnap: () => get().openOsnap(),
     setVisualStyle: (m) => get().setVisualStyle(m),
     visualStyle: () => {
@@ -2299,6 +2314,7 @@ export const useStore = create<AppState>((set, get) => {
       polar: s.polar,
       gridStep: s.gridStep,
       theme: s.theme,
+      userThemes: s.userThemes,
       osnap: s.osnap,
       visualStyle: s.visualStyle,
       propsPalette: s.propsPalette,
@@ -2351,6 +2367,7 @@ export const useStore = create<AppState>((set, get) => {
     if (d.theme && typeof d.theme === 'object') {
       const theme = normalizeTheme(d.theme)
       patch.theme = theme
+      patch.userThemes = normalizeThemes(d.userThemes, theme)
       applyTheme(theme)
     }
     if (d.osnap && typeof d.osnap === 'object') patch.osnap = normalizeOsnap(d.osnap)
@@ -2537,6 +2554,7 @@ export const useStore = create<AppState>((set, get) => {
     dimStyleOpen: false,
     dimMenu: null,
     theme: { ...DEFAULT_THEME },
+    userThemes: [],
     optionsOpen: false,
     sysvarRev: 0,
     osnap: { ...DEFAULT_OSNAP },
@@ -3842,10 +3860,32 @@ export const useStore = create<AppState>((set, get) => {
       engine.submitText(baseline ? 'DIMBASELINE' : 'DIMCONTINUE')
     },
     setTheme: (patch) => {
-      const theme = normalizeTheme({ ...get().theme, ...patch })
-      set({ theme })
-      applyTheme(theme)
-      saveConfig()
+      const named = patch.name === undefined ? patch : { ...patch, name: freeName(patch.name, get().userThemes.filter((t) => t.id !== get().theme.id)) }
+      activateTheme(editTheme(get().theme, get().userThemes, named))
+    },
+    pickTheme: (idOrName) => {
+      const key = idOrName.trim().toLowerCase()
+      const all = [...BUILTIN_THEMES, ...get().userThemes]
+      const t = all.find((x) => x.id === idOrName) ?? all.find((x) => x.name.toLowerCase() === key)
+      if (!t) return false
+      activateTheme({ theme: { ...t, crosshairSize: get().theme.crosshairSize } })
+      return true
+    },
+    newTheme: () => {
+      const theme = copyTheme(get().theme, get().userThemes)
+      activateTheme({ theme, themes: [...get().userThemes, theme] })
+    },
+    deleteTheme: (id) => {
+      if (isBuiltin(id)) return
+      const { theme, userThemes } = get()
+      activateTheme({ theme: theme.id === id ? { ...DEFAULT_THEME, crosshairSize: theme.crosshairSize } : theme, themes: userThemes.filter((t) => t.id !== id) })
+    },
+    importTheme: (text) => {
+      const t = readThemeFile(text, get().userThemes)
+      if (!t) return false
+      const theme = { ...t, crosshairSize: get().theme.crosshairSize }
+      activateTheme({ theme, themes: [...get().userThemes, theme] })
+      return true
     },
     openOptions: () => set({ optionsOpen: true }),
     closeOptions: () => set({ optionsOpen: false }),

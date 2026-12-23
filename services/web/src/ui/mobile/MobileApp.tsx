@@ -16,13 +16,14 @@ import type { ViewName, VisualStyle } from '../../core/view'
 import type { Entity } from '../../core/document/types'
 import { drawingImages } from '../../core/commands/impl/image'
 import { UiIcon } from '../uiIcons'
+import { ThemeCards } from '../ThemePicker'
 import { ICON_PX, iconMarkup, MOBILE_ICON_SIZE, MOBILE_ICONS, type MobileIconName } from '../icons'
 
 /**
  * Vista mobile para obra: abrir dibujos, orbitar con los dedos, medir con DIST, estilos visuales, vistas,
  * layouts y capas sólo en pantalla. No es el editor: no hay línea de comandos y el dibujo no se modifica.
  */
-type Sheet = null | 'views' | 'style' | 'layers' | 'menu'
+type Sheet = null | 'views' | 'style' | 'layers' | 'menu' | 'theme'
 
 const STYLES: [VisualStyle, string][] = [
   ['2dwireframe', '2D wireframe'],
@@ -373,6 +374,12 @@ export function MobileApp() {
                 </div>
               </>
             )}
+            {sheet === 'theme' && (
+              <>
+                <h3>Theme</h3>
+                <ThemeCards own />
+              </>
+            )}
             {sheet === 'menu' && (
               <div className="m-list">
                 <button className="m-row" onClick={open} data-testid="m-open">
@@ -414,6 +421,9 @@ export function MobileApp() {
                     Log in
                   </button>
                 )}
+                <button className="m-row" onClick={() => setSheet('theme')} data-testid="m-theme">
+                  Theme…
+                </button>
                 <button
                   className="m-row"
                   onClick={() => {

@@ -135,6 +135,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | --- | --- | --- |
 | [`TOOLBAR`](reference/tools.md#toolbar) | `TO`, `TBCONFIG` | Show or hide toolbars (dialog with the list of toolbars) |
 | [`OPTIONS`](reference/tools.md#options) | `OP` | UI settings: theme and colors (background/grid/crosshair) |
+| [`THEME`](reference/tools.md#theme) | — | Choose the theme of the interface and the drawing area by name; make your own in OPTIONS |
 | [`OSNAP`](reference/tools.md#osnap) | `OS`, `-OSNAP`, `DDOSNAP` | Configure running object snaps (endpoint, center, quadrant, intersection, …) |
 | [`GRID`](reference/tools.md#grid) | — | Show or hide the grid [ON/OFF] (F7) |
 | [`UCS`](reference/tools.md#ucs) | — | User coordinate system [Face/NAmed/OBject/Previous/View/World/X/Y/Z/ZAxis] |

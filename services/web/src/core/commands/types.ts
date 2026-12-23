@@ -334,6 +334,9 @@ export interface AppHooks {
   exportModel(format: 'OBJ' | 'DXF' | 'DWG' | 'STEP'): void
   /** Abre el diálogo de configuración de UI (temas/colores). */
   openOptions(): void
+  /** Temas de la interfaz: sus nombres, el activo primero, y elegir uno. */
+  themes?(): string[]
+  pickTheme?(name: string): boolean
   /** Abre el diálogo de object snaps (running osnaps). */
   openOsnap(): void
   /** Estilo visual del viewport activo (2D/3D wireframe, shaded, shaded+edges, hidden). */

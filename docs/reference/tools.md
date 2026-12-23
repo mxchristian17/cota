@@ -342,10 +342,26 @@ float; Cota remembers your layout.
 
 ## OPTIONS
 
-Opens the settings dialog, with the tabs **Display** (theme and colors of the background, grid and crosshair),
-**Open and Save**, **Drafting**, **Editing** and **User Preferences**.
+Opens the settings dialog, with the tabs **Display** (theme, crosshair and toolbars), **Open and Save**, **Drafting**,
+**Editing** and **User Preferences**.
 
 **Aliases** `OP` · **Menu** Tools
+
+**Notes**
+
+- **Theme** changes the interface and the drawing area together. Cota is the original one.
+- Change a color to make your own theme. Give it a name, **Export…** it to a file and **Import…** it on another computer.
+- The theme is yours, not the drawing's: it is not saved in the file and does not change what you plot.
+
+## THEME
+
+Chooses a theme by its name: `Cota`, `Light`, `Classic`, `High contrast` or one of yours.
+
+**Aliases** none · **Menu** Tools
+
+**Steps**
+
+1. `Enter theme name or [Options] <Cota>:` the name, or `O` to open OPTIONS and make your own.
 
 ## SCRIPT
 

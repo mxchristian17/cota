@@ -769,7 +769,9 @@ export class Viewport {
   /** Aplica el tema visual: fondo de la escena y colores de la grilla. */
   setTheme(t: { background: string; gridMajor: string; gridMinor: string }): void {
     if (this.kind !== 'model') return // la hoja es blanca con cualquier tema
+    const light = this.lightBg()
     this.bgColor = new THREE.Color(t.background)
+    if (this.lightBg() !== light) this.forceRebuild() // el color 7 pasa de blanco a negro, o al revés
     this.scene.background = new THREE.Color(t.background)
     this.scene.remove(this.grid)
     this.grid.geometry.dispose()
@@ -850,7 +852,7 @@ export class Viewport {
         `<text x="${lx}" y="${ly}" fill="${color}" font-size="10" font-family="monospace" text-anchor="middle" dominant-baseline="middle">${label}</text>`
       )
     })
-    if (isWorldUcs(this.ucs)) parts.push(`<text x="${cx + 7}" y="${cy + 12}" fill="#c8c8c8" font-size="9" font-family="monospace">W</text>`)
+    if (isWorldUcs(this.ucs)) parts.push(`<text x="${cx + 7}" y="${cy + 12}" fill="${this.lightBg() ? '#5f646b' : '#c8c8c8'}" font-size="9" font-family="monospace">W</text>`)
     if (this.edgeOn()) parts.push(`<line x1="${cx - 8}" y1="${cy - 8}" x2="${cx + 8}" y2="${cy + 8}" stroke="#ff4040" stroke-width="2"/>`)
     el.innerHTML = parts.join('')
   }

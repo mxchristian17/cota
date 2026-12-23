@@ -4,6 +4,18 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.84.0] — 2026-12-23
+
+### Added
+- **Themes** for the whole interface and the drawing area: **Cota** (the original one, unchanged and still the default),
+  **Light**, **Classic** (black drawing area) and **High contrast**. Choose one in the welcome screen, in `OPTIONS`, with the
+  new `THEME` command or in the phone menu.
+- **Your own themes**: change a color of any theme and Cota makes a new one with it, adjusting the other tones so the text
+  can be read. Name it, copy it, and share it as a file. Colors you had already changed are kept as "My colors".
+
+### Fixed
+- White lines were invisible after choosing a light background, until the next redraw.
+
 ## [2.83.0] — 2026-12-23
 
 ### Added
