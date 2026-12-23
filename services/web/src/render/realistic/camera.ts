@@ -1,3 +1,4 @@
+import { verticalFov } from '../../core/render/lens'
 import type { RenderCamera, RenderSetup } from '../../core/render/setup'
 import { toDrawing, toRender } from './convert'
 import type { EngineCamera, RenderBounds, RenderScene } from './types'
@@ -6,11 +7,7 @@ export type P3 = [number, number, number]
 const RAD = Math.PI / 180
 const sub = (a: readonly number[], b: readonly number[]): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 
-/** Campo visual vertical (grados) de una focal de 35 mm: el lado largo de la imagen mide 36 mm. */
-export function verticalFov(focal: number, aspect: number): number {
-  const h = aspect >= 1 ? 36 / aspect : 36
-  return (2 * Math.atan(h / 2 / focal)) / RAD
-}
+export { verticalFov }
 
 /** Vista esférica alrededor de un punto, en el espacio del render (Y arriba). Azimut 0 = de frente. */
 export interface Orbit {

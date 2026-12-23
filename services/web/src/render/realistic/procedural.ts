@@ -224,6 +224,73 @@ const PATTERNS: Record<ProceduralKind, (rand: () => number) => Sample> = {
       return { h: clamp(h * 0.7 + tuft(u, v) * 0.3), r: clamp(l * (0.82 + 0.3 * d)), g: clamp(l * (0.94 + 0.06 * d)), b: clamp(l * (0.8 - 0.12 * d)) }
     }
   },
+  // Virutas largas prensadas, casi todas a lo largo: cada una tapa a las de abajo.
+  osb: (rand) => {
+    const N = 512
+    const tone = new Float32Array(N * N).fill(0.55)
+    const depth = new Float32Array(N * N)
+    const COUNT = 2600
+    for (let k = 0; k < COUNT; k++) {
+      const [cx, cy, a] = [rand() * N, rand() * N, (rand() - 0.5) * (rand() < 0.8 ? 0.9 : 3)]
+      const [len, wid] = [(0.025 + 0.03 * rand()) * N, (0.006 + 0.006 * rand()) * N]
+      const [ca, sa, shade] = [Math.cos(a), Math.sin(a), 0.62 + 0.38 * rand()]
+      const r = Math.ceil(len)
+      for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+        const along = i * ca + j * sa
+        const across = j * ca - i * sa
+        if (Math.abs(along) > len || Math.abs(across) > wid * (1 - 0.35 * (along / len) ** 2)) continue
+        const at = ((Math.floor(cy + j) + N) % N) * N + ((Math.floor(cx + i) + N) % N)
+        // Fibra a lo largo de la viruta y borde en sombra.
+        tone[at] = shade * (0.94 + 0.06 * Math.sin(across * 2.1 + k)) * (1 - 0.3 * smooth(0.7, 1, Math.abs(across) / wid))
+        depth[at] = 0.35 + (0.65 * k) / COUNT
+      }
+    }
+    return (u, v) => {
+      const at = (Math.floor(v * N) % N) * N + (Math.floor(u * N) % N)
+      const l = tone[at]
+      return { h: depth[at], r: l, g: l * (0.86 + 0.1 * l), b: l * (0.68 + 0.22 * l) }
+    }
+  },
+  // Granos de dos tamaños, cada uno con su tono: aglomerado, granito, cuarzo o terrazo según la escala y el color.
+  chips: (rand) => {
+    const shade = (n: number): ((u: number, v: number) => [number, number]) => {
+      const near = cells(rand, n)
+      const own = Float32Array.from({ length: n * n }, rand)
+      const [px, py] = [noise(rand, n, n), noise(rand, n, n)]
+      return (u, v) => {
+        const [a, b] = near(u, v)
+        // El tono de cada grano: el de la celda donde cae, corrida de a poco para que los bordes no sigan la grilla.
+        const i = Math.floor((u + (0.9 * (px(u, v) - 0.5)) / n) * n + n) % n
+        const j = Math.floor((v + (0.9 * (py(u, v) - 0.5)) / n) * n + n) % n
+        return [own[j * n + i], smooth(0, 0.12, b - a)]
+      }
+    }
+    const big = shade(46)
+    const small = shade(130)
+    return (u, v) => {
+      const [t, edge] = big(u, v)
+      const [s] = small(u, v)
+      const pick = t > 0.55 ? t : s
+      const l = clamp(0.58 + 0.42 * pick - 0.08 * (1 - edge))
+      return { h: clamp(0.6 + 0.4 * edge * pick), r: l, g: l * (0.97 + 0.03 * s), b: l * (0.93 + 0.07 * t) }
+    }
+  },
+  // Ladrillo a soga, trabado: seis hiladas de dos por repetición. El color del material es el de la junta.
+  brick: (rand) => {
+    const tones = Array.from({ length: 12 }, () => [0.72 + 0.16 * rand(), 0.9 + 0.2 * rand()])
+    const wear = fbm(rand, 10, 10, 5)
+    const wave = noise(rand, 30, 30)
+    return (u, v) => {
+      const row = Math.floor(v * 6) % 6
+      const x = u * 2 + (row % 2) / 2
+      const w = 0.012 * (wave(u, v) - 0.5)
+      const dx = Math.abs((x % 1) - 0.5) * 250, dy = Math.abs(((v * 6) % 1) - 0.5) * 75
+      const joint = smooth(-1.5, 1, Math.max(dx - 120, dy - 32.5) + 100 * w)
+      const [light, warm] = tones[row * 2 + (Math.floor(x) % 2)]
+      const f = light * (0.86 + 0.28 * wear(u, v))
+      return { h: (1 - joint) * (0.8 + 0.2 * wear(v, u)), r: lerp(f, 0.95, joint), g: lerp(f * 0.6 * warm, 0.95, joint), b: lerp(f * 0.46 * warm, 0.94, joint) }
+    }
+  },
   noise: (rand) => {
     const n = fbm(rand, 6, 6, 6)
     return (u, v) => {

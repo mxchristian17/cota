@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "case": "render-bad-setting",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-23",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "get_render_scene",
+                    "args": {}
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_1_2",
+                    "name": "read_doc",
+                    "args": {
+                      "id": "render"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 5200,
+          "candidatesTokenCount": 40,
+          "totalTokenCount": 5240
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "edit_render_scene",
+                    "args": {
+                      "settings": {
+                        "lighting": "overcast"
+                      },
+                      "cameras": [
+                        {
+                          "name": "Front",
+                          "frame": {
+                            "azimuth": 180,
+                            "elevation": 12
+                          },
+                          "focalLength": 85,
+                          "aperture": 2.8
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 6140,
+          "candidatesTokenCount": 56,
+          "totalTokenCount": 6196
+        }
+      }
+    },
+    {
+      "sent": [
+        "error"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "The aperture goes in fStop. Fixing it."
+                },
+                {
+                  "functionCall": {
+                    "id": "call_3_1",
+                    "name": "edit_render_scene",
+                    "args": {
+                      "settings": {
+                        "lighting": "overcast"
+                      },
+                      "cameras": [
+                        {
+                          "name": "Front",
+                          "frame": {
+                            "azimuth": 180,
+                            "elevation": 12
+                          },
+                          "focalLength": 85,
+                          "fStop": 2.8
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 7096,
+          "candidatesTokenCount": 69,
+          "totalTokenCount": 7165
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Done: overcast light and a camera facing the front, 85 mm at f/2.8, so what is behind the cabinet is blurred."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 8065,
+          "candidatesTokenCount": 30,
+          "totalTokenCount": 8095
+        }
+      }
+    }
+  ]
+}

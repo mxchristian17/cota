@@ -4,6 +4,34 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.82.0] — 2026-12-23
+
+### Added
+- **Render has a Scene view.** It is your model, with the same navigation as Model: place cameras and lights with two
+  clicks (where they go, what they look at), drag them, look through a camera and pick parts to give them a material.
+- **Several cameras per drawing**, each with its lens, focus and exposure, and three kinds of lights: panel, spot and
+  bulb.
+- **Library by families:** 136 materials in wood, melamine and boards, metal, glass, stone and ceramic, fabric and
+  leather, paint and plastic, construction and light, with subfamilies, search and favorites. There are 24 melamines and
+  4 raw boards.
+- **Your own material libraries**, with folders, saved inside the drawing. They can be exported and imported.
+- **HDRI environments:** seven photos included (CC0) and import of `.hdr` and `.exr` files. They light the model,
+  surround it and receive its shadow, and are saved inside the drawing.
+- **Animation in Render:** a timeline with two new tracks, a camera path and the sun, and **Render animation**, which
+  makes every frame with the render engine and saves WebM, GIF or numbered PNG images.
+- **Render tools for the agent**, for external agents and for scripts: read and edit the scene, materials and
+  animations, look at a preview and correct it, and make the final image (always with your OK). The agent panel also
+  opens inside Render.
+
+### Changed
+- **Nothing renders until you ask.** **Preview** makes the picture that gets sharper while you watch, **Render image** the
+  final one, and **Auto update** brings back the picture that follows every change. The engine is not loaded before that.
+- The panels are now the scene on the left, the settings of what you picked on the right, and tabs on a phone.
+
+### Fixed
+- A final image is no longer cut when exact solids finish converting in the background.
+- In the agent panel with its settings open, the message box stays in view on low screens.
+
 ## [2.81.2] — 2026-12-22
 
 ### Fixed

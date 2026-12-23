@@ -233,11 +233,13 @@ flowchart LR
 - **Rendering** (`RENDER`): `src/render/realistic/` turns the model into plain arrays (triangles, UVs in meters, rounded
   edges) and talks to an engine through the `RenderEngine` interface. `engines/webgpu` is a workspace package with its
   own version of three.js: a WebGPU path tracer with Open Image Denoise. `engineGl.ts` is the WebGL 2 fallback. Both load
-  the first time the view opens. The light (studio, sky, night) and the library textures are calculated, not
-  downloaded. `convert.ts` keeps equal parts once, in local coordinates; `prepare.worker.ts` rounds the edges and
+  the first time a picture is asked for. The light (studio, sky, night) and the library textures are calculated; the
+  photo environments (`public/render/hdri/`) are fetched from the same origin when chosen. The **Scene** view is the
+  `Viewport` of the model with handles for cameras, lights and the environment (`render/scene/handles.ts`): the engine
+  starts only for a preview or a final image, and is released when the view closes. `convert.ts` keeps equal parts once, in local coordinates; `prepare.worker.ts` rounds the edges and
   calculates textures and sky outside the page, and `budget.ts` sets the limits of each device. The library samples in
   `public/render/library/` are made by the app itself: run `tools/material-thumbs.mjs` after changing the library.
-  `ui/render/` has the view and the panels; every edit goes through `editRender` in the store, one undo
+  `agent/sceneTools.ts` gives the same operations to the agent. `ui/render/` has the view and the panels; every edit goes through `editRender` in the store, one undo
   step per gesture.
 
 ```mermaid
@@ -248,6 +250,7 @@ flowchart LR
   eng --> gpu[WebGPU + denoise]
   eng --> gl[WebGL 2]
   ui[Render view, Materials panel] -->|editRender| doc
+  agent[Agent tools] -->|editRender| doc
   ui --> ses[session: preview, final image, PNG and EXR]
   ses --> eng
 ```

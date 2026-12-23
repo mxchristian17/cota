@@ -2,20 +2,20 @@ import { useMemo, useState } from 'react'
 import { useStore } from '../store/store'
 import type { AnimationDef, AnimEasing, AnimRepeat, AnimTrack, JointDef } from '../core/document/types'
 import type { NamedView } from '../core/view'
+import type { SceneCamera } from '../core/render/setup'
+import type { DocumentModel } from '../core/document/DocumentModel'
 import { jointValues } from '../core/assembly/joints'
 import {
   defaultTrack,
-  formatKeys,
+  formatTrack,
   frameCount,
-  formatViews,
   MAX_DURATION,
   MAX_FPS,
   MIN_DURATION,
   MIN_FPS,
   newAnimation,
   normalizeAnimation,
-  parseKeys,
-  parseViews,
+  parseTrack,
   trackLabel,
   trackProblem,
   trackScale,
@@ -27,7 +27,7 @@ import { UiIcon } from './uiIcons'
 const round = (v: number, d = 4): number => Math.round(v * 10 ** d) / 10 ** d
 
 /** Campo de texto que aplica con Enter o al salir (Esc descarta lo escrito). */
-function CommitField({ value, onCommit, label, testId, className = '' }: { value: string; onCommit: (v: string) => void; label: string; testId: string; className?: string }) {
+export function CommitField({ value, onCommit, label, testId, className = '' }: { value: string; onCommit: (v: string) => void; label: string; testId: string; className?: string }) {
   const [text, setText] = useState<string | null>(null)
   const commit = () => {
     if (text === null) return
@@ -51,7 +51,7 @@ function CommitField({ value, onCommit, label, testId, className = '' }: { value
 }
 
 /** Número dentro de un rango que aplica con Enter o al salir. */
-function NumberField({ value, min, max, label, testId, onCommit }: { value: number; min: number; max: number; label: string; testId: string; onCommit: (v: number) => void }) {
+export function NumberField({ value, min, max, label, testId, onCommit }: { value: number; min: number; max: number; label: string; testId: string; onCommit: (v: number) => void }) {
   return (
     <CommitField
       value={String(round(value))}
@@ -69,25 +69,19 @@ function NumberField({ value, min, max, label, testId, onCommit }: { value: numb
 const EASINGS: AnimEasing[] = ['linear', 'smooth']
 const REPEATS: AnimRepeat[] = ['none', 'loop', 'pingpong']
 
+const UNIT: Partial<Record<AnimTrack['kind'], string>> = { views: 'view', camera: 'camera', sun: 'direction/height', explode: 'factor' }
+
 /** Una pista: qué mueve, sus cuadros clave (`t:v`, ángulos en grados), suavizado, repetición y quitarla. */
-function TrackRow({ track, index, joints, views, onChange, onRemove }: { track: AnimTrack; index: number; joints: JointDef[]; views: NamedView[]; onChange: (t: AnimTrack) => void; onRemove: () => void }) {
+function TrackRow({ track, index, joints, views, cameras, onChange, onRemove }: { track: AnimTrack; index: number; joints: JointDef[]; views: NamedView[]; cameras: SceneCamera[]; onChange: (t: AnimTrack) => void; onRemove: () => void }) {
   const [error, setError] = useState<string | null>(null)
-  const problem = trackProblem(track, joints, views)
-  const scale = trackScale(track)
-  const isViews = track.kind === 'views'
-  const value = isViews ? formatViews(track.views) : formatKeys(track.keys, scale)
+  const problem = trackProblem(track, joints, views, cameras)
+  const value = formatTrack(track, cameras)
   const commit = (text: string) => {
-    if (track.kind === 'views') {
-      const v = parseViews(text)
-      setError(v ? null : 'Write time:view pairs, e.g. 0:Front, 4:Iso.')
-      if (v) onChange({ ...track, views: v })
-      return
-    }
-    const keys = parseKeys(text, scale)
-    setError(keys ? null : 'Write time:value pairs, e.g. 0:0, 2:90.')
-    if (keys) onChange({ ...track, keys })
+    const next = parseTrack(track, text, cameras)
+    setError(typeof next === 'string' ? next : null)
+    if (typeof next !== 'string') onChange(next)
   }
-  const unit = track.kind === 'explode' ? 'factor' : scale === 1 ? 'value' : '°'
+  const unit = UNIT[track.kind] ?? (trackScale(track) === 1 ? 'value' : '°')
   return (
     <li className={`anim-track${problem ? ' anim-track-bad' : ''}`} data-testid="anim-track" data-index={index}>
       <div className="anim-track-head">
@@ -111,7 +105,7 @@ function TrackRow({ track, index, joints, views, onChange, onRemove }: { track: 
         </button>
       </div>
       <label className="anim-keys">
-        <span>{isViews ? 'Keys t:view' : `Keys t:${unit}`}</span>
+        <span>{`Keys t:${unit}`}</span>
         <CommitField key={value} value={value} label="Keyframes" testId="anim-track-keys" onCommit={commit} />
       </label>
       {(error || problem) && (
@@ -124,20 +118,22 @@ function TrackRow({ track, index, joints, views, onChange, onRemove }: { track: 
 }
 
 /** Opciones de «Add track»: cada grado de cada unión con valores, la órbita, las vistas guardadas y la explosión. */
-function trackOptions(joints: JointDef[], views: NamedView[]): Array<{ value: string; label: string }> {
+export function trackOptions(joints: JointDef[], views: NamedView[], cameras: readonly SceneCamera[] = []): Array<{ value: string; label: string }> {
   const out = joints.flatMap((j) => jointValues(j.type).map((dof) => ({ value: `joint:${j.id}:${dof}`, label: `${j.name} ${dof}` })))
   out.push({ value: 'orbit', label: 'Camera orbit' })
+  if (cameras.length >= 2) out.push({ value: 'camera', label: 'Camera path (render cameras)' })
   if (views.length >= 2) out.push({ value: 'views', label: 'Saved views' })
   out.push({ value: 'explode', label: 'Exploded view' })
   return out
 }
 
-function newTrack(choice: string, a: AnimationDef, joints: JointDef[], views: NamedView[]): AnimTrack | null {
+export function newTrack(choice: string, a: AnimationDef, doc: Pick<DocumentModel, 'joints' | 'namedViews' | 'renderSetup'>): AnimTrack | null {
+  const { cameras, sunAzimuth, sunElevation } = doc.renderSetup
   if (choice.startsWith('joint:')) {
     const [, id, dof] = choice.split(':')
-    return defaultTrack('joint', a, { joint: joints.find((j) => j.id === id), dof: dof as 'angle' | 'offset' })
+    return defaultTrack('joint', a, { joint: doc.joints.find((j) => j.id === id), dof: dof as 'angle' | 'offset' })
   }
-  return defaultTrack(choice as AnimTrack['kind'], a, { views })
+  return defaultTrack(choice as AnimTrack['kind'], a, { views: doc.namedViews(), cameras, sun: { azimuth: sunAzimuth, elevation: sunElevation } })
 }
 
 /** Transporte: reproducir o pausar, detener, dejar el cuadro, repetir, deslizador y tiempo. */
@@ -288,7 +284,8 @@ export function AnimationPanel() {
   const a = list.find((x) => x.id === st.id) ?? null
   const joints = doc.joints
   const views = doc.namedViews()
-  const options = trackOptions(joints, views)
+  const { cameras } = doc.renderSetup
+  const options = trackOptions(joints, views, cameras)
   const pick = options.some((o) => o.value === choice) ? choice : (options[0]?.value ?? '')
   const replace = (next: AnimationDef) => edit(list.map((x) => (x.id === next.id ? normalizeAnimation(next) : x)))
   const create = () => {
@@ -302,7 +299,7 @@ export function AnimationPanel() {
     select(list.find((x) => x.id !== a.id)?.id ?? null)
   }
   const addTrack = () => {
-    const tr = a && newTrack(pick, a, joints, views)
+    const tr = a && newTrack(pick, a, doc)
     if (a && tr) replace({ ...a, tracks: [...a.tracks, tr] })
   }
   const rename = (name: string) => {
@@ -368,6 +365,7 @@ export function AnimationPanel() {
                 index={i}
                 joints={joints}
                 views={views}
+                cameras={cameras}
                 onChange={(next) => replace({ ...a, tracks: a.tracks.map((x, k) => (k === i ? next : x)) })}
                 onRemove={() => replace({ ...a, tracks: a.tracks.filter((_, k) => k !== i) })}
               />

@@ -105,7 +105,8 @@ export function applyFrame(doc: DocumentModel, base: AnimBase, frame: AnimFrame)
  * (con la explosión). Quien llama guarda el paso de deshacer.
  */
 export function keepFrame(doc: DocumentModel, anim: AnimationDef, t: number, views: NamedView[] = []): FrameReport {
-  const frame = evaluateAnimation(anim, t, views)
+  const frame = evaluateAnimation(anim, t, views, doc.renderSetup.cameras)
+  if (frame.sun) doc.setRenderSetup({ sunAzimuth: frame.sun.azimuth, sunElevation: frame.sun.elevation })
   if (frame.joints) doc.setJoints(doc.joints.map((j) => (frame.values[j.id] ? { ...j, ...frame.values[j.id] } : j)))
   return applyFrame(doc, captureBase(doc), frame)
 }

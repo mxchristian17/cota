@@ -23,7 +23,7 @@ export const SUBAGENT_MAX_STEPS = 12
 /** Tokens (entrada + salida, sumados en todas sus llamadas) de un sub-agente antes de cortarlo. */
 export const SUBAGENT_MAX_TOKENS = 150_000
 /** Herramientas que un sub-agente nunca tiene: delegar (profundidad 1) y deshacer (la pila es la de todos). */
-export const SUBAGENT_DENIED: readonly string[] = [DELEGATE, 'undo']
+export const SUBAGENT_DENIED: readonly string[] = [DELEGATE, 'undo', 'render_image']
 
 /** Un perfil de modelo del navegador: la key es la guardada para su proveedor. */
 export interface ModelProfile {
@@ -112,6 +112,10 @@ function subHost(parent: AgentHost, boxes: ContextBox[]): AgentHost {
     commands: () => parent.commands(),
     ucsName: () => parent.ucsName(),
     ...(parent.captureView ? { captureView: (f) => parent.captureView!(f) } : {}),
+    ...(parent.editRender ? { editRender: (l, k, f) => parent.editRender!(l, k, f) } : {}),
+    ...(parent.environment ? { environment: (s) => parent.environment!(s) } : {}),
+    ...(parent.renderPreview ? { renderPreview: (a, s) => parent.renderPreview!(a, s) } : {}),
+    ...(parent.locked ? { locked: () => parent.locked!() } : {}),
     context: memoryContext(boxes),
   }
 }
@@ -190,7 +194,7 @@ export function createSubagents(setup: SubagentSetup): SubagentRunner {
         cfg: model.cfg,
         host: subHost(parent.host, boxes),
         mode: parent.mode,
-        approve: (script) => parent.approve(script, label),
+        approve: (script, _from, what) => (what ? parent.approve(script, label, what) : parent.approve(script, label)),
         onEvent,
         signal: own.signal,
         maxSteps,

@@ -4,6 +4,8 @@ import { makeEngine } from '../test/engineHarness'
 import { parseScript } from '../core/commands/script'
 import { GUIDES } from './docs'
 import { box3 } from './describe'
+import { runTool } from './tools'
+import { evalHost } from './eval/harness'
 
 /** Líneas de ejemplo de una guía: las que empiezan con dos espacios y un comando. */
 const examples = (md: string) => md.split('\n').filter((l) => /^ {2}[A-Z-]/.test(l)).map((l) => l.trim())
@@ -38,5 +40,19 @@ describe('Guías del agente: cada ejemplo corre tal cual', () => {
         expect([lo, hi].flat().map((v) => Math.round(v))).toEqual([-50, -50, 0, 50, 50, 77])
       }
     })
+  }
+})
+
+it('render: cada llamada de ejemplo se aplica sin quejas', async () => {
+  const h = makeEngine()
+  const { host } = evalHost(h)
+  await h.engine.runScript(parseScript('-LAYER Make Doors ""\nBOX 0,0,0 600,400 800'), { finish: 'cancel' })
+  // El entorno incluido se baja en la app: acá, uno de mentira.
+  host.environment = async (source) => ({ id: '', name: 'Interior', source, width: 2, height: 1, color: 'data:image/jpeg;base64,AA', gain: 'data:image/png;base64,AA', stops: 2, light: [90, 20] })
+  const calls = GUIDES.render.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as { tool: string; args: Record<string, unknown> })
+  expect(calls.length).toBeGreaterThan(5)
+  for (const c of calls) {
+    const r = await runTool(host, c.tool, c.args)
+    expect({ call: c, isError: !!r.isError, text: r.isError ? r.text : '' }).toEqual({ call: c, isError: false, text: '' })
   }
 })

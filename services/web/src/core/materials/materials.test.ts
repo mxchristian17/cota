@@ -169,7 +169,8 @@ describe('materiales: precedencia y viaje con las piezas', () => {
     const clip = JSON.parse(JSON.stringify(makeClip(doc, [a], { x: 0, y: 0, z: 0 })))
     const r = pasteClip(other, clip, { x: 5, y: 0, z: 0 })
     const m = other.materials.find((x) => x.id === other.getEntity(r.ids[0])!.material)!
-    expect([m.name, paramOf(m, 'color')]).toEqual(['Oak 2', '#aa7744'])
+    // Una imagen de color va sobre blanco: con el color de antes se vería teñida.
+    expect([m.name, paramOf(m, 'color')]).toEqual(['Oak 2', '#ffffff'])
     expect(other.texture((m.maps!.color as { image: string }).image)).toBe('data:image/png;base64,AA')
     pasteClip(other, clip, { x: 9, y: 0, z: 0 })
     expect(other.materials).toHaveLength(2) // el mismo aspecto y nombre… del original entra una sola vez

@@ -91,8 +91,8 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`IMAGE`](reference/insert.md#image) | `IM` | Load the files of the pictures the drawing uses (a DXF stores only their path) |
 | [`ASSEMBLY`](reference/insert.md#assembly) | `ASM` | Assembly browser: the component tree with quantities, the parts list (CSV) and select, isolate or hide a component |
 | [`JOINT`](reference/insert.md#joint) | `MATE` | Joint two assembly components (rigid, revolute, slider, cylindrical, coincident, concentric, distance or angle); edit, flip, ground, delete, update or list joints |
-| [`ANIMATE`](reference/insert.md#animate) | `ANIM` | Animation panel: animate assembly joints, the camera and an exploded view; play, keep a frame and export video (WebM or GIF) |
-| [`RENDER`](reference/insert.md#render) | `RR` | Render view: photorealistic image of the model with materials, light and camera; it runs on your computer |
+| [`ANIMATE`](reference/insert.md#animate) | `ANIM` | Animation panel: animate assembly joints, the camera, the sun and an exploded view; play, keep a frame and export video (WebM or GIF) |
+| [`RENDER`](reference/insert.md#render) | `RR` | Render view: photorealistic image or animation of the model with materials, lights, cameras and HDRI environments; it runs on your computer |
 | [`MATERIALS`](reference/insert.md#materials) | `MAT`, `RMAT` | Materials panel: choose, assign and edit the render materials of the selected objects |
 | [`MATASSIGN`](reference/insert.md#matassign) | — | Assign a render material by name (from the drawing or the library) to the selected objects; ByLayer removes it |
 | [`BCOUNT`](reference/insert.md#bcount) | — | Count the block references by name, nested ones included, in the selection or the whole drawing |

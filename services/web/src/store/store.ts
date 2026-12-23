@@ -90,6 +90,9 @@ import { createXrefController, type XrefNotice, type XrefSource } from './xrefs'
 import { applyJointSolve } from '../core/assembly/joints'
 import { refreshJointRefs } from '../core/assembly/jointRefs'
 import { noteRenderEdit, useRender, type RenderEditKind } from './render'
+import { setupAt, shotOf, startShot, viewOfCamera } from '../core/render/lens'
+import type { RenderSetup } from '../core/render/setup'
+import type { AnimFrame } from '../core/animation/timeline'
 import { ANIM_IDLE, createAnimationController, type AnimExportOptions, type AnimUiState } from './animation'
 import { gifSink, webmMime, webmSink } from '../core/animation/video'
 import { cadReadsInFlight, dwgErrorMessage, dwgVersion, dxfTextToDwg, importCadInWorker } from '../core/io/dwg'
@@ -598,6 +601,11 @@ export interface AppState {
   animPause: () => void
   /** Va a un instante (s) de la animación elegida, en pausa. */
   animSeek: (t: number) => void
+  /** Cuadro que muestra la vista previa (null sin ella) y la escena del render en ese instante. */
+  animCurrent: () => AnimFrame | null
+  animSetup: () => RenderSetup
+  /** Lleva la vista previa a un instante y espera la geometría exacta de las piezas que se movieron. */
+  animFrame: (t: number) => Promise<void>
   /** Termina la vista previa: piezas y cámara vuelven a como estaban (sin pasos de deshacer). */
   animStop: () => void
   /** Deja el cuadro mostrado como estado del dibujo (un paso de deshacer). */
@@ -1582,6 +1590,12 @@ export const useStore = create<AppState>((set, get) => {
       const vp = get().activeViewport
       return vp && vp.kind === 'model' ? vp : null
     },
+    // En la vista Render la animación mueve la cámara del render, no la vista.
+    shotView: (f) => {
+      const setup = doc.renderSetup
+      const start = f.shot ?? (useRender.getState().open ? startShot(setup) : null)
+      return start && viewOfCamera(shotOf(f, start, setup.width / setup.height))
+    },
     print: (line) => print(line),
     state: () => get().anim,
     update: (patch) => set((st) => ({ anim: { ...st.anim, ...patch } })),
@@ -1615,6 +1629,23 @@ export const useStore = create<AppState>((set, get) => {
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     },
   })
+  /** Un cambio de materiales o de la escena del render, con las piezas en su lugar. */
+  const editScene = (label: string | null, kind: RenderEditKind, fn: (doc: DocumentModel) => void, gesture?: string): void => {
+    const top = undoStack[undoStack.length - 1]
+    const same = !!gesture && renderGesture?.key === gesture && renderGesture.rev === doc.revision && renderGesture.top === top && Date.now() - renderGesture.at < 1500
+    if (label && !same) pushSnapshot(label)
+    const from = doc.revision
+    fn(doc)
+    if (doc.revision === from) {
+      // No cambió nada: el paso de deshacer estaría vacío.
+      if (label && !same) undoStack.pop()
+      return
+    }
+    renderGesture = gesture ? { key: gesture, rev: doc.revision, top: undoStack[undoStack.length - 1], at: Date.now() } : null
+    noteRenderEdit({ from, to: doc.revision, kind })
+    set((s) => ({ version: s.version + 1 }))
+    schedulePrefetch()
+  }
   /** CRUD de layouts con paso de undo; si falla (nombre inválido…) imprime el motivo y no deja rastro. */
   const layoutOp = (fn: () => void): boolean => {
     pushSnapshot('layout')
@@ -2629,20 +2660,9 @@ export const useStore = create<AppState>((set, get) => {
     openQselect: () => set({ qselectOpen: true }),
     openAssembly: () => set({ assemblyOpen: true }),
     editRender: (label, kind, fn, gesture) => {
-      const top = undoStack[undoStack.length - 1]
-      const same = !!gesture && renderGesture?.key === gesture && renderGesture.rev === doc.revision && renderGesture.top === top && Date.now() - renderGesture.at < 1500
-      if (label && !same) pushSnapshot(label)
-      const from = doc.revision
-      fn(doc)
-      if (doc.revision === from) {
-        // No cambió nada: el paso de deshacer estaría vacío.
-        if (label && !same) undoStack.pop()
-        return
-      }
-      renderGesture = gesture ? { key: gesture, rev: doc.revision, top: undoStack[undoStack.length - 1], at: Date.now() } : null
-      noteRenderEdit({ from, to: doc.revision, kind })
-      set((s) => ({ version: s.version + 1 }))
-      schedulePrefetch()
+      anim.during(() => editScene(label, kind, fn, gesture))
+      // Volver a mostrar el cuadro de una animación no corta el gesto.
+      if (gesture && renderGesture?.key === gesture) renderGesture.rev = doc.revision
     },
     animOpen: false,
     anim: { ...ANIM_IDLE },
@@ -2656,6 +2676,15 @@ export const useStore = create<AppState>((set, get) => {
       set({ animOpen: false })
     },
     animSelect: (id) => anim.select(id),
+    animSetup: () => {
+      const f = anim.frame()
+      return f ? setupAt(doc.renderSetup, f) : doc.renderSetup
+    },
+    animCurrent: () => anim.frame(),
+    animFrame: async (t) => {
+      anim.seek(t)
+      await ensureExact(null, 'screen')
+    },
     animPlay: () => anim.play(),
     animPause: () => anim.pause(),
     animSeek: (t) => anim.seek(t),

@@ -1,7 +1,9 @@
 import type { MaterialDef } from '../../core/materials/types'
 import type { RenderSetup } from '../../core/render/setup'
 import type { Environment } from './environment'
+import type { PackedHdr } from './hdri'
 import type { ShapeOptions } from './shape'
+import type { Backdrop } from './backdrop'
 
 /** Imagen en memoria, 4 bytes por píxel, fila de arriba primero. */
 export interface Pixels {
@@ -66,6 +68,8 @@ export interface RenderScene {
   /** Metros por unidad del dibujo y centro (en unidades del dibujo) que se restó. */
   metersPerUnit: number
   origin: [number, number, number]
+  /** El telón de todas las tomas de un video; sin él, el justo para la cámara. */
+  drop?: Backdrop
 }
 
 export interface Prepared {
@@ -76,8 +80,9 @@ export interface Prepared {
 export type PrepareJob =
   | { kind: 'shape'; raw: RawShape; options: ShapeOptions }
   | { kind: 'maps'; material: MaterialDef; images: ReadonlyMap<string, Pixels>; detail: number; keys: string[] }
-  | { kind: 'sky'; setup: RenderSetup; size: number }
-export type PrepareResult = { kind: 'shape'; shape: Shape } | { kind: 'maps'; maps: Array<[string, Pixels]> } | { kind: 'sky'; env: Environment }
+  | { kind: 'sky'; setup: RenderSetup; size: number; image?: PackedHdr }
+  | { kind: 'hdri'; bytes: ArrayBuffer; width: number }
+export type PrepareResult = { kind: 'shape'; shape: Shape } | { kind: 'maps'; maps: Array<[string, Pixels]> } | { kind: 'sky'; env: Environment } | { kind: 'hdri'; packed: (PackedHdr & { light: [number, number]; full: number }) | null }
 
 /** Cámara del motor, en el espacio de `RenderScene`. */
 export interface EngineCamera {

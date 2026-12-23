@@ -35,14 +35,19 @@ from app.schemas.agent import AgentErrorCode
 from app.services.ai_service import build_model
 
 
+# La vista llega en PNG y las imágenes del render, en JPEG.
+_IMAGE_TYPES = ("image/png", "image/jpeg")
+
+
 def _image(data_url: str) -> BinaryContent | None:
-    prefix = "data:image/png;base64,"
-    if not data_url.startswith(prefix):
-        return None
-    try:
-        return BinaryContent(data=base64.b64decode(data_url[len(prefix) :]), media_type="image/png")
-    except ValueError:
-        return None
+    for media_type in _IMAGE_TYPES:
+        prefix = f"data:{media_type};base64,"
+        if data_url.startswith(prefix):
+            try:
+                return BinaryContent(data=base64.b64decode(data_url[len(prefix) :]), media_type=media_type)
+            except ValueError:
+                return None
+    return None
 
 
 def to_model_messages(system: str, messages: list[dict[str, Any]]) -> list[ModelMessage]:

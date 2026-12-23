@@ -2,12 +2,13 @@ import { useRef, useState } from 'react'
 import { useStore } from '../../store/store'
 import { useRender } from '../../store/render'
 import { describeSelection, type MaterialSelection } from '../../core/materials/assign'
-import { MAP_PROJECTIONS, MATERIAL_DEFAULTS, PARAM_RANGE, PROCEDURAL_KINDS, type MapProjection, type MapSlot, type TextureRef } from '../../core/materials/types'
+import { MAP_PROJECTIONS, MATERIAL_DEFAULTS, PARAM_RANGE, PROCEDURAL_KINDS, type MapProjection, type MapSlot, type MaterialDef, type TextureRef } from '../../core/materials/types'
 import { UiIcon } from '../uiIcons'
-import { chosen, clearMaterial, importTexture, newMaterial, renameMaterial, separateMaterial, setMaterialMap, setMaterialParam } from './actions'
+import { chosen, clearMaterial, importTexture, keepMaterial, newMaterial, renameMaterial, separateMaterial, setMaterialMap, setMaterialParam } from './actions'
 import { ColorField, MenuButton, Section, Slider, Toggle } from './controls'
 import { MaterialThumb } from './MaterialThumb'
 import { BASIC, GROUPS, TEXTURE_LABEL, type ParamInfo } from './params'
+import { CLICK, TOUCH } from './touch'
 
 /** Editor de los materiales de lo elegido, en la vista de render y en la del modelo. */
 export function MaterialEditor() {
@@ -20,8 +21,8 @@ export function MaterialEditor() {
       <div className="rv-empty" data-testid="material-empty">
         <UiIcon name="cursor" size={22} />
         <h3>Pick a part to edit its material</h3>
-        <p>Click parts in the model or in the image. Click more parts to edit them together; Shift+click takes one out.</p>
-        <p>Then choose a material from the library, or drag one straight onto a part. When it looks right, press Render image.</p>
+        <p>{CLICK} parts in the model or in the image. {CLICK} more parts to edit them together{TOUCH ? '.' : '; Shift+click takes one out.'}</p>
+        <p>Then choose a material from the library{TOUCH ? '' : ', or drag one straight onto a part'}. When it looks right, press Render{TOUCH ? '' : ' image'}.</p>
       </div>
     )
   const d = describeSelection(doc, ents)
@@ -84,6 +85,7 @@ function Header({ d, count }: { d: MaterialSelection; count: number }) {
         {(close) => (
           <>
             <button onClick={() => (newMaterial(), close())} data-testid="material-new">New blank material</button>
+            {m && <SaveTo m={m} onDone={close} />}
             <button disabled={!d.materials.some(Boolean)} onClick={() => (clearMaterial(), close())} data-testid="material-clear">Use the layer color</button>
           </>
         )}
@@ -97,6 +99,46 @@ function Header({ d, count }: { d: MaterialSelection; count: number }) {
         </p>
       )}
     </header>
+  )
+}
+
+/** Guarda el material en una biblioteca propia, en la carpeta que se escriba. */
+function SaveTo({ m, onDone }: { m: MaterialDef; onDone: () => void }) {
+  const libraries = useStore((s) => s.doc).libraries
+  const [open, setOpen] = useState(false)
+  const [folder, setFolder] = useState('')
+  const folders = [...new Set(libraries.flatMap((l) => l.materials.flatMap((x) => x.group ?? [])))]
+  const save = (id: string | null, name: string): void => {
+    keepMaterial(m, id, folder)
+    useStore.getState().notify(`${m.name} saved to ${name}.`)
+    onDone()
+  }
+  if (!open)
+    return (
+      <button onClick={() => setOpen(true)} data-testid="material-save">
+        Save to my libraries…
+      </button>
+    )
+  return (
+    <div className="rv-menu-group">
+      <label className="rv-menu-field">
+        Folder (optional)
+        <input className="field" list="rv-folders" value={folder} maxLength={80} onChange={(e) => setFolder(e.target.value)} data-testid="material-save-folder" />
+        <datalist id="rv-folders">
+          {folders.map((f) => (
+            <option key={f} value={f} />
+          ))}
+        </datalist>
+      </label>
+      {libraries.map((l) => (
+        <button key={l.id} onClick={() => save(l.id, l.name)} data-testid={`material-save-${l.id}`}>
+          Save to {l.name}
+        </button>
+      ))}
+      <button onClick={() => save(null, 'a new library')} data-testid="material-save-new">
+        Save to a new library
+      </button>
+    </div>
   )
 }
 

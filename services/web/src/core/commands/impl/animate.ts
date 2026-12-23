@@ -7,8 +7,10 @@ import { jointValues } from '../../assembly/joints'
 import { keepFrame } from '../../animation/apply'
 import {
   cameraAt,
+  defaultTrack,
   evaluateAnimation,
   findAnimation,
+  formatTrack,
   frameCount,
   MAX_DURATION,
   MAX_FPS,
@@ -18,6 +20,7 @@ import {
   nextAnimationName,
   normalizeAnimation,
   parseKeys,
+  parseSun,
   trackProblem,
   trackText,
 } from '../../animation/timeline'
@@ -170,14 +173,55 @@ async function viewsTrack(ctx: CommandContext, a: AnimationDef): Promise<AnimTra
   return opts && { kind: 'views', views: names.map((view, i) => ({ t: (a.duration * i) / (names.length - 1), view })), ...opts }
 }
 
+/** Recorrido por cámaras del render: nombres en orden, repartidos en la duración. */
+async function cameraTrack(ctx: CommandContext, a: AnimationDef): Promise<AnimTrack | null> {
+  const { cameras } = ctx.doc.renderSetup
+  if (cameras.length < 2) {
+    ctx.print('Needs at least two cameras in the render scene (RENDER places them).')
+    return null
+  }
+  const def = cameras.map((c) => c.name).join(', ')
+  for (;;) {
+    const text = await ctx.getString(`Render cameras in order, separated by commas <${def}>: `, { default: def })
+    if (text === null) return null
+    const names = (text.trim() || def).split(',').map((x) => x.trim()).filter(Boolean)
+    const found = names.map((n) => cameras.find((c) => c.name.toLowerCase() === n.toLowerCase()))
+    if (names.length >= 2 && found.every((c) => c)) {
+      const opts = await askEasing(ctx, 'smooth')
+      return opts && { kind: 'camera', cameras: found.map((c, i) => ({ t: (a.duration * i) / (names.length - 1), camera: c!.id })), ...opts }
+    }
+    ctx.print(names.length < 2 ? 'Requires at least two cameras.' : `No camera named ${names.filter((_, i) => !found[i]).join(', ')}. Cameras: ${def}.`)
+  }
+}
+
+/** El sol del render, por rumbo y altura. */
+async function sunTrack(ctx: CommandContext, a: AnimationDef): Promise<AnimTrack | null> {
+  const { sunAzimuth, sunElevation } = ctx.doc.renderSetup
+  const def = formatTrack(defaultTrack('sun', a, { sun: { azimuth: sunAzimuth, elevation: sunElevation } })!)
+  for (;;) {
+    const text = await ctx.getString(`Sun as time:direction/height in degrees (0 = +Y, 90 = +X), separated by commas <${def}>: `, { default: def })
+    if (text === null) return null
+    const sun = parseSun(text.trim() || def)
+    if (!sun) {
+      ctx.print('Write time:direction/height, e.g. 0:90/10, 4:180/50.')
+      continue
+    }
+    const opts = await askEasing(ctx, 'linear')
+    if (opts && ctx.doc.renderSetup.lighting !== 'sun') ctx.print('The sun only shows with Sunlight lighting in RENDER.')
+    return opts && { kind: 'sun', sun, ...opts }
+  }
+}
+
 async function addTrack(ctx: CommandContext): Promise<void> {
   const a = await pickAnimation(ctx)
   if (!a) return
-  const kind = await askKeyword(ctx, 'Track type [Joint/Orbit/Views/Explode] <Joint>: ', ['Joint', 'Orbit', 'Views', 'Explode'], 'Joint')
+  const kind = await askKeyword(ctx, 'Track type [Joint/Orbit/Views/Explode/Camera/Sun] <Joint>: ', ['Joint', 'Orbit', 'Views', 'Explode', 'Camera', 'Sun'], 'Joint')
   if (!kind) return
   let track: AnimTrack | null = null
   if (kind === 'Joint') track = await jointTrack(ctx, a)
   else if (kind === 'Views') track = await viewsTrack(ctx, a)
+  else if (kind === 'Camera') track = await cameraTrack(ctx, a)
+  else if (kind === 'Sun') track = await sunTrack(ctx, a)
   else {
     const orbit = kind === 'Orbit'
     const keys = await askKeys(ctx, a, orbit ? DEG : 1, 0, orbit ? 360 : 1, orbit ? ' (degrees around Z)' : ' (explosion factor)')
@@ -186,7 +230,7 @@ async function addTrack(ctx: CommandContext): Promise<void> {
   }
   if (!track) return
   replace(ctx, { ...a, tracks: [...a.tracks, track] })
-  ctx.print(`${a.name}: track ${a.tracks.length + 1} added: ${trackText(track, ctx.doc.joints)}.`)
+  ctx.print(`${a.name}: track ${a.tracks.length + 1} added: ${trackText(track, ctx.doc.joints, ctx.doc.renderSetup.cameras)}.`)
 }
 
 async function editAnimation(ctx: CommandContext): Promise<void> {
@@ -226,7 +270,7 @@ async function remove(ctx: CommandContext): Promise<void> {
     return ctx.print(`${a.name} deleted.`)
   }
   if (!a.tracks.length) return ctx.print(`${a.name} has no tracks.`)
-  a.tracks.forEach((tr, i) => ctx.print(`  ${i + 1}. ${trackText(tr, ctx.doc.joints)}`))
+  a.tracks.forEach((tr, i) => ctx.print(`  ${i + 1}. ${trackText(tr, ctx.doc.joints, ctx.doc.renderSetup.cameras)}`))
   const n = await askNumber(ctx, `Track number <${a.tracks.length}>: `, {
     def: a.tracks.length,
     check: (v) => (Number.isInteger(v) && v >= 1 && v <= a.tracks.length ? null : `Requires a track number from 1 to ${a.tracks.length}.`),
@@ -241,11 +285,12 @@ function list(ctx: CommandContext): void {
   if (!anims.length) return ctx.print('The drawing has no animations (-ANIMATE New creates one).')
   const joints = ctx.doc.joints
   const views = ctx.doc.namedViews()
+  const { cameras } = ctx.doc.renderSetup
   for (const a of anims) {
     ctx.print(`${a.name}: ${round(a.duration)} s at ${a.fps} fps, ${a.tracks.length} track(s).`)
     a.tracks.forEach((tr, i) => {
-      const problem = trackProblem(tr, joints, views)
-      ctx.print(`  ${i + 1}. ${trackText(tr, joints)}${problem ? ` — ${problem}` : ''}`)
+      const problem = trackProblem(tr, joints, views, cameras)
+      ctx.print(`  ${i + 1}. ${trackText(tr, joints, cameras)}${problem ? ` — ${problem}` : ''}`)
     })
   }
 }
@@ -277,7 +322,7 @@ async function stop(ctx: CommandContext): Promise<void> {
   if (!last || !a) return ctx.print('No animation frame has been shown (-ANIMATE Time shows one).')
   const views = ctx.doc.namedViews()
   keepFrame(ctx.doc, a, last.t, views)
-  const frame = evaluateAnimation(a, last.t, views)
+  const frame = evaluateAnimation(a, last.t, views, ctx.doc.renderSetup.cameras)
   const cam = ctx.app.getViewState?.()
   if (frame.camera && cam) ctx.app.restoreViewState?.(cameraAt(frame, cam))
   ctx.print(`${a.name}: the frame at ${round(last.t)} s is now the drawing (joint values and positions).`)
@@ -309,7 +354,7 @@ async function exportVideo(ctx: CommandContext): Promise<void> {
 export const animateCommand: Command = {
   name: 'ANIMATE',
   aliases: ['ANIM'],
-  description: 'Animation panel: animate assembly joints, the camera and an exploded view; play, keep a frame and export video (WebM or GIF)',
+  description: 'Animation panel: animate assembly joints, the camera, the sun and an exploded view; play, keep a frame and export video (WebM or GIF)',
   async run(ctx) {
     if (!ctx.app.animatePanel) return ctx.print('The animation panel needs the drawing window.')
     ctx.app.animatePanel()

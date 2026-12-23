@@ -1,6 +1,6 @@
 import type * as Three from 'three'
 import type { RenderSetup } from '../../core/render/setup'
-import { backdropGeometry } from './backdrop'
+import { backdropGeometry, groundGeometry } from './backdrop'
 import { environmentKey, makeEnvironment } from './environment'
 import { mapTransform, materialMaps, physicalValues, type EngineSlot } from './physical'
 import type { EngineCamera, Pixels, Prepared, RenderBounds, RenderScene, Shape } from './types'
@@ -56,7 +56,7 @@ export class SceneBuilder {
       mesh.position.set(...p.offset)
       this.scene.add(mesh)
     }
-    this.addBackdrop(src.bounds, setup, camera)
+    this.addBackdrop(src, setup, camera)
     this.applyLighting(setup, src.prepared)
     this.scene.updateMatrixWorld(true)
   }
@@ -135,7 +135,7 @@ export class SceneBuilder {
       if (!l.on || l.intensity <= 0) continue
       let light: Three.Light
       if (l.kind === 'area') light = new T.RectAreaLight(l.color, l.intensity, Math.max(0.001, l.size[0] / 1000), Math.max(0.001, l.size[1] / 1000))
-      else if (l.kind === 'spot') light = new T.SpotLight(l.color, l.intensity, 0, Math.PI / 6, 0.4, 2)
+      else if (l.kind === 'spot') light = new T.SpotLight(l.color, l.intensity, 0, (l.angle * Math.PI) / 360, l.softness, 2)
       else light = new T.PointLight(l.color, l.intensity, 0, 2)
       light.position.set(...at(l.position))
       s.add(light)
@@ -197,11 +197,28 @@ export class SceneBuilder {
     return t
   }
 
-  private addBackdrop(b: RenderBounds, setup: RenderSetup, camera: EngineCamera): void {
+  private addBackdrop({ bounds: b, prepared, drop }: RenderScene, setup: RenderSetup, camera: EngineCamera): void {
     if (setup.backdrop === 'none') return
-    const g = backdropGeometry(setup, b, camera)
+    if (setup.backdrop === 'ground') return this.addGround(b, setup, prepared?.env.env.ground)
+    const g = backdropGeometry(setup, b, camera, drop)
     const mesh = new this.T.Mesh(this.geometry(g), new this.T.MeshPhysicalMaterial({ color: setup.backdropColor, roughness: 0.75, specularIntensity: 0.5, side: this.T.DoubleSide }))
     this.tune(mesh.material)
+    mesh.name = BACKDROP
+    this.scene.add(mesh)
+  }
+
+  /** El suelo de la foto, girado con ella: se ve como en la foto y recibe la sombra del modelo. */
+  private addGround(b: RenderBounds, setup: RenderSetup, map: Pixels | undefined): void {
+    if (!map) return
+    const T = this.T
+    const tex = this.texture(map, true)
+    tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping
+    const mat = new T.MeshPhysicalMaterial({ map: tex, transparent: true, roughness: 1, specularIntensity: 0, side: T.DoubleSide })
+    mat.addEventListener('dispose', () => tex.dispose())
+    this.tune(mat)
+    const mesh = new T.Mesh(this.geometry(groundGeometry(setup.envHeight / 1000)), mat)
+    mesh.position.set((b.min[0] + b.max[0]) / 2, b.min[1] - 2e-4, (b.min[2] + b.max[2]) / 2)
+    mesh.rotation.y = (setup.envRotation * Math.PI) / 180
     mesh.name = BACKDROP
     this.scene.add(mesh)
   }

@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "case": "render-turntable",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-23",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "get_render_scene",
+                    "args": {}
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_1_2",
+                    "name": "read_doc",
+                    "args": {
+                      "id": "render"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 5200,
+          "candidatesTokenCount": 40,
+          "totalTokenCount": 5240
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "edit_render_scene",
+                    "args": {
+                      "settings": {
+                        "lighting": "studio"
+                      }
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_2_2",
+                    "name": "edit_animation",
+                    "args": {
+                      "name": "Turntable",
+                      "duration": 6,
+                      "tracks": [
+                        {
+                          "kind": "orbit",
+                          "keys": "0:0, 6:360"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 6140,
+          "candidatesTokenCount": 69,
+          "totalTokenCount": 6209
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "The animation “Turntable” goes once around the cabinet in 6 seconds, with the neutral studio light. It is ready to render when you want the video."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 7109,
+          "candidatesTokenCount": 42,
+          "totalTokenCount": 7151
+        }
+      }
+    }
+  ]
+}

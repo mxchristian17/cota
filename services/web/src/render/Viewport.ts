@@ -25,7 +25,7 @@ import { classifyPieces, lodActive, lodKey, sizeSignature } from '../core/render
 import { faceUcsAt, type FaceHit } from '../core/editing/faceUcs'
 import { rayFaces, solidPending, solidTopology } from '../core/editing/topology'
 import { DEFAULT_VISUAL_STYLE, type CameraMode, type ViewName, type VisualStyle } from '../core/view'
-import { CameraController, type ViewFrame } from './CameraController'
+import { CameraController, type Lens, type ViewFrame } from './CameraController'
 import { brepKernelMesh, brepKernelMeshes, displaySolidEdges, displaySolidGeometry, displaySolidTopology, exactSolidMesh, isFineMesh, previewSolidGeometry, viewKernelKey } from './csg'
 import { addRefineSource, type RefineItem } from './brepIdle'
 import { BrepRenders } from './brepRender'
@@ -43,6 +43,9 @@ import { BASELINE_DROP, attdefText, cssFontStack, fitToWidth, fontMetrics, lineS
 import { entityGrips, type Grip } from '../core/editing/grips'
 import { viewportRing } from '../core/layout/viewport'
 import { evaluateFields, fieldSegments, hasFields, type FieldContext } from '../core/fields/fields'
+import { GRAIN_ATTR, ScenePaint, writeGrain } from './scene/paint'
+import type { MaterialDef } from '../core/materials/types'
+import type { Pixels } from './realistic/types'
 import { RANK_ATTR, rankArray, rankScale, rankStep, rankText, ranked } from './drawRank'
 import { chunkShape, type ChunkShape } from './chunkShape'
 import { printMore, printOf, printResult, printStart, type PrintState } from './chunkPrint'
@@ -140,6 +143,12 @@ export interface ViewportData {
  * en proporción (0,40 mm = 4 px, 1 mm = 10 px), sin cambiar con el zoom.
  */
 export const MODEL_LW_PX_PER_MM = 10
+
+export interface SurfaceHit {
+  id: string
+  point: Vec3
+  normal: Vec3
+}
 
 export interface RectPx {
   minX: number
@@ -437,6 +446,10 @@ export const REFINE_PX = 160
 export const REFINE_MAX = 48
 /** Programas de shader que se mantienen vivos sin uso (ver `releaseMaterial`). */
 const KEPT_PROGRAMS = 24
+/** Aristas de una pieza pintada con su material: iguales para todos, así cambiar un color no rehace los lotes. */
+const PAINT_EDGE = '#20242a66'
+/** Con más puntos que estos, las aristas de una pieza pintada son las facetas de una curva y la tapan: no se dibujan. */
+const PAINT_EDGE_MAX = 1200
 const GRIP_COLOR = 0x1a6fff // grip en reposo (azul el CAD clásico)
 const GRIP_HOVER = 0x33ff66 // grip bajo el cursor
 
@@ -1216,6 +1229,160 @@ export class Viewport {
     return [r.left + q[0], r.top + q[1]]
   }
 
+  // --- Escena de render: la vista de Render usa este mismo visor -------------------------------
+
+  /** Aviso después de dibujar cada cuadro (la capa de cámaras y luces se redibuja con él). */
+  onDrawn: (() => void) | null = null
+  /** Vista de Render: sin grips, sin cruz y sin menús; un clic elige piezas. */
+  private sceneMode = false
+  setSceneMode(on: boolean): void {
+    this.sceneMode = on
+    this.invalidate()
+  }
+
+  private paint: ScenePaint | null = null
+  /** Muestra las piezas con sus materiales (aproximados), o como siempre con null. `mm`: milímetros por unidad. */
+  setPaint(p: { materials: readonly MaterialDef[]; images: ReadonlyMap<string, Pixels>; mm: number } | null): void {
+    const ids = p ? p.materials.map((m) => m.id).join() : null
+    if (p) (this.paint ??= new ScenePaint(this.renderer)).set(p.materials, p.images, p.mm)
+    if (ids !== this.paintIds) this.lastRevision = -1 // otros lotes; un cambio de valores no rehace ninguno
+    this.paintIds = ids
+    this.invalidate()
+    if (p || !this.paint) return
+    // Los lotes que lo usan se rehacen en el próximo cuadro; se libera recién ahí.
+    this.oldPaint = this.paint
+    this.paint = null
+  }
+  private paintIds: string | null = null
+  private oldPaint: ScenePaint | null = null
+
+  /** Material con que se pinta una pieza, si el visor los muestra. */
+  private paintOf(layer: Layer | undefined, e: Entity): string | null {
+    const id = this.paint ? (e.material ?? layer?.material) : undefined
+    return id && this.paint!.has(id) ? id : null
+  }
+
+  /** Rayo del cursor, en coordenadas del dibujo. */
+  rayAt(clientX: number, clientY: number): { origin: Vec3; dir: Vec3 } {
+    const r = this.controller.rayFromNdc(...this.ndc(clientX, clientY))
+    return { origin: [r.origin.x, r.origin.y, r.origin.z], dir: [r.direction.x, r.direction.y, r.direction.z] }
+  }
+
+  /** Hacia dónde mira la vista. */
+  viewDir(): Vec3 {
+    const d = this.controller.viewDirection()
+    return [d.x, d.y, d.z]
+  }
+
+  /** Lente con que se mira (la de una cámara de render), o null = la de siempre. */
+  setLens(lens: Lens | null): void {
+    this.controller.setLens(lens)
+    this.invalidate()
+  }
+
+  /** Un segmento del dibujo en píxeles del panel, cortado en el plano de adelante; null si queda todo detrás. */
+  segmentPx(a: Vec3, b: Vec3): [number, number, number, number] | null {
+    const cam = this.controller.camera
+    cam.updateMatrixWorld()
+    const m = this.segmentMatrix.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix)
+    const clip = (p: Vec3) => new THREE.Vector4(p[0], p[1], p[2], 1).applyMatrix4(m)
+    const [p, q] = [clip(a), clip(b)]
+    const [dp, dq] = [p.z + p.w, q.z + q.w]
+    if (dp <= 0 && dq <= 0) return null
+    if (dp <= 0) p.lerp(q, (dp / (dp - dq)) * 1.0001)
+    else if (dq <= 0) q.lerp(p, (dq / (dq - dp)) * 1.0001)
+    const px = (v: THREE.Vector4): [number, number] => [(v.x / v.w / 2 + 0.5) * this.width, (0.5 - v.y / v.w / 2) * this.height]
+    return [...px(p), ...px(q)]
+  }
+  private readonly segmentMatrix = new THREE.Matrix4()
+
+  /** La cara de un volumen bajo el cursor: qué pieza es, el punto y hacia dónde mira. */
+  surfaceAt(clientX: number, clientY: number): SurfaceHit | null {
+    const r = this.rayAt(clientX, clientY)
+    return this.castRay(r.origin, r.dir)
+  }
+
+  /** La primera cara de un volumen que toca un rayo, en coordenadas del dibujo. */
+  castRay(origin: Vec3, dir: Vec3): SurfaceHit | null {
+    const ray = this.raycaster.ray
+    ray.origin.set(origin[0], origin[1], origin[2])
+    ray.direction.set(dir[0], dir[1], dir[2]).normalize()
+    const [near, far] = [this.raycaster.near, this.raycaster.far]
+    this.raycaster.near = 0
+    this.raycaster.far = Infinity
+    const bodies = this.entityGroup.children.filter((o) => (o as THREE.Mesh).isMesh && !o.userData.lowPick)
+    const hits = this.raycaster.intersectObjects(bodies, true)
+    this.raycaster.near = near
+    this.raycaster.far = far
+    for (const h of hits) {
+      const id = h.object.userData.ranges ? this.resolveRange(h.object, h) : ((h.object.userData.entityId ?? h.object.parent?.userData.entityId) as string | undefined)
+      if (!id || !h.face || !this.bodyIds().has(id)) continue
+      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld)
+      if (n.dot(ray.direction) > 0) n.negate()
+      return { id, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] }
+    }
+    return null
+  }
+
+  private bodies: { of: Entity[]; ids: Set<string> } | null = null
+  private bodyIds(): Set<string> {
+    const list = this.entities()
+    if (this.bodies?.of !== list) this.bodies = { of: list, ids: new Set(list.filter(isBody).map((e) => e.id)) }
+    return this.bodies.ids
+  }
+
+  /** El elemento donde se dibuja el panel (la capa de cámaras y luces va encima). */
+  get host(): HTMLElement {
+    return this.container
+  }
+
+  /** Cambia cuando se rehace lo dibujado. */
+  sceneKey(): string {
+    return `${this.lastRevision}|${this.rebuildSeq}`
+  }
+
+  /** Descarta el toque que estaba por elegir una pieza (la capa de cámaras y luces ya lo usó). */
+  cancelTap(): void {
+    clearTimeout(this.tapTimer)
+  }
+
+  /** Unidades del dibujo que mide un píxel a la altura de un punto. */
+  unitsPerPx(p: Vec3): number {
+    return this.controller.worldPerPxAt({ x: p[0], y: p[1], z: p[2] })
+  }
+
+  private readonly otherEye = new CameraController()
+  /** Dibuja la escena vista por otra cámara en `out` (la vista chica de la cámara elegida). */
+  snapshot(view: Pick<CameraState, 'target' | 'az' | 'el' | 'radius'>, lens: Lens, out: HTMLCanvasElement): void {
+    const ctx = out.getContext('2d')
+    const canvas = this.renderer.domElement
+    // Se dibuja en una esquina del propio lienzo y se copia: nunca más grande que él.
+    const k = Math.min(1, canvas.width / out.width, canvas.height / out.height)
+    const [w, h] = [Math.floor(out.width * k), Math.floor(out.height * k)]
+    if (!ctx || w < 2 || h < 2) return
+    const c = this.otherEye
+    c.mode = 'persp'
+    c.target.set(view.target[0], view.target[1], view.target[2])
+    c.az = view.az
+    c.el = view.el
+    c.radius = view.radius
+    c.setSize(w, h)
+    c.setLens(lens)
+    const mine = [this.gripGroup, this.selOverlay, this.previewGroup, this.agentGroup, this.boxGroup, this.silhouetteGroup].filter((g) => g.visible)
+    for (const g of mine) g.visible = false
+    const size = this.renderer.getSize(new THREE.Vector2())
+    const dpr = this.renderer.getPixelRatio()
+    this.renderer.setViewport(0, 0, w / dpr, h / dpr)
+    this.renderer.setScissor(0, 0, w / dpr, h / dpr)
+    this.renderer.setScissorTest(true)
+    this.renderer.render(this.scene, c.persp)
+    ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, out.width, out.height)
+    this.renderer.setScissorTest(false)
+    this.renderer.setViewport(0, 0, size.x, size.y)
+    for (const g of mine) g.visible = true
+    this.renderer.render(this.scene, this.controller.camera)
+  }
+
   /** Punto del dibujo bajo `px`, en el plano del objetivo de la cámara (perpendicular a la vista). */
   private worldOfPx(px: [number, number]): THREE.Vector3 | null {
     const c = this.controller
@@ -1299,7 +1466,7 @@ export class Viewport {
 
   private onDoubleClick = (e: MouseEvent): void => {
     // Vista mobile: el doble toque es zoom extents (el navegador igual manda un doble clic, que no edita nada acá).
-    if (e.button !== 0 || touchConfig.mode === 'mobile') return
+    if (e.button !== 0 || this.sceneMode || touchConfig.mode === 'mobile') return
     const id = this.pickAt(e.clientX, e.clientY)
     const world = this.screenToWorld(e.clientX, e.clientY)
     if (id) this.cb.onEntityDoubleClick?.(id, world)
@@ -1554,7 +1721,7 @@ export class Viewport {
       this.rightDown = null
       // Clic derecho sin arrastre: menú contextual (la órbita sólo cambió unos píxeles, se mantiene).
       if (e.button === 2 && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) {
-        this.cb.onContextMenu?.(e.clientX, e.clientY, this.screenToWorld(e.clientX, e.clientY))
+        if (!this.sceneMode) this.cb.onContextMenu?.(e.clientX, e.clientY, this.screenToWorld(e.clientX, e.clientY))
       }
       return
     }
@@ -2486,7 +2653,7 @@ export class Viewport {
       if (!obj.userData.cachedGeom) any.geometry?.dispose()
       // Los materiales compartidos de los overlays (preview, snap, tracking) se reutilizan en el próximo
       // cuadro: liberarlos obligaría a recompilar su programa en cada movimiento del cursor.
-      if (any.material && !this.overlayMaterials.has(any.material as THREE.Material)) {
+      if (any.material && !this.overlayMaterials.has(any.material as THREE.Material) && !this.paint?.owns(any.material) && !this.oldPaint?.owns(any.material)) {
         if (Array.isArray(any.material)) any.material.forEach((m) => this.releaseMaterial(m))
         else this.releaseMaterial(any.material)
       }
@@ -2843,6 +3010,12 @@ export class Viewport {
         style === 'hidden'
           ? new THREE.MeshBasicMaterial({ color: this.bgColor, ...FACE_OFFSET })
           : new THREE.MeshStandardMaterial({ color: new THREE.Color(this.faceHex('#' + color.getHexString())), metalness: 0.1, roughness: 0.75, flatShading: false, ...FACE_OFFSET })
+      if (this.paint && this.overlayBuild) {
+        // En Render, lo elegido se tiñe apenas: hay que ver su material mientras se lo edita.
+        material.transparent = true
+        material.opacity = 0.16
+        material.depthWrite = false
+      }
       const mesh = new THREE.Mesh(geom, material)
       mesh.userData.entityId = id
       if (sharedGeom) mesh.userData.cachedGeom = true
@@ -3048,6 +3221,7 @@ export class Viewport {
         if (!layerVisible(layer)) continue
         const selected = selection.has(e.id)
         const colorHex = this.entityHex(layer, e)
+        const paint = style === 'shaded' || style === 'shadedEdges' ? this.paintOf(layer, e) : null
 
         if (!selected && (e.type === 'TEXT' || e.type === 'ATTDEF')) {
           // Su caja de selección va a un lote invisible (una sola malla para miles de textos).
@@ -3124,14 +3298,14 @@ export class Viewport {
           // rehace: un modelo grande tardaba segundos en cada cambio).
           const m = this.meshBuffers(e.props)
           if (showMesh) {
-            const b = getMesh(`${ro}|${style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
+            const b = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
             b.ranges.push({ s: b.n, id: e.id })
             b.parts.push(m)
             b.n += m.idx.length
             b.verts += m.pos.length / 3
           }
-          if (showEdges && m.edges.length) {
-            const b = getEdges(`${ro}|${this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
+          if (showEdges && m.edges.length && !(paint && m.edges.length > PAINT_EDGE_MAX * 3)) {
+            const b = getEdges(`${ro}|${paint ? PAINT_EDGE : this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
             b.ranges.push({ s: b.n, id: e.id })
             b.parts.push(m.edges)
             b.n += m.edges.length / 3
@@ -3147,14 +3321,14 @@ export class Viewport {
           if (!m) continue
           drawnBreps.push(e) // candidatas al refinado
           if (showMesh) {
-            const b = getMesh(`${ro}|${style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
+            const b = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
             b.ranges.push({ s: b.n, id: e.id })
             b.parts.push(m)
             b.n += m.idx.length
             b.verts += m.pos.length / 3
           }
-          if (showEdges && m.edges.length) {
-            const b = getEdges(`${ro}|${this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
+          if (showEdges && m.edges.length && !(paint && m.edges.length > PAINT_EDGE_MAX * 3)) {
+            const b = getEdges(`${ro}|${paint ? PAINT_EDGE : this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
             b.ranges.push({ s: b.n, id: e.id })
             b.parts.push(m.edges)
             b.n += m.edges.length / 3
@@ -3168,7 +3342,7 @@ export class Viewport {
             if (!ng.getAttribute('normal')) ng.computeVertexNormals()
             const p = ng.getAttribute('position')
             const nr = ng.getAttribute('normal')
-            const b = getMesh(`${ro}|${style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
+            const b = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
             b.ranges.push({ s: b.n, id: e.id })
             b.parts.push({ pos: this.origin.lengthSq() ? this.shifted(p.array as ArrayLike<number>) : (p.array as ArrayLike<number>), nor: nr.array as ArrayLike<number> })
             b.n += p.count
@@ -3176,8 +3350,9 @@ export class Viewport {
             if (ng !== g) ng.dispose()
           }
           if (showEdges) {
-            const pa: ArrayLike<number> = displaySolidEdges(e.props)
-            const b = getEdges(`${ro}|${this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
+            const all: ArrayLike<number> = displaySolidEdges(e.props)
+            const pa = paint && all.length > PAINT_EDGE_MAX * 3 ? [] : all
+            const b = getEdges(`${ro}|${paint ? PAINT_EDGE : this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
             b.ranges.push({ s: b.n, id: e.id })
             b.parts.push(this.origin.lengthSq() ? this.shifted(pa) : pa)
             b.n += pa.length / 3
@@ -3241,7 +3416,7 @@ export class Viewport {
             const n = hatchFrame(e.props).n
             const nor = new Float32Array(tris.length)
             for (let i = 0; i < nor.length; i += 3) nor.set(n, i)
-            const m = getMesh(`${ro}|${style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
+            const m = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
             m.ranges.push({ s: m.n, id: e.id })
             m.parts.push({ pos: this.origin.lengthSq() ? this.shifted(tris) : tris, nor })
             m.n += tris.length / 3
@@ -3386,6 +3561,7 @@ export class Viewport {
       step,
       starts ? printOf(d?.blocks) : '-',
       this.visualStyle,
+      this.paintIds ?? '-',
       this.origin.x,
       this.origin.y,
       this.origin.z,
@@ -3733,11 +3909,23 @@ export class Viewport {
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
     g.setAttribute(RANK_ATTR, new THREE.BufferAttribute(rk, 1))
     g.setIndex(new THREE.BufferAttribute(idx, 1))
+    const painted = flat?.startsWith('m:') ? this.paint?.material(flat.slice(2)) : undefined
+    if (painted) {
+      const grain = new Float32Array(b.verts * 4)
+      let at = 0
+      for (const p of b.parts) {
+        writeGrain(grain, at, p.pos)
+        at += p.pos.length / 3
+      }
+      g.setAttribute(GRAIN_ATTR, new THREE.BufferAttribute(grain, 4))
+    }
     const mesh = new THREE.Mesh(
       g,
       // De las dos caras: una cara de una malla leída que quedara al revés se ve igual, con la luz del lado que se mira.
       ranked(
-        flat
+        painted
+          ? painted
+          : flat
           ? new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex), side: THREE.DoubleSide, ...FACE_OFFSET }) // estilo hidden: sin luz
           : new THREE.MeshStandardMaterial({ color: new THREE.Color(colorHex), metalness: 0.1, roughness: 0.75, side: THREE.DoubleSide, ...FACE_OFFSET }),
       ),
@@ -4620,7 +4808,7 @@ export class Viewport {
 
     const d = this.data
     const selectMode = (this.cb.isSelectMode?.() ?? true) && !this.cb.isCommandActive?.()
-    if (!d || !selectMode || d.selection.length === 0) {
+    if (!d || !selectMode || this.sceneMode || d.selection.length === 0) {
       this.grips = []
       this.hoverGrip = -1
       return
@@ -4671,7 +4859,7 @@ export class Viewport {
     const selKey = data.selection.join(',')
     const fieldsKey = this.hasFieldTexts && data.fields ? JSON.stringify(data.fields) : this.lastFieldsKey
     const sameData = data.revision === this.lastRevision && fieldsKey === this.lastFieldsKey && data.annoScale === this.lastAnnoScale
-    if (sameData && selKey !== this.lastSelectionKey && this.batchedSelKey === '' && (this.expanded?.length ?? 0) > BIG_DRAWING) {
+    if (sameData && selKey !== this.lastSelectionKey && this.batchedSelKey === '' && (!!this.paint || (this.expanded?.length ?? 0) > BIG_DRAWING)) {
       // Dibujo grande y sólo cambió la selección: se resalta encima, sin rehacer los lotes.
       this.lastSelectionKey = selKey
       this.showSelectionOverlay(data.selection, data.layers)
@@ -4705,12 +4893,15 @@ export class Viewport {
    * pieza en los lotes (`individual`): encima son los mismos objetos.
    */
   private rebuildBatches(expanded: Entity[], data: ViewportData): void {
-    const big = expanded.length > BIG_DRAWING
+    // Con los materiales a la vista también: lo elegido se tiñe encima y se sigue viendo de qué es.
+    const big = !!this.paint || expanded.length > BIG_DRAWING
     this.disposeGroup(this.selOverlay)
     this.rebuild(expanded, data.layers, new Set(big ? [] : data.selection), data.entities)
     this.batchedSelKey = big ? '' : data.selection.join(',')
     // También sin selección: las etiquetas de texto de un tramo conservado pueden venir resaltadas.
     if (big) this.showSelectionOverlay(data.selection, data.layers)
+    this.oldPaint?.dispose()
+    this.oldPaint = null
   }
 
   /** Rehace los trazos de las cajas de contexto del agente si cambiaron (o si cambió el origen de lo dibujado). */
@@ -4828,7 +5019,7 @@ export class Viewport {
       // El rubber-band depende del prompt: al cancelar (ESC), terminar o avanzar a otro punto (aunque el
       // cursor no se mueva) se vuelve a dibujar, así no queda un trazo provisorio colgado en pantalla.
       // GRID / F7: la grilla del modelo se muestra u oculta.
-      const gridVisible = this.kind === 'model' && data?.gridOn !== false
+      const gridVisible = this.kind === 'model' && !this.sceneMode && data?.gridOn !== false
       if (this.grid.visible !== gridVisible) {
         this.grid.visible = gridVisible
         this.invalidate()
@@ -4897,6 +5088,7 @@ export class Viewport {
     this.setRankUniforms()
     this.renderer.render(this.scene, this.controller.camera)
     this.dirty = false
+    this.onDrawn?.()
   }
 
   /**
@@ -4947,6 +5139,8 @@ export class Viewport {
     for (const m of this.overlayMaterials) m.dispose()
     for (const m of this.keptMaterials.values()) m.dispose()
     this.keptMaterials.clear()
+    this.paint?.dispose()
+    this.oldPaint?.dispose()
     this.renderer.dispose()
     if (this.boxEl.parentElement === this.container) this.container.removeChild(this.boxEl)
     if (this.ucsIconEl?.parentElement === this.container) this.container.removeChild(this.ucsIconEl)

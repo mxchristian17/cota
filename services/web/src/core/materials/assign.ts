@@ -1,5 +1,5 @@
 import type { Entity, Layer } from '../document/types'
-import { freeName, paramOf, setMap, setParam } from './material'
+import { freeName, paramOf, sameLook, setMap, setParam } from './material'
 import type { MapSlot, MaterialDef, MaterialParam, MaterialParams, TextureRef } from './types'
 
 /** Lo que hace falta del dibujo para asignar y editar materiales (`DocumentModel` lo cumple). */
@@ -69,10 +69,37 @@ export function assignMaterial(host: MaterialHost, ents: readonly Entity[], id: 
 }
 
 /** Agrega un material con un nombre libre; devuelve el agregado. */
-export function addMaterial(host: MaterialHost, def: Omit<MaterialDef, 'id'>): MaterialDef {
-  const made: MaterialDef = { ...structuredClone(def), id: host.nextMaterialId(), name: freeName(def.name, host.materials.map((m) => m.name)) }
+export function addMaterial(host: MaterialHost, def: Omit<MaterialDef, 'id'> & { group?: string }): MaterialDef {
+  // La subfamilia es de la biblioteca.
+  const { group: _group, ...own } = structuredClone(def)
+  void _group
+  const made: MaterialDef = { ...own, id: host.nextMaterialId(), name: freeName(def.name, host.materials.map((m) => m.name)) }
   host.setMaterials([...host.materials, made])
   return made
+}
+
+/** ¿Es el mismo material, por nombre y aspecto? */
+export const sameMaterial = (a: Omit<MaterialDef, 'id'>, b: Omit<MaterialDef, 'id'>): boolean => a.name === b.name && sameLook(a as MaterialDef, b as MaterialDef)
+
+/** El material del dibujo que corresponde a uno del dibujo o de una biblioteca. Si el del dibujo se editó, se agrega otro igual al de la biblioteca. */
+export function ownMaterial(host: MaterialHost, m: MaterialDef | (Omit<MaterialDef, 'id'> & { group?: string })): MaterialDef {
+  return host.materials.find((x) => ('id' in m ? x.id === m.id : sameMaterial(x, m))) ?? addMaterial(host, m)
+}
+
+/** Los que ninguna pieza ni capa usa. */
+export function unusedMaterials(host: MaterialHost): MaterialDef[] {
+  const used = new Set<string | undefined>(host.layers.map((l) => l.material))
+  for (const e of host.everyEntity()) used.add(e.material)
+  return host.materials.filter((m) => !used.has(m.id))
+}
+
+/** Pone una textura en un material, con el valor que hace que se vea: sobre un color oscuro o un parámetro en 0, no se vería nada. */
+export function putMap(m: MaterialDef, slot: MapSlot, tex: TextureRef | null): boolean {
+  if (!setMap(m, slot, tex)) return false
+  if (tex && slot === 'color' && 'image' in tex) setParam(m, 'color', '#ffffff')
+  if (tex && slot === 'emission') setParam(m, 'emission', 5)
+  if (tex && (slot === 'metalness' || slot === 'roughness')) setParam(m, slot, 1)
+  return true
 }
 
 /** Los objetos con el material por defecto pasan a tener uno propio: sin eso no habría qué editar. */
@@ -103,7 +130,7 @@ export function editParam(host: MaterialHost, ents: readonly Entity[], key: Mate
 }
 
 export function editMap(host: MaterialHost, ents: readonly Entity[], slot: MapSlot, tex: TextureRef | null): number {
-  return editEach(host, ents, (m) => setMap(m, slot, tex))
+  return editEach(host, ents, (m) => putMap(m, slot, tex))
 }
 
 /**

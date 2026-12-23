@@ -22,6 +22,8 @@ export interface TurnSummary {
   ms: number
   /** Sub-agentes que corrieron en el turno; sus llamadas y tokens están en `calls` y `tokens`. */
   subagents?: number
+  /** Lo que cambió fuera de los objetos: la escena del render, materiales, bibliotecas y animaciones. */
+  scene?: string[]
 }
 
 /** Lo que gastó un turno: llamadas al modelo que respondieron y sus tokens. */
@@ -35,18 +37,28 @@ export interface TurnUsage {
 /** Ids y tipos del espacio actual al empezar el turno (sin copiar objetos). */
 export const spaceTypes = (doc: DocumentModel): Map<string, string> => new Map(doc.entities.map((e) => [e.id, e.type]))
 
+/** La escena del render, en partes que se comparan: qué se dice de cada una y cómo estaba. */
+export const sceneState = (doc: DocumentModel): Array<[string, string]> => [
+  ['the render scene', JSON.stringify([doc.renderSetup, doc.environments.map((e) => e.id)])],
+  ['materials', JSON.stringify([doc.materials, doc.layers.map((l) => l.material)])],
+  ['material libraries', JSON.stringify(doc.libraries)],
+  ['animations', JSON.stringify(doc.animations)],
+]
+
 const bump = (rec: Record<string, number>, k: string) => (rec[k] = (rec[k] ?? 0) + 1)
 
 /** El resumen de un turno: compara el espacio actual con el de antes y cuenta lo tocado que sigue en el dibujo. */
-export function summarizeTurn(doc: DocumentModel, before: Map<string, string>, touched: string[], warnings: GeometryWarning[], usage: TurnUsage, ms: number): TurnSummary {
+export function summarizeTurn(doc: DocumentModel, before: Map<string, string>, touched: string[], warnings: GeometryWarning[], usage: TurnUsage, ms: number, sceneBefore: Array<[string, string]> = []): TurnSummary {
   const now = new Map(doc.entities.map((e) => [e.id, e.type]))
   const created: Record<string, number> = {}
   const changed: Record<string, number> = {}
   const alive = [...new Set(touched)].filter((id) => now.has(id))
   for (const id of alive) bump(before.has(id) ? changed : created, now.get(id)!)
   const deleted = [...before.keys()].filter((id) => !now.has(id)).length
+  const sceneNow = sceneBefore.length ? sceneState(doc) : []
+  const scene = sceneBefore.flatMap(([what, was], i) => (sceneNow[i][1] === was ? [] : [what]))
   const tokens = { input: usage.input, output: usage.output }
-  return { created, changed, deleted, touched: alive, warnings: warningLines(warnings, 5), calls: usage.calls, tokens, ms, ...(usage.subagents ? { subagents: usage.subagents } : {}) }
+  return { created, changed, deleted, touched: alive, warnings: warningLines(warnings, 5), calls: usage.calls, tokens, ms, ...(usage.subagents ? { subagents: usage.subagents } : {}), ...(scene.length ? { scene } : {}) }
 }
 
 const byType = (rec: Record<string, number>) =>
@@ -61,6 +73,7 @@ export function summaryLines(t: TurnSummary): string[] {
     ...(Object.keys(t.created).length ? [`Created: ${byType(t.created)}`] : []),
     ...(Object.keys(t.changed).length ? [`Changed: ${byType(t.changed)}`] : []),
     ...(t.deleted ? [`Deleted: ${t.deleted}`] : []),
+    ...(t.scene?.length ? [`Changed ${t.scene.join(', ')}`] : []),
   ]
   return out.length ? out : ['No changes to the drawing.']
 }

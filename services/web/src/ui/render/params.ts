@@ -133,5 +133,8 @@ export const TEXTURE_LABEL: Record<string, string> = {
   noise: 'Clouds',
   checker: 'Checker',
   grass: 'Grass',
+  osb: 'Wood strands',
+  chips: 'Chips and grains',
+  brick: 'Bricks',
   wear: 'Smudges and scratches',
 }

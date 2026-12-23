@@ -9,7 +9,7 @@ export type MapProjection = 'auto' | 'box' | 'cylinder' | 'sphere' | 'planar'
 export const MAP_PROJECTIONS: readonly MapProjection[] = ['auto', 'box', 'cylinder', 'sphere', 'planar']
 
 /** Texturas que se calculan en la computadora del usuario, sin archivos. */
-export type ProceduralKind = 'wood' | 'fabric' | 'concrete' | 'marble' | 'brushed' | 'leather' | 'plaster' | 'tiles' | 'noise' | 'checker' | 'wear' | 'grass'
+export type ProceduralKind = 'wood' | 'fabric' | 'concrete' | 'marble' | 'brushed' | 'leather' | 'plaster' | 'tiles' | 'noise' | 'checker' | 'wear' | 'grass' | 'osb' | 'chips' | 'brick'
 
 /** Una textura: una imagen guardada en el dibujo (`image`: clave de `textures`) o una calculada. */
 export type TextureRef = { image: string } | { proc: ProceduralKind; seed?: number }
@@ -158,4 +158,4 @@ export const PARAM_RANGE: Readonly<Partial<Record<MaterialParam, readonly [numbe
 })
 
 export const MAP_SLOTS: readonly MapSlot[] = ['color', 'roughness', 'metalness', 'bump', 'normal', 'opacity', 'emission']
-export const PROCEDURAL_KINDS: readonly ProceduralKind[] = ['wood', 'fabric', 'concrete', 'marble', 'brushed', 'leather', 'plaster', 'tiles', 'noise', 'checker', 'wear', 'grass']
+export const PROCEDURAL_KINDS: readonly ProceduralKind[] = ['wood', 'fabric', 'concrete', 'marble', 'brushed', 'leather', 'plaster', 'tiles', 'noise', 'checker', 'wear', 'grass', 'osb', 'chips', 'brick']

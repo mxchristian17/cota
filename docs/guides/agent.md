@@ -109,6 +109,27 @@ cheap in tokens).
 
 External agents connected through the bridge get the same tools.
 
+## Render, materials and animation
+
+The agent can also prepare a realistic picture. Ask for it in your words: *“walnut melamine on the doors, afternoon
+light and a low camera from the left”*, *“light it with the interior photo, window on the right”*, *“a 6 second turn
+around the cabinet”*.
+
+- `get_render_scene` reads the scene: light, cameras, lights, materials and who uses them, animations.
+- `edit_render_scene`, `edit_materials` and `edit_animation` change it. Each call is one undo step, and with **Ask
+  before running** it waits for your OK, as a batch of commands does. The agent searches the material library, makes its
+  own materials and saves them in your libraries.
+- `render_preview` makes a quick picture (seconds to a minute) that the agent looks at to correct the light or the
+  framing. It uses its own copy of the engine: your view and the drawing stay as they are.
+- `render_image` makes the final image, or the video of an animation, in the Render view. It **always waits for your
+  OK**, also in Auto, because it keeps the computer busy; you can stop it there.
+- The **Agent** button in Render opens the same panel beside the scene.
+- The pictures of `render_preview` go to the AI provider you chose, like the captures of the view. A photo or HDRI file
+  of your computer is loaded by you; the agent uses those already in the drawing.
+- While an animation is rendering, the agent can read the drawing but not change it.
+
+External agents and scripts get the same tools. See the [rendering guide](rendering.md) for the view itself.
+
 ## When something goes wrong
 
 The panel says what happened and offers the button that fixes it:

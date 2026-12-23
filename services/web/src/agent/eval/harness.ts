@@ -63,7 +63,7 @@ function setOrClear(e: object, key: string, value: unknown, clear: boolean): voi
 }
 
 /** AgentHost sobre el motor de tests, con la pila de deshacer de la app: un paso por lote que cambia el dibujo. */
-function evalHost(h: Engine): { host: AgentHost; undoAll: (seed: DocumentData) => UndoReport } {
+export function evalHost(h: Engine): { host: AgentHost; undoAll: (seed: DocumentData) => UndoReport } {
   const stack: DocumentData[] = []
   let batches = 0
   const record = (before: DocumentData, rev: number): void => {
@@ -98,6 +98,11 @@ function evalHost(h: Engine): { host: AgentHost; undoAll: (seed: DocumentData) =
       h.doc.touch()
       record(before, rev)
       return list.length
+    },
+    editRender(_label, _kind, fn) {
+      const [before, rev] = [h.doc.toJSON(), h.doc.revision]
+      fn(h.doc)
+      record(before, rev)
     },
     undo(k) {
       for (let i = 0; i < k && stack.length; i++) {

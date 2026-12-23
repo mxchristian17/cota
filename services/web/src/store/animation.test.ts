@@ -82,6 +82,7 @@ function setup(opts: { viewport?: boolean; webm?: boolean } = {}) {
   const ctl = createAnimationController({
     doc,
     viewport: () => (opts.viewport === false ? null : viewport),
+    shotView: () => null,
     print: (l) => prints.push(l),
     state: () => ui,
     update: (patch) => (ui = { ...ui, ...patch }),
@@ -167,6 +168,30 @@ describe('reproducción de animaciones', () => {
     expect(s.undo).toHaveLength(0)
     expect(s.ctl.active()).toBe(false)
     expect(s.ctl.lastShown()).toEqual({ id: 'A1', t: 2 })
+  })
+
+  it('mover sólo la cámara no toca el dibujo', () => {
+    const s = setup()
+    s.doc.setAnimations(s.doc.animations.map((a) => ({ ...a, tracks: a.tracks.filter((t) => t.kind === 'orbit') })))
+    const rev = s.doc.revision
+    s.ctl.seek(1)
+    expect(s.cam.now.az).not.toBe(0.1)
+    s.ctl.stop()
+    expect(s.doc.revision).toBe(rev)
+  })
+
+  it('cambiar el dibujo con un cuadro a la vista lo cambia en su base, sigue en el cuadro y queda sin guardar', () => {
+    const s = setup()
+    s.ctl.seek(1)
+    s.ctl.during(() => {
+      close(s.tip(), at(0))
+      s.doc.setRenderSetup({ exposure: 1 })
+    })
+    close(s.tip(), at(45))
+    expect(s.ui()).toMatchObject({ t: 1, previewing: true })
+    s.ctl.stop()
+    close(s.tip(), at(0))
+    expect(s.isClean()).toBe(false)
   })
 
   it('Play avanza con el reloj, se pausa al final o vuelve a empezar con Loop', () => {

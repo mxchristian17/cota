@@ -164,9 +164,13 @@ interface Layout {
   offsets: P3[]
 }
 
-/** Centro en planta y base en el piso: cerca del origen no se pierde precisión y la pieza se apoya sola. */
-function arrange(parts: readonly RawPart[], k: number): Layout {
-  if (!parts.length) return { bounds: { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] }, origin: [0, 0, 0], offsets: [] }
+/** Lo que ocupa la escena, en el dibujo. */
+export interface SceneSpace {
+  min: P3
+  max: P3
+}
+
+function spaceOf(parts: readonly RawPart[], k: number): SceneSpace {
   const lo: P3 = [Infinity, Infinity, Infinity]
   const hi: P3 = [-Infinity, -Infinity, -Infinity]
   for (const p of parts) {
@@ -176,6 +180,20 @@ function arrange(parts: readonly RawPart[], k: number): Layout {
       hi[a] = Math.max(hi[a], p.corner[a], far[a])
     }
   }
+  return { min: lo, max: hi }
+}
+
+/** Lo que ocupa el dibujo como está ahora; null si no hay nada para renderizar. */
+export function sceneSpace(doc: DocumentModel): SceneSpace | null {
+  const k = unitToMm(doc.units) / 1000
+  const parts = visibleSolids(doc).flatMap((e) => rawPart(e, layerMaterial('#ffffff'), k) ?? [])
+  return parts.length ? spaceOf(parts, k) : null
+}
+
+/** Centro en planta y base en el piso: cerca del origen no se pierde precisión y la pieza se apoya sola. `space`: lugar fijo, para que en una animación no se corran el piso ni la luz. */
+function arrange(parts: readonly RawPart[], k: number, space?: SceneSpace): Layout {
+  if (!parts.length && !space) return { bounds: { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] }, origin: [0, 0, 0], offsets: [] }
+  const { min: lo, max: hi } = space ?? spaceOf(parts, k)
   const origin: P3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]]
   const half: P3 = [((hi[0] - lo[0]) / 2) * k, (hi[2] - lo[2]) * k, ((hi[1] - lo[1]) / 2) * k]
   return {
@@ -211,6 +229,9 @@ export interface PrepareOptions {
   stale(): boolean
   /** Seguir aunque la escena sea demasiado grande para el equipo. */
   force: boolean
+  /** La escena de un cuadro de una animación, en vez de la del dibujo, y el lugar que ocupa en todos. */
+  setup?: RenderSetup
+  space?: SceneSpace
   /** ¿El motor guarda una sola vez las piezas iguales? */
   shared?: boolean
 }
@@ -266,7 +287,7 @@ export function needsDetail(scene: RenderScene, s: RenderSetup, budget: Budget):
  * null si dejó de hacer falta.
  */
 export async function prepareScene(doc: DocumentModel, o: PrepareOptions): Promise<RenderScene | null> {
-  const setup = doc.renderSetup
+  const setup = o.setup ?? doc.renderSetup
   const byId = new Map(doc.materials.map((m) => [m.id, m]))
   const k = unitToMm(doc.units) / 1000
   const solids = visibleSolids(doc)
@@ -281,7 +302,7 @@ export async function prepareScene(doc: DocumentModel, o: PrepareOptions): Promi
     if (o.stale()) return null
     t = performance.now()
   }
-  const layout = arrange(raws, k)
+  const layout = arrange(raws, k, o.space)
   const frame: Frame = { ...layout, metersPerUnit: k }
   const pixels = pixelOn(raws.map((r, i) => ({ offset: layout.offsets[i], size: r.size })), frame, setup, o.budget)
   const edge = setup.edgeWidth / 1000

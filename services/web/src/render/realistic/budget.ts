@@ -9,15 +9,18 @@ export interface Budget {
   texture: number
   image: number
   sky: number
+  /** Lo mismo para la foto de un HDRI, y lo más que puede pesar el archivo que se importa. */
+  photo: number
+  photoFile: number
   /** Lado largo de la vista previa y píxeles de la imagen final. */
   live: number
   finalPixels: number
 }
 
 const BUDGETS: Record<Budget['kind'], Budget> = {
-  phone: { kind: 'phone', triangles: 700_000, softTriangles: 250_000, texture: 512, image: 1024, sky: 1024, live: 480, finalPixels: 1920 * 1280 },
-  small: { kind: 'small', triangles: 2_000_000, softTriangles: 600_000, texture: 1024, image: 2048, sky: 2048, live: 720, finalPixels: 3840 * 2160 },
-  desktop: { kind: 'desktop', triangles: 6_000_000, softTriangles: 1_500_000, texture: 1024, image: 4096, sky: 2048, live: 960, finalPixels: 8192 * 8192 },
+  phone: { kind: 'phone', triangles: 700_000, softTriangles: 250_000, texture: 512, image: 1024, sky: 1024, photo: 1024, photoFile: 32e6, live: 480, finalPixels: 1920 * 1280 },
+  small: { kind: 'small', triangles: 2_000_000, softTriangles: 600_000, texture: 1024, image: 2048, sky: 2048, photo: 2048, photoFile: 120e6, live: 720, finalPixels: 3840 * 2160 },
+  desktop: { kind: 'desktop', triangles: 6_000_000, softTriangles: 1_500_000, texture: 1024, image: 4096, sky: 2048, photo: 4096, photoFile: 400e6, live: 960, finalPixels: 8192 * 8192 },
 }
 
 export interface Device {

@@ -14,7 +14,7 @@ export function MaterialsPanel() {
     <aside className="rv-dock" aria-label="Materials" data-testid="materials-panel" onKeyDown={(e) => e.key !== 'Escape' && !e.ctrlKey && !e.metaKey && e.stopPropagation()}>
       <header>
         <h2>Materials</h2>
-        <button className="btn btn-sm" onClick={() => show('material')} data-testid="materials-render">
+        <button className="btn btn-sm" onClick={() => show({ kind: 'material' })} data-testid="materials-render">
           Open Render
         </button>
         <button className="icon-btn" aria-label="Close" title="Close" onClick={() => toggleMaterials(false)} data-testid="materials-close">

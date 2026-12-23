@@ -13,6 +13,7 @@ import { AgentContextBar } from './AgentContextBar'
 import { AgentThread } from './AgentThread'
 import { AgentProfiles } from './AgentProfiles'
 import { AgentMarkdown } from './agentMarkdown'
+import { useRender } from '../store/render'
 import { slug } from '../agent/turns'
 import { sensitiveLine } from '../agent/policy'
 import type { ExternalStatus } from '../agent/external'
@@ -31,6 +32,14 @@ const EXTERNAL_TEXT: Partial<Record<ExternalStatus, string>> = {
  * agente. Cada usuario usa su propia key; las conversaciones quedan en el navegador.
  */
 export function AgentPanel() {
+  // La vista de Render tapa el resto y tiene el suyo.
+  const covered = useRender((s) => s.open)
+  return covered ? null : <SidePanel />
+}
+/** El mismo panel dentro de la vista de Render. */
+export const RenderAgent = () => <AgentBody onClose={() => useRender.getState().set({ agent: false })} />
+
+function SidePanel() {
   const open = useStore((s) => agentVisible(s, isPhone()))
   const tab = useStore((s) => s.agentTab)
   const setPanel = useStore((s) => s.setAgentPanel)
@@ -46,7 +55,7 @@ export function AgentPanel() {
   )
 }
 
-function AgentBody() {
+function AgentBody({ onClose }: { onClose?: () => void }) {
   const s = useAgentStore()
   const [showSettings, setShowSettings] = useState(!s.hasKey && !s.external.on)
   /** Cada vez que falta la clave al mandar: los ajustes llevan el foco a su campo. */
@@ -68,7 +77,7 @@ function AgentBody() {
   useEffect(() => {
     // Bloque sin valor de retorno: en Chrome reciente scrollIntoView devuelve una promesa, y un efecto sólo puede
     // devolver su función de limpieza.
-    feedEnd.current?.scrollIntoView({ block: 'end' })
+    if (s.feed.length || s.pending) feedEnd.current?.scrollIntoView({ block: 'end' })
   }, [s.feed.length, s.pending])
   // Los ajustes se abren solos mientras no haya key (también al saberse, al cargar, que ya hay una en el servidor).
   useEffect(() => {
@@ -141,6 +150,7 @@ function AgentBody() {
           className="icon-btn"
           title="Close"
           onClick={() => {
+            if (onClose) return onClose()
             s.toggle(false)
             focusCommandLine()
           }}
@@ -150,7 +160,7 @@ function AgentBody() {
         </button>
       </div>
       {conv && <ConversationActions id={conv.id} title={conv.title} />}
-      {showSettings && <Settings onDone={() => setShowSettings(false)} focusKey={focusKey} />}
+      {showSettings && !s.pending && <Settings onDone={() => setShowSettings(false)} focusKey={focusKey} />}
       {s.external.on && (
         <div className={`agent-ext-bar agent-ext-${s.external.status}`} data-testid="agent-external-bar">
           <span>
@@ -195,8 +205,8 @@ function AgentBody() {
       {!s.privacyOk && (
         <div className="agent-privacy" data-testid="agent-privacy" role="note">
           <span>
-            What is sent: your messages, the parts of the drawing the agent reads (descriptions and texts) and images of the view go to the AI
-            provider you chose{serverMode() ? ', through this server' : ''}. The free tiers of some providers may use requests for training. API keys are
+            What is sent: your messages, the parts of the drawing the agent reads (descriptions and texts) and images of the view, with the quick renders it asks
+            for, go to the AI provider you chose{serverMode() ? ', through this server' : ''}. The free tiers of some providers may use requests for training. API keys are
             never included in exported conversations.
           </span>
           <button className="btn btn-sm" onClick={s.ackPrivacy} data-testid="agent-privacy-ok">
@@ -208,7 +218,9 @@ function AgentBody() {
         {!s.feed.length && (
           <div className="empty-state">
             <UiIcon name="agent" />
-            <p className="muted agent-hint">Ask for what you want to model, e.g. “a 100×60 plate with four Ø8 holes 10 mm from the corners”.</p>
+            <p className="muted agent-hint">
+              {onClose ? 'Ask for the picture you want, e.g. “walnut on the doors, afternoon light and a low camera from the left”.' : 'Ask for what you want to model, e.g. “a 100×60 plate with four Ø8 holes 10 mm from the corners”.'}
+            </p>
           </div>
         )}
         {s.feed.map((f, i) => {
@@ -254,7 +266,7 @@ function AgentBody() {
             className="agent-approve"
             data-testid="agent-approve"
             role="group"
-            aria-label="Run these commands?"
+            aria-label={s.pending.what?.title ?? 'Run these commands?'}
             onKeyDown={(e) => {
               if (e.key !== 'Escape') return
               e.preventDefault()
@@ -262,22 +274,27 @@ function AgentBody() {
               s.answer(false)
             }}
           >
-            <div className="muted">{`${s.pending.from ? `${s.pending.from} asks: ` : ''}Run these commands? (Enter runs, Esc rejects)`}</div>
+            <div className="muted">{`${s.pending.from ? `${s.pending.from} asks: ` : ''}${s.pending.what?.title ?? 'Run these commands?'} (Enter ${s.pending.what ? 'accepts' : 'runs'}, Esc rejects)`}</div>
             <pre>{s.pending.script}</pre>
+            {s.pending.what?.always && (
+              <div className="agent-sensitive" data-testid="agent-sensitive">
+                {s.pending.what.always}
+              </div>
+            )}
             {s.pending.sensitive.length > 0 && (
               <div className="agent-sensitive" data-testid="agent-sensitive">
                 {sensitiveLine(s.pending.sensitive)}
               </div>
             )}
-            <div className={`agent-preview${s.pending.preview?.kind === 'ghost' ? ' agent-preview-ghost' : ''}`} data-testid="agent-preview">
+            {!s.pending.what && <div className={`agent-preview${s.pending.preview?.kind === 'ghost' ? ' agent-preview-ghost' : ''}`} data-testid="agent-preview">
               {s.pending.line ?? 'Preparing the preview…'}
-            </div>
+            </div>}
             <div className="agent-row">
               <button className="btn ghost" onClick={() => s.answer(false)} data-testid="agent-reject">
                 Reject
               </button>
               <button ref={runBtn} className="btn primary" onClick={() => s.answer(true)} onKeyDown={(e) => e.key === 'Enter' && e.stopPropagation()} data-testid="agent-accept">
-                Run
+                {s.pending.what ? (s.pending.what.always ? 'Render' : 'Apply') : 'Run'}
               </button>
             </div>
             {s.queued > 0 && (
