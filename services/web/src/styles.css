@@ -3122,7 +3122,9 @@ div.lt-row {
   font-size: var(--fs-sm);
 }
 .agent-settings {
-  flex: none;
+  /* Cede lugar antes que empujar la entrada del mensaje fuera de la vista. */
+  flex: 0 1 auto;
+  min-height: 120px;
   max-height: 60%;
   overflow-y: auto;
   gap: var(--sp-2);

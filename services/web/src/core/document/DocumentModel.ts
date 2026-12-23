@@ -1,6 +1,8 @@
 import type { MaterialDef } from '../materials/types'
 import { readMaterial } from '../materials/material'
-import { readSetup, type RenderSetup } from '../render/setup'
+import { readEnvironments, withUsedEnvironments, type EnvironmentImage } from '../render/environments'
+import { patchSetup, readSetup, type RenderSetup } from '../render/setup'
+import { readLibraries, type MaterialLibraryDef } from '../materials/libraries'
 import { withUsedTextures } from '../materials/transfer'
 import { viewDimFactor } from '../drawing/viewDims'
 import type { NamedView } from '../view'
@@ -117,6 +119,8 @@ export class DocumentModel {
       if (list.length) this.data.materials = list
       else delete this.data.materials
     }
+    if (this.data.environments) this.storeEnvironments(readEnvironments(this.data.environments))
+    if (this.data.materialLibraries) this.storeLibraries(readLibraries(this.data.materialLibraries))
     const ids = new Set(this.materials.map((m) => m.id))
     for (const l of this.data.layers) if (l.material !== undefined && !ids.has(l.material)) delete l.material
     for (const e of this.everyEntity()) if (e.material !== undefined && !ids.has(e.material)) delete e.material
@@ -538,7 +542,7 @@ export class DocumentModel {
     return readSetup(this.data.render)
   }
   setRenderSetup(patch: Partial<RenderSetup>): void {
-    this.data.render = readSetup({ ...this.renderSetup, ...patch })
+    this.data.render = patchSetup(this.renderSetup, patch)
     this._rev++
   }
   get materials(): readonly MaterialDef[] {
@@ -550,10 +554,38 @@ export class DocumentModel {
     else delete this.data.materials
     this._rev++
   }
+  /** Mapas HDRI guardados con el dibujo. */
+  get environments(): readonly EnvironmentImage[] {
+    return this.data.environments ?? []
+  }
+  setEnvironments(list: EnvironmentImage[]): void {
+    this.storeEnvironments(list)
+    this._rev++
+  }
+  private storeEnvironments(list: EnvironmentImage[]): void {
+    if (list.length) this.data.environments = list
+    else delete this.data.environments
+  }
+  /** Bibliotecas de materiales propias, guardadas con el dibujo. */
+  get libraries(): readonly MaterialLibraryDef[] {
+    return this.data.materialLibraries ?? []
+  }
+  setLibraries(list: MaterialLibraryDef[]): void {
+    this.storeLibraries(list)
+    this._rev++
+  }
+  private storeLibraries(list: MaterialLibraryDef[]): void {
+    if (list.length) this.data.materialLibraries = list
+    else delete this.data.materialLibraries
+  }
   nextMaterialId(): string {
     let max = 0
     for (const m of this.materials) max = Math.max(max, Number(/^M(\d+)$/.exec(m.id)?.[1] ?? 0))
     return `M${max + 1}`
+  }
+  /** Claves de las imágenes guardadas para los materiales. */
+  get textureKeys(): string[] {
+    return Object.keys(this.data.textures ?? {})
   }
   /** Imagen de una textura (`data:` URL), o undefined. */
   texture(key: string): string | undefined {
@@ -1265,7 +1297,7 @@ export class DocumentModel {
 
   /** Lo que se guarda (archivo, servidor): el dibujo sin los modelos exactos que ya no usa ninguna entidad. */
   toFileJSON(): DocumentData {
-    return withUsedTextures(withUsedBreps(this.toJSON()))
+    return withUsedEnvironments(withUsedTextures(withUsedBreps(this.toJSON())))
   }
 
   /**
@@ -1273,7 +1305,7 @@ export class DocumentModel {
    * `withUsedBreps` arma un objeto nuevo. Mismo texto, sin la copia profunda (la mitad del tiempo de SAVE).
    */
   toFileText(): string {
-    return JSON.stringify(withUsedTextures(withUsedBreps(this.data)))
+    return JSON.stringify(withUsedEnvironments(withUsedTextures(withUsedBreps(this.data))))
   }
 
   /** Agrega el modelo exacto de un sólido importado (si no estaba) y devuelve su `ref` para la hoja `BREP`. */

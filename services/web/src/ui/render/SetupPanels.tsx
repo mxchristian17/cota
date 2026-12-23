@@ -1,9 +1,11 @@
+import { useRef, useState } from 'react'
 import { useStore } from '../../store/store'
 import { useRender } from '../../store/render'
-import type { LightingPreset, RenderLight, ToneMapping } from '../../core/render/setup'
+import type { Vec3 } from '../../core/math'
+import type { LightingPreset, RenderLight, SceneCamera, ToneMapping } from '../../core/render/setup'
 import { UiIcon } from '../uiIcons'
-import type { RenderSession } from '../../render/realistic/session'
-import { setSetup } from './actions'
+import { environmentBytes, INCLUDED_ENVIRONMENTS, lightingPatch } from '../../core/render/environments'
+import { activateCamera, chooseEnvironment, chooseIncluded, copyLight, deleteEnvironment, importEnvironment, lightKind, originalWidth, resizeEnvironment, patchCamera, patchLight, removeCamera, removeLight, setSetup } from './actions'
 import { Choice, ColorField, Section, Slider, Toggle } from './controls'
 
 const useSetup = () => {
@@ -19,11 +21,99 @@ const LIGHTINGS: Array<{ value: LightingPreset; label: string; about: string }> 
   { value: 'overcast', label: 'Overcast', about: 'Even daylight without hard shadows.' },
 ]
 
-export function LightPanel({ session }: { session: RenderSession | null }) {
+const size = (bytes: number): string => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`)
+
+/** Fotos de 360° que iluminan y rodean el modelo. */
+function Photos() {
   const s = useSetup()
-  const outdoors = s.lighting === 'sun' || s.lighting === 'overcast'
+  const list = useStore((st) => st.doc).environments
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const current = s.lighting === 'image' ? list.find((e) => e.id === s.envImage) : undefined
+  const run = (what: string, job: Promise<string | null>): void => {
+    setBusy(what)
+    setError(null)
+    void job.then(setError).finally(() => setBusy(null))
+  }
+  const about = INCLUDED_ENVIRONMENTS.find((e) => e.source === current?.source)
+  const full = current && originalWidth(current.id)
+  const other = current && full && full > 2048 ? (current.width > 2048 ? 2048 : 4096) : null
   return (
-    <div data-testid="light-panel">
+    <>
+      <h3 className="rv-subhead">Photo environments</h3>
+      <div className="rv-photos" role="radiogroup" aria-label="Photo environments" aria-busy={!!busy}>
+        {INCLUDED_ENVIRONMENTS.map((e) => (
+          <button
+            key={e.source}
+            role="radio"
+            aria-checked={current?.source === e.source}
+            className={`rv-photo${current?.source === e.source ? ' is-on' : ''}${busy === e.source ? ' is-busy' : ''}`}
+            title={e.about}
+            onClick={() => run(e.source, chooseIncluded(e.source).then((ok) => (ok ? null : `${e.name} could not be loaded. Check your connection and try again.`)))}
+            data-testid={`photo-${e.source}`}
+          >
+            <img src={`${import.meta.env.BASE_URL}render/hdri/${e.source}.jpg`} alt="" loading="lazy" draggable={false} />
+            <span>{e.name}</span>
+          </button>
+        ))}
+        {list.filter((e) => !e.source).map((e) => (
+          <button key={e.id} role="radio" aria-checked={current?.id === e.id} className={`rv-photo${current?.id === e.id ? ' is-on' : ''}`} title={e.name} onClick={() => chooseEnvironment(e.id)} data-testid={`photo-${e.id}`}>
+            <img src={e.color} alt="" draggable={false} />
+            <span>{e.name}</span>
+          </button>
+        ))}
+        <button className={`rv-photo rv-photo-add${busy === 'import' ? ' is-busy' : ''}`} title="An equirectangular .hdr or .exr file. You can also drop it on the scene." onClick={() => file.current?.click()} disabled={!!busy} data-testid="photo-import">
+          <i aria-hidden="true">
+            <UiIcon name="plus" size={16} />
+          </i>
+          <span>{busy === 'import' ? 'Reading…' : 'Import HDRI'}</span>
+        </button>
+      </div>
+      <input
+        ref={file}
+        type="file"
+        // En iPhone, un tipo que el sistema no conoce deja el archivo gris: se acepta cualquiera y se revisa al leerlo.
+        accept={/iPhone|iPad|Android/.test(navigator.userAgent) ? undefined : '.hdr,.exr'}
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) run('import', importEnvironment(f))
+        }}
+        data-testid="photo-input"
+      />
+      {error && <p className="rv-note rv-photo-error" role="alert">{error}</p>}
+      {current && (
+        <div className="rv-photo-info" data-testid="photo-info">
+          <p className="rv-note">
+            {about ? `${about.about} ` : ''}
+            {`${current.width} × ${current.height}. Adds ${size(environmentBytes(current))} to the drawing.`}
+          </p>
+          {!current.source && (
+            <div className="rv-photo-acts">
+              {other && (
+                <button className="btn" disabled={!!busy} title={other > 2048 ? 'Sharper background, a larger drawing' : 'A smaller drawing'} onClick={() => run('import', resizeEnvironment(current.id, other))} data-testid="photo-resize">
+                  Save in {other > 2048 ? '4K' : '2K'}
+                </button>
+              )}
+              <button className="btn" onClick={() => deleteEnvironment(current.id)} data-testid="photo-remove">
+                Remove
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Luz del entorno y lo que hay detrás del modelo. */
+export function EnvironmentPanel() {
+  const s = useSetup()
+  const photo = s.lighting === 'image'
+  return (
+    <div data-testid="environment-panel">
       <div className="rv-presets" role="radiogroup" aria-label="Lighting">
         {LIGHTINGS.map((l) => (
           <button
@@ -32,11 +122,7 @@ export function LightPanel({ session }: { session: RenderSession | null }) {
             aria-checked={s.lighting === l.value}
             title={l.about}
             className={`rv-preset rv-light-${l.value}${s.lighting === l.value ? ' is-on' : ''}`}
-            onClick={() => {
-              const out = l.value === 'sun' || l.value === 'overcast'
-              // Afuera se ve el cielo sobre un piso; adentro, el telón.
-              setSetup('scene', { lighting: l.value, ...(out !== outdoors ? { showSky: out, backdrop: out ? 'floor' : 'cyclorama' } : {}) })
-            }}
+            onClick={() => setSetup('scene', lightingPatch(s, l.value))}
             data-testid={`lighting-${l.value}`}
           >
             <i aria-hidden="true" />
@@ -44,7 +130,8 @@ export function LightPanel({ session }: { session: RenderSession | null }) {
           </button>
         ))}
       </div>
-      <p className="rv-note rv-preset-about">{LIGHTINGS.find((l) => l.value === s.lighting)?.about}</p>
+      {!photo && <p className="rv-note rv-preset-about">{LIGHTINGS.find((l) => l.value === s.lighting)?.about}</p>}
+      <Photos />
       <div className="rv-fields">
         <Slider label="Brightness" value={s.envIntensity} min={0} max={4} testId="light-intensity" onChange={(v, live) => setSetup('light', { envIntensity: v }, live)} />
         {s.lighting === 'sun' ? (
@@ -55,7 +142,7 @@ export function LightPanel({ session }: { session: RenderSession | null }) {
             <Slider label="Haze" hint="2 is a clear mountain sky, 10 is hazy." value={s.turbidity} min={2} max={10} step={0.1} testId="sun-turbidity" onChange={(v, live) => setSetup('light', { turbidity: v }, live)} />
           </>
         ) : (
-          <Slider label="Turn the lights" hint="Moves the lights around the model." value={s.envRotation} min={-180} max={180} unit="°" testId="light-rotation" onChange={(v, live) => setSetup('light', { envRotation: v }, live)} />
+          <Slider label={photo ? 'Turn the photo' : 'Turn the lights'} hint={photo ? 'You can also drag the yellow handle in the scene: it shows where the strongest light comes from.' : 'Moves the lights around the model.'} value={s.envRotation} min={-180} max={180} unit="°" testId="light-rotation" onChange={(v, live) => setSetup(lightKind(), { envRotation: v }, live)} />
         )}
       </div>
       <Section name="Backdrop" about="What the model stands on and what is behind it." open>
@@ -64,108 +151,192 @@ export function LightPanel({ session }: { session: RenderSession | null }) {
           value={s.backdrop}
           testId="backdrop"
           options={[
+            ...(photo ? [{ value: 'ground' as const, label: 'Photo', hint: 'The ground in the photo. Your model stands on it and casts its shadow' }] : []),
             { value: 'cyclorama', label: 'Seamless', hint: 'Floor and wall in one curved sheet, like a photo studio' },
             { value: 'floor', label: 'Floor', hint: 'A large flat floor' },
             { value: 'none', label: 'None', hint: 'Only your model' },
           ]}
           onChange={(v) => setSetup('scene', { backdrop: v })}
         />
-        {s.backdrop !== 'none' && <ColorField label="Backdrop color" value={s.backdropColor} testId="backdrop-color" onChange={(v, live) => setSetup('scene', { backdropColor: v }, live)} />}
+        {s.backdrop === 'ground' && <Slider label="Photo height" hint="How high the camera that took the photo was, in meters. Raise it if the ground looks too close." value={s.envHeight / 1000} min={0.3} max={10} step={0.1} unit="m" testId="photo-height" onChange={(v, live) => setSetup('scene', { envHeight: Math.round(v * 1000) }, live)} />}
+        {s.backdrop !== 'none' && s.backdrop !== 'ground' && <ColorField label="Backdrop color" value={s.backdropColor} testId="backdrop-color" onChange={(v, live) => setSetup('scene', { backdropColor: v }, live)} />}
         <Toggle label="Transparent background" hint="Saves the PNG without background, to place it over anything." value={s.transparent} testId="bg-transparent" onChange={(v) => setSetup('light', { transparent: v })} />
-        {!s.transparent && <Toggle label="Show the sky or studio" value={s.showSky} testId="bg-sky" onChange={(v) => setSetup('light', { showSky: v })} />}
+        {!s.transparent && <Toggle label={photo ? 'Show the photo behind' : 'Show the sky or studio'} value={s.showSky} testId="bg-sky" onChange={(v) => setSetup('light', { showSky: v })} />}
         {!s.transparent && !s.showSky && <ColorField label="Background color" value={s.backgroundColor} testId="bg-color" onChange={(v, live) => setSetup('light', { backgroundColor: v }, live)} />}
       </Section>
-      <Lights lights={s.lights} session={session} />
     </div>
   )
 }
 
-const KIND: Record<RenderLight['kind'], string> = { area: 'Panel', spot: 'Spot', point: 'Bulb' }
+/** Nombre editable de una cámara o una luz. */
+function NameField({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) {
+  return <input key={value} className="field rv-mat-name" defaultValue={value} aria-label={label} maxLength={80} onBlur={(e) => e.target.value.trim() && e.target.value !== value && onChange(e.target.value.trim())} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} data-testid="scene-name" />
+}
 
-function Lights({ lights, session }: { lights: RenderLight[]; session: RenderSession | null }) {
-  const save = (list: RenderLight[], live = false, key = ''): void => setSetup('light', { lights: list }, live && !!key)
-  const patch = (id: string, p: Partial<RenderLight>, live = false): void => save(lights.map((l) => (l.id === id ? { ...l, ...p } : l)), live, id)
-  const add = (kind: RenderLight['kind']): void => {
-    if (!session?.scene) return
-    const c = session.camera()
-    const k = 1000 * session.scene.metersPerUnit
-    const reach = Math.hypot(...[0, 1, 2].map((i) => c.position[i] - c.target[i])) * k
-    let n = lights.length + 1
-    while (lights.some((l) => l.id === `RL${n}`)) n++
-    const strength = Math.max(1, (reach / 1000) ** 2 * 3)
-    save([...lights, { id: `RL${n}`, name: `${KIND[kind]} ${n}`, kind, position: c.position, target: c.target, size: kind === 'area' ? [reach / 4, reach / 4] : [40, 40], color: '#fff1e0', intensity: Math.round(kind === 'area' ? 12 : strength), on: true }])
-  }
+export function LampPanel({ id }: { id: string }) {
+  const s = useSetup()
+  const l = s.lights.find((x) => x.id === id)
+  if (!l) return <Gone what="light" />
+  const patch = (p: Partial<RenderLight>, live = false): void => patchLight(id, p, live)
   return (
-    <Section name="Your lights" about="Lamps you add. Each new one is placed where the camera is, pointing where it looks." active={lights.length > 0} open={lights.length > 0}>
-      <div className="rv-choice rv-add">
-        {(['area', 'spot', 'point'] as const).map((k) => (
-          <button key={k} onClick={() => add(k)} data-testid={`light-add-${k}`}>
-            <UiIcon name="plus" size={12} /> {KIND[k]}
-          </button>
-        ))}
-      </div>
-      {lights.map((l) => (
-        <div className="rv-lamp" key={l.id} data-testid={`light-${l.id}`}>
-          <header>
-            <input type="checkbox" checked={l.on} aria-label={`${l.name} on`} onChange={(e) => patch(l.id, { on: e.target.checked })} />
-            <strong>{l.name}</strong>
-            <button className="btn btn-sm" onClick={() => session?.scene && patch(l.id, { position: session.camera().position, target: session.camera().target })} title="Puts the lamp where the camera is now" data-testid={`light-${l.id}-move`}>
-              Move to camera
+    <div data-testid="lamp-panel">
+      <header className="rv-obj-head">
+        <NameField value={l.name} label="Light name" onChange={(name) => patch({ name })} />
+        <button className="icon-btn" title="Make a copy" aria-label="Make a copy" onClick={() => {
+          const copy = copyLight(id)
+          if (copy) useRender.getState().setPick({ kind: 'light', id: copy })
+        }} data-testid="lamp-copy">
+          <UiIcon name="copy" />
+        </button>
+        <button className="icon-btn" title="Remove" aria-label={`Remove ${l.name}`} onClick={() => removeLight(id)} data-testid="lamp-remove">
+          <UiIcon name="trash" />
+        </button>
+      </header>
+      <div className="rv-fields">
+        <Toggle label="On" value={l.on} testId="lamp-on" onChange={(on) => patch({ on })} />
+        <Choice
+          label="Kind of light"
+          value={l.kind}
+          testId="lamp-kind"
+          options={[
+            { value: 'area', label: 'Panel', hint: 'A glowing rectangle: soft shadows, like a window or a studio softbox' },
+            { value: 'spot', label: 'Spot', hint: 'A cone of light, like a ceiling spot' },
+            { value: 'point', label: 'Bulb', hint: 'Shines in every direction' },
+          ]}
+          onChange={(kind) => patch({ kind, intensity: rekind(l, kind) })}
+        />
+        <Slider label="Brightness" value={l.intensity} min={0} max={Math.max(60, l.intensity * 2)} testId="lamp-intensity" onChange={(v, live) => patch({ intensity: v }, live)} />
+        <ColorField label="Color" value={l.color} testId="lamp-color" onChange={(v, live) => patch({ color: v }, live)} />
+        <div className="rv-choice" role="group" aria-label="Color temperature">
+          {WARMTH.map(([name, color, hint]) => (
+            <button key={name} title={hint} className={l.color === color ? 'is-on' : ''} aria-pressed={l.color === color} onClick={() => patch({ color })}>
+              {name}
             </button>
-            <button className="icon-btn" aria-label={`Remove ${l.name}`} title="Remove" onClick={() => save(lights.filter((x) => x.id !== l.id))} data-testid={`light-${l.id}-remove`}>
-              <UiIcon name="trash" />
-            </button>
-          </header>
-          <Slider label="Brightness" value={l.intensity} min={0} max={Math.max(60, l.intensity * 2)} testId={`light-${l.id}-intensity`} onChange={(v, live) => patch(l.id, { intensity: v }, live)} />
-          <ColorField label="Color" value={l.color} testId={`light-${l.id}-color`} onChange={(v, live) => patch(l.id, { color: v }, live)} />
-          {l.kind === 'area' && <Slider label="Size" hint="Larger panels give softer shadows." value={l.size[0]} min={20} max={4000} unit="mm" testId={`light-${l.id}-size`} onChange={(v, live) => patch(l.id, { size: [v, v] }, live)} />}
+          ))}
         </div>
+        {l.kind === 'area' && (
+          <>
+            <Slider label="Width" hint="Larger panels give softer shadows." value={l.size[0]} min={20} max={4000} unit="mm" testId="lamp-width" onChange={(v, live) => patch({ size: [Math.max(1, v), l.size[1]] }, live)} />
+            <Slider label="Height" value={l.size[1]} min={20} max={4000} unit="mm" testId="lamp-height" onChange={(v, live) => patch({ size: [l.size[0], Math.max(1, v)] }, live)} />
+          </>
+        )}
+        {l.kind === 'spot' && (
+          <>
+            <Slider label="Beam" hint="How wide the cone opens." value={l.angle} min={2} max={160} step={1} unit="°" testId="lamp-angle" onChange={(v, live) => patch({ angle: v }, live)} />
+            <Slider label="Soft edge" value={l.softness} min={0} max={1} testId="lamp-softness" onChange={(v, live) => patch({ softness: v }, live)} />
+          </>
+        )}
+      </div>
+      <Place value={l} aims={l.kind !== 'point'} onChange={patch} />
+    </div>
+  )
+}
+
+const WARMTH: Array<[string, string, string]> = [
+  ['Candle', '#ffc48a', '2200 K'],
+  ['Warm', '#fff1e0', '3000 K, like a home lamp'],
+  ['Neutral', '#fffaf4', '4000 K'],
+  ['Cool', '#e6efff', '6500 K, like an overcast sky'],
+]
+
+/** Un panel mide su brillo por superficie; los otros, el total. */
+function rekind(l: RenderLight, to: RenderLight['kind']): number {
+  if ((l.kind === 'area') === (to === 'area')) return l.intensity
+  const area = Math.max(0.0025, (l.size[0] * l.size[1]) / 1e6)
+  return Math.max(0.1, Math.round(10 * (to === 'area' ? Math.min(60, l.intensity / area) : l.intensity * area)) / 10)
+}
+
+/** Posición y destino, con números. */
+function Place({ value, aims, onChange }: { value: { position: Vec3; target: Vec3 }; aims: boolean; onChange: (p: { position?: Vec3; target?: Vec3 }) => void }) {
+  useStore((s) => s.version)
+  const rows: Array<['position' | 'target', string]> = aims ? [['position', 'Position'], ['target', 'Looks at']] : [['position', 'Position']]
+  return (
+    <Section name="Position" about="Drag it in the scene, or type exact coordinates in drawing units.">
+      {rows.map(([k, label]) => (
+        <fieldset className="rv-xyz" key={k}>
+          <legend>{label}</legend>
+          {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+            <label key={axis}>
+              <span>{axis}</span>
+              <input
+                key={value[k][i]}
+                className="field"
+                inputMode="decimal"
+                defaultValue={Math.round(value[k][i] * 1000) / 1000}
+                aria-label={`${label} ${axis}`}
+                onBlur={(e) => {
+                  const v = Number(e.target.value.replace(',', '.'))
+                  if (e.target.value.trim() && Number.isFinite(v) && Math.abs(v - value[k][i]) > 1e-3) onChange({ [k]: value[k].map((x, j) => (j === i ? v : x)) as Vec3 })
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                data-testid={`place-${k}-${axis.toLowerCase()}`}
+              />
+            </label>
+          ))}
+        </fieldset>
       ))}
     </Section>
   )
 }
 
-const ANGLES: Array<[string, number, number]> = [
-  ['Front', 0, 0.12],
-  ['Three quarter', -0.6, 0.26],
-  ['Side', -Math.PI / 2, 0.12],
-  ['Back', Math.PI, 0.2],
-  ['Top', 0, 1.5],
+const Gone = ({ what }: { what: string }) => <p className="rv-about rv-gone">That {what} is no longer in the drawing.</p>
+
+const LENSES: Array<[string, number, string]> = [
+  ['Wide', 24, 'Takes in a whole room'],
+  ['Normal', 50, 'What the eye sees'],
+  ['Portrait', 85, 'Flatters furniture and products'],
+  ['Long', 135, 'Almost without perspective'],
 ]
 
-export function CameraPanel({ session, focusing, onFocus }: { session: RenderSession | null; focusing: boolean; onFocus: (on: boolean) => void }) {
+export function CameraPanel({ id }: { id: string }) {
   const s = useSetup()
-  const cam = session?.scene ? session.camera() : s.camera
-  const blur = s.fStop > 0
+  const looking = useRender((r) => r.looking)
+  const focusing = useRender((r) => r.focusing)
+  const { set } = useRender.getState()
+  const c = s.cameras.find((x) => x.id === id)
+  if (!c) return <Gone what="camera" />
+  const patch = (p: Partial<SceneCamera>, live = false): void => patchCamera(id, p, live)
+  const blur = c.fStop > 0
   return (
     <div data-testid="camera-panel">
+      <header className="rv-obj-head">
+        <NameField value={c.name} label="Camera name" onChange={(name) => patch({ name })} />
+        <button className="icon-btn" title="Remove" aria-label={`Remove ${c.name}`} onClick={() => removeCamera(id)} data-testid="camera-remove">
+          <UiIcon name="trash" />
+        </button>
+      </header>
       <div className="rv-fields">
-        <h3 className="rv-sub">Angle</h3>
-        <div className="rv-choice rv-wrap">
-          {ANGLES.map(([name, az, el]) => (
-            <button key={name} onClick={() => session?.fitCamera(az, el)} data-testid={`camera-${name.toLowerCase().replace(' ', '-')}`}>
+        <div className="rv-pair">
+          <button className={`btn${looking === id ? ' on' : ''}`} aria-pressed={looking === id} title="The scene view becomes this camera: turn, move and zoom it as any view" onClick={() => set({ view: 'scene', looking: looking === id ? null : id })} data-testid="camera-look">
+            <UiIcon name="eye" /> {looking === id ? 'Stop looking' : 'Look through'}
+          </button>
+          <button className="btn" disabled={s.activeCamera === id} title="Preview and Render image use this camera" onClick={() => activateCamera(id)} data-testid="camera-use">
+            {s.activeCamera === id ? 'Renders with this' : 'Render with this'}
+          </button>
+        </div>
+        <Slider label="Lens" hint="Wide (24 mm) takes in rooms; long (85 mm) flatters furniture and products." value={c.focalLength} min={14} max={200} step={1} unit="mm" testId="camera-lens" onChange={(v, live) => patch({ focalLength: Math.min(400, Math.max(8, v)) }, live)} />
+        <div className="rv-choice" role="group" aria-label="Lens presets">
+          {LENSES.map(([name, mm, hint]) => (
+            <button key={mm} title={`${mm} mm. ${hint}`} aria-pressed={c.focalLength === mm} className={c.focalLength === mm ? 'is-on' : ''} onClick={() => patch({ focalLength: mm })} data-testid={`lens-${mm}`}>
               {name}
             </button>
           ))}
         </div>
-        <div className="rv-choice">
-          <button onClick={() => session?.fitCamera()} data-testid="camera-fit">Fit the model</button>
-          <button onClick={() => session?.useModelView()} title="Looks from the same angle as the small model view" data-testid="camera-from-model">Same as model view</button>
-        </div>
-        <Slider label="Lens" hint="Wide (24 mm) takes in rooms; long (85 mm) flatters furniture and products." value={cam?.focalLength ?? 60} min={14} max={200} step={1} unit="mm" testId="camera-lens" onChange={(v) => session?.setCamera({ focalLength: Math.min(400, Math.max(8, v)) })} />
-        <Toggle label="Straight verticals" hint="Walls and legs stay vertical, as in architecture photos." value={s.straightVerticals} testId="camera-verticals" onChange={(v) => (setSetup('output', { straightVerticals: v }), session?.backToPreview())} />
+        <Slider label="Exposure" hint="Each step doubles the light. It does not start the image over." value={c.exposure} min={-4} max={4} step={0.05} testId="camera-exposure" onChange={(v, live) => patch({ exposure: v }, live)} />
+        <Toggle label="Straight verticals" hint="Walls and legs stay vertical, as in architecture photos." value={c.straightVerticals} testId="camera-verticals" onChange={(v) => patch({ straightVerticals: v })} />
       </div>
       <Section name="Background blur" about="Depth of field: what is not in focus gets soft, like a real camera." active={blur} open>
-        <Toggle label="Blur what is out of focus" value={blur} testId="camera-dof" onChange={(v) => setSetup('output', { fStop: v ? 2.8 : 0 })} />
+        <Toggle label="Blur what is out of focus" value={blur} testId="camera-dof" onChange={(v) => patch({ fStop: v ? 2.8 : 0 })} />
         {blur && (
           <>
-            <Slider label="Aperture f/" hint="Small numbers blur more." value={s.fStop} min={0.7} max={16} step={0.1} testId="camera-fstop" onChange={(v, live) => setSetup('output', { fStop: Math.max(0.1, v) }, live)} />
-            <button className={`btn${focusing ? ' on' : ''}`} aria-pressed={focusing} onClick={() => onFocus(!focusing)} data-testid="camera-focus">
-              {focusing ? 'Click the image where it must be sharp' : 'Choose what is in focus'}
+            <Slider label="Aperture f/" hint="Small numbers blur more." value={c.fStop} min={0.7} max={16} step={0.1} testId="camera-fstop" onChange={(v, live) => patch({ fStop: Math.max(0.1, v) }, live)} />
+            <button className={`btn${focusing ? ' on' : ''}`} aria-pressed={focusing} onClick={() => set({ focusing: !focusing, placing: null })} data-testid="camera-focus">
+              <UiIcon name="target" /> {focusing ? 'Click what must be sharp' : 'Choose what is in focus'}
             </button>
           </>
         )}
       </Section>
+      <Place value={c} aims onChange={patch} />
     </div>
   )
 }
@@ -249,8 +420,7 @@ export function ImagePanel() {
           engine && <p className="rv-note">This browser has no WebGPU, so the image is not cleaned at the end. Use High or Best.</p>
         )}
       </div>
-      <Section name="Exposure and tone" about="Developing the picture. It does not start over." open>
-        <Slider label="Exposure" hint="Each step doubles the light." value={s.exposure} min={-4} max={4} step={0.05} testId="image-exposure" onChange={(v, live) => setSetup('look', { exposure: v }, live)} />
+      <Section name="Tone" about="Developing the picture, as film does. It does not start over." open>
         <Choice label="Tone" value={s.toneMapping} options={TONES} testId="tone" onChange={(v) => setSetup('look', { toneMapping: v })} />
       </Section>
       <Section name="Edges" about="Real edges are never perfectly sharp: a thin rounded line catches the light. Your model does not change." active={s.edgeWidth > 0}>

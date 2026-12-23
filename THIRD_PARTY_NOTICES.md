@@ -29,6 +29,7 @@ from the Help dialog.
 | [three.js](https://threejs.org), a second copy used only by the WebGPU engine | 0.187 | MIT |
 | [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), used only by the WebGPU engine | 0.10 | MIT |
 | [oidn-webgpu](https://github.com/pissang/oidn-webgpu) | 0.7.1 | MIT |
+| Photo environments (`render/hdri/` in the build, reduced to 1024 × 512 and repacked) from [Poly Haven](https://polyhaven.com), by Greg Zaal; the list is in `services/web/public/render/hdri/LICENSE.txt` | — | CC0 1.0 |
 | [Open Image Denoise weights](https://github.com/RenderKit/oidn-weights) (`render/denoise.tza` in the build, unmodified) | — | Apache-2.0 |
 
 ### OpenCascade for STEP/IGES (loaded on demand)

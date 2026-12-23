@@ -2,6 +2,7 @@ import { openContextMenu } from './DimContextMenu'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { MODEL_LW_PX_PER_MM, Viewport } from '../render/Viewport'
 import { useStore } from '../store/store'
+import { quietRevisions } from '../store/render'
 import { sysvars } from '../core/commands/sysvars'
 import { VPORT_VIEWS, type CameraMode, type ViewName } from '../core/view'
 import { isWorldUcs, normalizeUcs, WORLD_UCS } from '../core/ucs'
@@ -155,7 +156,7 @@ function ViewportPane({ paneKey, view, style }: { paneKey: string; view?: ViewNa
       const s = useStore.getState()
       return {
         // Lo oculto con ISOLATEOBJECTS/HIDEOBJECTS no se dibuja ni da snaps (la revisión cambia con el aislamiento).
-        revision: s.doc.revision + isolation.rev * 1e-6 + (s.textEdit?.hideId ? 0.5 : 0),
+        revision: s.doc.revision - quietRevisions() + isolation.rev * 1e-6 + (s.textEdit?.hideId ? 0.5 : 0),
         entities:
           isolation.hidden.size || s.textEdit?.hideId
             ? s.doc.entities.filter((e) => !isolation.hidden.has(e.id) && e.id !== s.textEdit?.hideId)

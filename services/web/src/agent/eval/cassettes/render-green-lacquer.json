@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "case": "render-green-lacquer",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-23",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "get_render_scene",
+                    "args": {}
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_1_2",
+                    "name": "read_doc",
+                    "args": {
+                      "id": "render"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 5200,
+          "candidatesTokenCount": 40,
+          "totalTokenCount": 5240
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "edit_materials",
+                    "args": {
+                      "search": {
+                        "text": "satin green"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 6140,
+          "candidatesTokenCount": 27,
+          "totalTokenCount": 6167
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_3_1",
+                    "name": "edit_materials",
+                    "args": {
+                      "create": [
+                        {
+                          "name": "Sage lacquer",
+                          "from": "Satin green",
+                          "params": {
+                            "color": "#8a9a7b",
+                            "roughness": 0.32,
+                            "clearcoat": 0.4
+                          }
+                        }
+                      ],
+                      "assign": [
+                        {
+                          "material": "Sage lacquer",
+                          "layers": [
+                            "Doors",
+                            "Carcass"
+                          ]
+                        }
+                      ],
+                      "libraries": [
+                        {
+                          "name": "Workshop",
+                          "save": [
+                            "Sage lacquer"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 7067,
+          "candidatesTokenCount": 85,
+          "totalTokenCount": 7152
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "“Sage lacquer” (#8a9a7b, satin) is on the doors and the carcass, and saved in your library “Workshop”, so you can use it in other drawings."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 8052,
+          "candidatesTokenCount": 43,
+          "totalTokenCount": 8095
+        }
+      }
+    }
+  ]
+}

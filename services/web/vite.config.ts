@@ -19,7 +19,7 @@ export default defineConfig({
   // Núcleo de sólidos exacto (OpenCascade): su versión arma la ruta del módulo `occt/<versión>/`. Vite no lo pre-empaqueta.
   define: { __OCCT_VERSION__: JSON.stringify(occtVersion()) },
   // `three-gpu-pathtracer` está en dos versiones (la app y `engines/webgpu`): pedida acá, siempre se empaqueta la de la app.
-  optimizeDeps: { include: ['three-gpu-pathtracer'], exclude: ['occt-wasm'] },
+  optimizeDeps: { include: ['three-gpu-pathtracer', 'three/examples/jsm/loaders/EXRLoader.js', 'three/examples/jsm/loaders/RGBELoader.js'], exclude: ['occt-wasm'] },
   // La librería de DWG (acad-ts) busca sus clases por nombre (`constructor.name`): al minificar sin conservarlos, abrir
   // o guardar algunos DWG fallaba ("Rt is not a DXF subclass"). También en el hilo aparte que lee los DWG.
   build: { rolldownOptions: { output: { keepNames: true } } },

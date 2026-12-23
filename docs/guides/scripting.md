@@ -30,7 +30,7 @@ agent: the panel opens with a card that says *A script on this page (window.cota
 | `cota.describe(ids)` | `describe_object` | All the parameters of some objects (an id or a list); a 3D solid as its history, with the path of each parameter. |
 | `cota.setParams(id, path, value)` | `set_params` | Changes one parameter of a 3D solid by its path (`height`, `0.1.radius`…). |
 | `cota.undo(steps?)` | `undo` | Undoes the last steps (1 to 20). |
-| `cota.call(tool, args?)` | any | Any tool of the catalog: `get_drawing`, `select`, `set_properties`, `measure`, `check_geometry`, `pick_edges`, `capture_view`, `list_regions`, `read_doc`. |
+| `cota.call(tool, args?)` | any | Any tool of the catalog: `get_drawing`, `select`, `set_properties`, `measure`, `check_geometry`, `pick_edges`, `capture_view`, `list_regions`, `get_render_scene`, `edit_render_scene`, `edit_materials`, `edit_animation`, `render_preview`, `render_image`, `read_doc`. |
 | `cota.tools()` | | The catalog: name, description and JSON Schema of each tool. |
 | `cota.on(event, fn)`, `cota.off(event, fn)` | | Events (below). `on` returns the function that stops listening. |
 
@@ -46,7 +46,7 @@ Every method returns a promise of a result:
 - `text` is what the agent reads: the transcript of the batch, the objects created or changed, the summary…
 - `ids` are the objects the call created or changed; for `query`, the objects it listed.
 - `warnings` are problems found in the geometry it created or changed (zero length, duplicates, out of scale…).
-- `image` is a PNG of the view (a data URL), only from `capture_view`.
+- `image` is a picture (a data URL): the view as PNG from `capture_view`, or a quick render as JPEG from `render_preview`.
 
 A call that fails does not throw: it resolves with `ok: false` and the reason in `text`. Check `ok`.
 

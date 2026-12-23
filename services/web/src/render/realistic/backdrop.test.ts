@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RENDER_DEFAULTS } from '../../core/render/setup'
-import { backdropCovers, backdropFor, backdropGeometry } from './backdrop'
+import { backdropCovers, backdropFor, backdropGeometry, backdropsFor } from './backdrop'
 import { fitOrbit, orbitPosition } from './camera'
 import { makeEnvironment } from './environment'
 import type { EngineCamera, RenderBounds } from './types'
@@ -75,4 +75,22 @@ it('el estudio tiene mucho para reflejar y ningún brillo inválido', () => {
   }
   expect(edges).toBeGreaterThan(20)
   expect(e.data.every((v) => Number.isFinite(v) && v >= 0)).toBe(true)
+})
+
+describe('telón de un video', () => {
+  it('queda quieto si alcanza para todas las tomas', () => {
+    const cams = [-0.3, 0, 0.4].map((az) => look(az, 0.2))
+    const drops = backdropsFor(box, cams, ASPECT)
+    expect(new Set(drops.map((d) => JSON.stringify(d))).size).toBe(1)
+    for (const c of cams) expect(backdropCovers(drops[0], box, c, ASPECT)).toBe(true)
+  })
+  it('en una vuelta entera gira con la cámara, sin cambiar de tamaño ni saltar', () => {
+    const cams = Array.from({ length: 24 }, (_, i) => look((i / 24) * 2 * Math.PI, 0.2))
+    const drops = backdropsFor(box, cams, ASPECT)
+    drops.forEach((d, i) => {
+      expect(backdropCovers(d, box, cams[i], ASPECT)).toBe(true)
+      expect([d.front, d.near, d.far, d.top]).toEqual([drops[0].front, drops[0].near, drops[0].far, drops[0].top])
+      if (i) expect(Math.abs(d.heading - drops[i - 1].heading)).toBeCloseTo(15, 3)
+    })
+  })
 })

@@ -76,10 +76,10 @@ export function remapMaterial<T extends Bearer>(b: T, ids: ReadonlyMap<string, s
   return b
 }
 
-/** Lo que se guarda: el dibujo sin las imágenes que ya no usa ningún material. */
+/** Lo que se guarda: el dibujo sin las imágenes que ya no usa ningún material, del dibujo o de sus bibliotecas. */
 export function withUsedTextures(d: DocumentData): DocumentData {
   if (!d.textures) return d
-  const used = imagesUsed(d.materials ?? [])
+  const used = imagesUsed([...(d.materials ?? []), ...((d.materialLibraries ?? []).flatMap((l) => l.materials) as MaterialDef[])])
   const kept = Object.fromEntries(Object.entries(d.textures).filter(([k]) => used.has(k)))
   const { textures: _all, ...rest } = d
   void _all

@@ -33,6 +33,20 @@ describe('-ANIMATE', () => {
     expect(animateExport).toHaveBeenCalledTimes(1)
   })
 
+  it('pistas de cámara y de sol del render', async () => {
+    const { h } = await hinge()
+    await h.run('-ANIMATE', 'New', 'Paseo', '4', '24')
+    await h.run('-ANIMATE', 'Track', '', 'Camera')
+    expect(h.prints.at(-1)).toContain('two cameras')
+    const cam = (id: string, name: string, x: number) => ({ id, name, position: [x, -5, 2] as [number, number, number], target: [0, 0, 0] as [number, number, number], focalLength: 50, fStop: 0, exposure: 0, straightVerticals: false })
+    h.doc.setRenderSetup({ cameras: [cam('CAM1', 'Camera 1', 0), cam('CAM2', 'Puerta', 9)], lighting: 'sun' })
+    await h.run('-ANIMATE', 'Track', '', 'Camera', 'Camera 1, puerta, Camera 1', '', '')
+    expect(h.doc.animations[0].tracks[0]).toEqual({ kind: 'camera', cameras: [{ t: 0, camera: 'CAM1' }, { t: 2, camera: 'CAM2' }, { t: 4, camera: 'CAM1' }], easing: 'smooth', repeat: 'none' })
+    expect(h.prints.at(-1)).toContain('Camera path 0:Camera 1, 2:Puerta, 4:Camera 1')
+    await h.run('-ANIMATE', 'Track', '', 'Sun', '0:90/5, 4:180/60', '', '')
+    expect(h.doc.animations[0].tracks[1]).toEqual({ kind: 'sun', sun: [{ t: 0, azimuth: 90, elevation: 5 }, { t: 4, azimuth: 180, elevation: 60 }], easing: 'linear', repeat: 'none' })
+  })
+
   it('New, Track (unión, órbita con claves, vistas, explosión) y List; cada cambio cambia el dibujo', async () => {
     const { h } = await hinge()
     expect(h.doc.joints).toHaveLength(1)

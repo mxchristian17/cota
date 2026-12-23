@@ -1,5 +1,6 @@
 import type { DocumentModel } from '../../core/document/DocumentModel'
 import { imagesUsed } from '../../core/materials/material'
+import type { PackedHdr } from './hdri'
 import type { Pixels } from './types'
 
 /** Una textura no gana nada con más que esto y ocupa cuatro veces la memoria por cada duplicación. */
@@ -12,13 +13,13 @@ export function limitImages(side: number): void {
   maxSide = side
 }
 
-async function decode(src: string): Promise<Pixels | null> {
+async function decode(src: string, most = maxSide): Promise<Pixels | null> {
   try {
     // Con un elemento de imagen: la política de seguridad de la página no deja leer un `data:` con `fetch`.
     const bmp = new Image()
     bmp.src = src
     await bmp.decode()
-    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height))
+    const k = Math.min(1, most / Math.max(bmp.width, bmp.height))
     const c = document.createElement('canvas')
     c.width = Math.max(1, Math.round(bmp.width * k))
     c.height = Math.max(1, Math.round(bmp.height * k))
@@ -28,6 +29,17 @@ async function decode(src: string): Promise<Pixels | null> {
   } catch {
     return null
   }
+}
+
+/** El HDRI con que se ilumina el dibujo, a tamaño completo: achicarlo antes de juntar sus dos partes apagaría el sol. */
+export async function loadSky(doc: DocumentModel): Promise<PackedHdr | undefined> {
+  const { lighting, envImage } = doc.renderSetup
+  const e = lighting === 'image' ? doc.environments.find((x) => x.id === envImage) : undefined
+  if (!e) return undefined
+  // De a una: las dos juntas son lo más pesado que se lee.
+  const color = await decode(e.color, 16384)
+  const gain = await decode(e.gain, 16384)
+  return color && gain ? { color, gain, stops: e.stops } : undefined
 }
 
 /** Lee las imágenes que usan los materiales del dibujo. Una que no se puede leer se saltea. */

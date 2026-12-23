@@ -47,6 +47,15 @@ def test_step_returns_tool_calls_and_then_text(client: TestClient, monkeypatch) 
     assert "CIRCLE center 0,0,0 r 10" in repr(seen[1][-1])
 
 
+def test_images_keep_their_type() -> None:
+    png = agent_service._image("data:image/png;base64,QUJD")
+    jpeg = agent_service._image("data:image/jpeg;base64,QUJD")
+    assert png and (png.media_type, png.data) == ("image/png", b"ABC")
+    assert jpeg and (jpeg.media_type, jpeg.data) == ("image/jpeg", b"ABC")
+    assert agent_service._image("data:image/svg+xml;base64,QUJD") is None
+    assert agent_service._image("https://example.com/a.png") is None
+
+
 def test_step_needs_a_server_key_and_login(client: TestClient) -> None:
     assert client.post("/agent/step", json={"system": "s", "messages": [], "tools": []}).status_code == 401
     h = auth_headers(client, "nokey@example.com")

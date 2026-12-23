@@ -1,8 +1,9 @@
 import { version } from '../../package.json'
 import { warningLines } from './checks'
-import { needsApproval, type ApplyMode } from './loop'
+import { askFirst, type ApplyMode } from './loop'
+import type { Proposal } from './sceneTools'
 import { createScheduler } from './scheduler'
-import { AGENT_TOOLS, BAD_ARGS_HEAD, runTool, toolScript, type AgentHost, type ToolDef, type ToolResult } from './tools'
+import { AGENT_TOOLS, BAD_ARGS_HEAD, runTool, type AgentHost, type ToolDef, type ToolResult } from './tools'
 import { validateArgs } from './validate'
 
 /**
@@ -10,7 +11,7 @@ import { validateArgs } from './validate'
  * bookmarklet, una extensión) con el catálogo del agente. Corre como lo que pide el agente externo por el puente MCP:
  * - los argumentos se copian como JSON y se validan contra el esquema de la herramienta antes de hacer nada;
  * - `runTool` aplica la política de comandos (`commandGuard`: los `block` no corren nunca) y, antes, el lote pasa por
- *   el modo de aprobación del agente (`needsApproval`: en *Ask* siempre, en *Auto* sólo los sensibles);
+ *   el modo de aprobación del agente (`askFirst`: en *Ask* siempre, en *Auto* sólo los sensibles);
  * - cada llamada que cambia el dibujo es un paso de deshacer, y las de lectura no agregan ninguno;
  * - de a una llamada por vez (cola), y ninguna mientras corre un turno del agente o espera una aprobación;
  * - no ve ni cambia las cajas de contexto ni la conversación del agente, y lo que devuelve no lleva keys.
@@ -32,7 +33,7 @@ export interface ScriptCallResult {
   ids: string[]
   /** Advertencias de la geometría de lo creado o cambiado, una por línea. */
   warnings: string[]
-  /** PNG de la vista (data URL), sólo en `capture_view`. */
+  /** Imagen (data URL): la vista en `capture_view`, el render en `render_preview`. */
   image?: string
 }
 
@@ -53,7 +54,7 @@ export interface ScriptingDeps {
   /** Modo de aprobación del agente (*Ask* o *Auto*). */
   mode(): ApplyMode
   /** Pide el OK del usuario para un lote (la tarjeta del panel del agente). */
-  approve(script: string): Promise<boolean>
+  approve(script: string, what?: Proposal): Promise<boolean>
   /** Por qué no puede correr ahora (un turno del agente, una aprobación pendiente) o null. */
   busy(): string | null
   /**
@@ -153,9 +154,7 @@ export function createScriptingApi(deps: ScriptingDeps): CotaApi {
     const why = deps.busy()
     if (why) return failed(why)
     const host = deps.host()
-    // `run_commands` y `set_params` cambian el dibujo por comandos: en *Ask* (o con un comando sensible) piden el OK.
-    const script = toolScript(tool, args, host.doc)
-    if (script !== null && needsApproval(script, deps.mode(), host) && !(await deps.approve(script))) return failed(SCRIPT_REJECTED)
+    if (await askFirst(tool, args, deps.mode(), host, (text, what) => (what ? deps.approve(text, what) : deps.approve(text)))) return failed(SCRIPT_REJECTED)
     try {
       return toResult(tool, await runTool(host, tool, args), host)
     } catch (err) {

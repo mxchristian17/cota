@@ -1,28 +1,55 @@
 import type { DocumentModel } from '../../core/document/DocumentModel'
 import type { RenderCamera, RenderSetup } from '../../core/render/setup'
-import { lastRenderEdit, RENDER_IDLE, type RenderStatus } from '../../store/render'
+import { lastRenderEdit, RENDER_IDLE, type RenderEditKind, type RenderStatus } from '../../store/render'
 import { onSolidsChanged } from '../csg'
 import { deviceBudget, finalSize } from './budget'
-import { backdropCovers, backdropFor, sameBackdrop, type Backdrop } from './backdrop'
+import { backdropCovers, backdropFor, backdropsFor, sameBackdrop, type Backdrop } from './backdrop'
 import { closeAll } from './build'
 import { defaultCamera, engineCamera, orbitOf, orbitPosition, type Orbit, type P3 } from './camera'
-import { needsDetail, prepareScene, SceneTooBig, toDrawing, toRender } from './convert'
+import { needsDetail, prepareScene, sceneSpace, SceneTooBig, toDrawing, toRender, type SceneSpace } from './convert'
+import { environmentKey } from './environment'
 import { encodeExr } from './exr'
-import { limitImages, loadImages } from './images'
-import { PickView } from './pickView'
+import { limitImages, loadImages, loadSky } from './images'
 import { Preparer } from './preparer'
 import type { EngineCamera, EngineEvents, EngineProgress, RenderEngine, RenderScene } from './types'
 
 export interface SessionHost {
   doc(): DocumentModel
+  /** La escena como se está mostrando: la del dibujo, o la de un cuadro de su animación. */
+  setup(): RenderSetup
   status(): RenderStatus
   setStatus(patch: Partial<RenderStatus>): void
   /** Cambia la cámara guardada en el dibujo. */
   saveCamera(c: RenderCamera): void
-  pick(id: string | null, remove: boolean): void
-  pickMany(ids: string[], remove: boolean): void
+  /** La primera pieza que toca un rayo, en coordenadas del dibujo. */
+  cast(origin: P3, dir: P3): { id: string; point: P3 } | null
+  /** ¿La vista previa sigue sola los cambios? Si no, se avisa que quedó vieja. */
+  auto(): boolean
+  setStale(on: boolean): void
   notify(message: string): void
 }
+
+/** Una animación por renderizar: qué hay en cada cuadro y cómo llevar el dibujo ahí. */
+export interface FilmJob {
+  times: number[]
+  size: { width: number; height: number }
+  samples: number
+  /** Segundos de cálculo después de los que un cuadro se da por terminado como esté. */
+  limit?: number
+  transparent: boolean
+  /** La escena en un instante, sin mover nada. */
+  setupAt(t: number): RenderSetup
+  /** Dónde están las piezas en un instante: igual texto, igual lugar. */
+  poseAt(t: number): string
+  /** Mueve las piezas a un instante y espera su geometría. */
+  show(t: number): Promise<void>
+  add(canvas: HTMLCanvasElement): Promise<void>
+}
+
+/** Una animación que va a tardar más que esto se confirma después del primer cuadro (s). */
+const ASK_AFTER = 60
+/** Cuadros que se miran para saber cuánto lugar ocupan las piezas al moverse. */
+const SPACE_SAMPLES = 13
 
 /** La vista previa limpia el ruido y muestra la imagen en cada parada: enseguida, y después cada vez mejor. */
 const LIVE_PASSES = [8, 32, 128]
@@ -43,17 +70,21 @@ async function createEngine(events: EngineEvents, skipGpu: boolean, texture: num
 }
 
 /**
- * Lo que pasa mientras la vista de render está abierta: arma la escena desde el dibujo, elige el motor, muestra la vista
- * previa, sigue los cambios y saca la imagen final. Sin React: la interfaz lee `RenderStatus`.
+ * Una imagen del dibujo, desde que se la pide: elige el motor, arma la escena, muestra la vista previa y saca la imagen
+ * final. Los cambios del dibujo la dejan vieja hasta que se la actualiza (o la siguen solos). Sin React: la interfaz lee
+ * `RenderStatus`.
  */
 export class RenderSession {
-  readonly picker: PickView
   scene: RenderScene | null = null
   private engine: RenderEngine | null = null
   private box: HTMLElement | null = null
   private rev = -1
+  /** Cambios del dibujo que la imagen todavía no tiene. */
+  private readonly pending = new Set<RenderEditKind>()
   private raf = 0
   private pass = 0
+  /** Cámara que tiene el motor. */
+  private sent = ''
   private disposed = false
   private building = 0
   private drop: Backdrop | null = null
@@ -64,6 +95,8 @@ export class RenderSession {
   /** Hay una escena preparándose; llegaron sólidos que no tiene. */
   private preparing = false
   private outdated = false
+  /** Con qué luz de entorno está hecha la escena. */
+  private lit = ''
   /** Cámara de un gesto en curso, todavía sin guardar. */
   private moving: RenderCamera | null = null
   private readonly budget = deviceBudget()
@@ -72,11 +105,12 @@ export class RenderSession {
   private force = false
   /** Última imagen limpia: tapa el grano mientras la vista previa sigue mejorando. */
   private readonly still = document.createElement('canvas')
+  /** Animación en curso: terminó un cuadro (false = no va a terminar), y si se pidió parar. */
+  private film: { stop: boolean; frame: ((ok: boolean) => void) | null; go: ((ok: boolean) => void) | null; first: number; limit?: number } | null = null
 
   constructor(private readonly host: SessionHost) {
     host.setStatus(RENDER_IDLE)
     limitImages(this.budget.image)
-    this.picker = new PickView({ pick: host.pick, pickMany: host.pickMany })
     // El núcleo exacto termina después: ahí las curvas dejan de ser facetas.
     this.offSolids = onSolidsChanged(({ background }) => {
       // Lo de los ratos libres afina piezas que ya se ven bien: no justifica empezar de nuevo.
@@ -90,20 +124,21 @@ export class RenderSession {
    */
   private solidsArrived(): void {
     this.outdated = true
-    if (this.preparing) return
+    if (this.preparing || this.host.status().mode !== 'live') return
     clearTimeout(this.solidsTimer)
     this.solidsTimer = setTimeout(() => {
-      if (this.outdated && !this.preparing) void this.rebuild()
+      // Una animación que empezó mientras tanto no se corta: arma su propia escena.
+      if (this.outdated && !this.preparing && !this.film) void this.rebuild()
     }, 400)
   }
 
-  /** Empieza a mostrar la imagen dentro de `box`. */
-  async start(box: HTMLElement): Promise<void> {
+  /** Empieza a mostrar la imagen dentro de `box`; con `idle`, sólo deja el motor listo. */
+  async start(box: HTMLElement, idle = false): Promise<void> {
     this.box = box
-    await this.boot()
+    await this.boot(idle)
   }
 
-  private async boot(): Promise<void> {
+  private async boot(idle = false): Promise<void> {
     this.host.setStatus({ stage: 'loading', message: null })
     const mine: { engine: RenderEngine | null } = { engine: null }
     const events: EngineEvents = {
@@ -127,7 +162,8 @@ export class RenderSession {
     this.still.hidden = true
     this.box?.replaceChildren(engine.canvas, this.still)
     this.host.setStatus({ engine: engine.kind, unsupported: engine.unsupported })
-    await this.rebuild()
+    if (idle) this.pending.add('scene')
+    else await this.rebuild()
     if (!this.raf) this.loop()
   }
 
@@ -136,16 +172,22 @@ export class RenderSession {
     const broken = this.engine
     this.engine = null
     if (broken) closeAll([() => broken.dispose()])
+    // Lo que se haya hecho de la animación se conserva: la cierra quien la pidió.
+    const filming = !!this.film
+    this.stopFilm()
     if (wasGpu && !this.disposed) {
       // Se perdió la GPU o el motor no anda en este equipo: sigue el de respaldo.
       this.gpuFailed = true
-      this.host.setStatus({ mode: 'live' })
-      void this.boot()
+      if (!filming) this.host.setStatus({ mode: 'live' })
+      void this.boot(filming)
     } else this.host.setStatus({ stage: 'error', message })
   }
 
   private onProgress(p: EngineProgress): void {
-    const { mode } = this.host.status()
+    const { mode, film } = this.host.status()
+    if (mode === 'film') return this.onFilmProgress(p)
+    // Un video terminado queda a la vista: lo que el motor siga contando no es suyo.
+    if (film && mode === 'result') return
     if (p.stage === 'done') {
       if (mode === 'final') {
         this.host.setStatus({ mode: 'result', stage: 'done', samples: p.samples, seconds: (performance.now() - this.started) / 1000 })
@@ -175,7 +217,7 @@ export class RenderSession {
   }
 
   private setup(): RenderSetup {
-    return this.host.doc().renderSetup
+    return this.host.setup()
   }
 
   private aspect(): number {
@@ -210,6 +252,7 @@ export class RenderSession {
   }
 
   private live(): void {
+    if (this.host.status().film) this.host.setStatus({ film: null })
     this.pass = 0
     this.still.hidden = true
     this.engine?.setTarget(LIVE_PASSES[0], true)
@@ -226,16 +269,17 @@ export class RenderSession {
     const turn = ++this.building
     const doc = this.host.doc()
     this.rev = doc.revision
-    const setup = doc.renderSetup
+    this.pending.clear()
+    this.host.setStale(false)
+    const setup = this.setup()
     const stale = (): boolean => turn !== this.building || this.disposed || !this.engine
     this.preparing = true
     this.outdated = false
-    const scene = await this.prepare(doc, stale)
+    const scene = await this.prepare(doc, setup, stale)
     if (turn === this.building) this.preparing = false
     if (this.outdated && !this.preparing) this.solidsArrived()
     if (!scene || stale()) return
     this.scene = scene
-    this.picker.setScene(scene)
     this.engine.canvas.hidden = !scene.parts.length
     if (!scene.parts.length) {
       this.still.hidden = true
@@ -244,29 +288,28 @@ export class RenderSession {
     this.live()
     this.engine.setSize(...this.liveSize())
     const cam = this.engineCam()
+    this.sent = JSON.stringify(cam)
     this.drop = this.backdrop(cam)
-    // La vista para elegir y el motor cargan cada uno en su cuadro: juntos trababan la página.
-    await new Promise((next) => setTimeout(next))
-    if (stale()) return
     await this.engine.setScene(scene, setup, cam)
   }
 
   /** La escena lista para el motor, con sus texturas y su cielo; null si dejó de hacer falta o no se pudo. */
-  private async prepare(doc: DocumentModel, stale: () => boolean): Promise<RenderScene | null> {
+  private async prepare(doc: DocumentModel, setup: RenderSetup, stale: () => boolean, space?: SceneSpace): Promise<RenderScene | null> {
     let shown = -1
     const say = (part: number): void => {
       // De a un punto: con miles de piezas, avisar cada una costaba más que prepararlas.
       const percent = Math.round(part * 100)
-      if (percent === shown || stale()) return
+      if (percent === shown || stale() || (this.film && this.film.first)) return
       shown = percent
       this.host.setStatus({ stage: 'preparing', prepared: percent / 100 })
     }
     say(0)
     try {
-      const scene = await prepareScene(doc, { budget: this.budget, preparer: this.preparer, progress: say, stale, force: this.force, shared: this.engine?.kind === 'webgpu' })
+      const scene = await prepareScene(doc, { budget: this.budget, preparer: this.preparer, progress: say, stale, force: this.force, shared: this.engine?.kind === 'webgpu', setup, space })
       if (!scene) return null
       scene.images = await loadImages(doc)
-      scene.prepared = await this.preparer.all(scene.materials.values(), scene.images, doc.renderSetup)
+      scene.prepared = await this.preparer.all(scene.materials.values(), scene.images, setup, () => loadSky(doc))
+      this.lit = environmentKey(setup)
       say(1)
       return scene
     } catch (err) {
@@ -283,44 +326,87 @@ export class RenderSession {
     void this.rebuild()
   }
 
-  /** El dibujo cambió: rehace sólo lo necesario. */
+  /**
+   * El dibujo cambió. La cámara y el revelado se siguen siempre; lo demás, sólo si se pidió seguirlo. Una imagen final
+   * (en curso o terminada) no se toca: queda vieja.
+   */
   sync(): void {
     const doc = this.host.doc()
-    if (doc.revision === this.rev || !this.engine) return
+    if (doc.revision === this.rev || !this.engine || this.film) return
     const edit = lastRenderEdit()
     const kind = edit && edit.from === this.rev && edit.to === doc.revision ? edit.kind : 'scene'
     this.rev = doc.revision
-    const s = this.scene
-    if (kind === 'scene' || !s?.parts.length) return void this.rebuild()
-    if (kind === 'camera') return
-    if (kind === 'output') {
-      this.live()
-      this.engine.setSize(...this.liveSize())
-      return this.applyCamera()
-    }
-    const setup = this.setup()
-    if (kind === 'look') {
+    if (kind === 'look' && this.scene?.parts.length) {
       this.still.hidden = true
-      return this.engine.setLook(setup)
+      return this.engine.setLook(this.setup())
+    }
+    this.pending.add(kind)
+    const still = this.host.status().mode !== 'live'
+    if (!still && (this.host.auto() || kind === 'camera' || kind === 'output')) {
+      // Lo que ya estaba viejo sigue viejo: mover la cámara no trae de paso el cambio de un material.
+      return this.host.auto() ? this.update() : this.catchUp(kind)
+    }
+    this.host.setStale(true)
+  }
+
+  /** La animación muestra otro instante, o dejó de mostrarse. */
+  retime(): void {
+    if (!this.engine || this.film || !this.scene?.parts.length || this.host.status().mode !== 'live') return
+    const doc = this.host.doc()
+    if (doc.revision !== this.rev) this.pending.add('scene')
+    this.rev = doc.revision
+    if (environmentKey(this.setup()) !== this.lit) this.pending.add('light')
+    if (this.pending.size && !this.host.auto()) return this.host.setStale(true)
+    if (this.pending.size) return this.update()
+    this.engine.setLook(this.setup())
+    if (JSON.stringify(this.engineCam()) !== this.sent) this.catchUp('camera')
+  }
+
+  /** Pone la imagen al día con el dibujo. */
+  update(): void {
+    if (!this.engine) return
+    const kinds = [...this.pending]
+    this.live()
+    this.host.setStale(false)
+    if (!this.scene?.parts.length || this.outdated || kinds.includes('scene')) return void this.rebuild()
+    if (!kinds.length) return this.applyCamera()
+    for (const k of kinds) this.catchUp(k)
+  }
+
+  /** Aplica una clase de cambio, rehaciendo sólo lo necesario. */
+  private catchUp(kind: RenderEditKind): void {
+    this.pending.delete(kind)
+    const s = this.scene
+    if (!this.engine || !s?.parts.length) return
+    const setup = this.setup()
+    const rev = this.rev
+    const current = (): boolean => !this.disposed && this.scene === s && this.rev === rev
+    if (kind === 'camera' || kind === 'output') {
+      // La cámara que se movió sobre la imagen ya está puesta: guardarla no empieza de nuevo.
+      if (this.moving || (kind === 'camera' && JSON.stringify(this.engineCam()) === this.sent)) return
+      this.live()
+      if (kind === 'output') this.engine.setSize(...this.liveSize())
+      this.applyCamera(true)
+      if (this.coarse()) void this.rebuild()
+      return
     }
     this.live()
     if (kind === 'light') {
-      const rev = this.rev
-      void this.preparer.all(s.materials.values(), s.images, setup).then((prepared) => {
-        if (this.disposed || this.scene !== s || this.rev !== rev) return
+      void this.preparer.all(s.materials.values(), s.images, setup, () => loadSky(this.host.doc())).then((prepared) => {
+        if (!current()) return
         s.prepared = prepared
+        this.lit = environmentKey(setup)
         this.engine?.updateLighting(setup, prepared)
       }, () => {})
       return
     }
     // Valores de los materiales: las piezas siguen usando los mismos.
+    const doc = this.host.doc()
     for (const m of doc.materials) if (s.materials.has(m.id)) s.materials.set(m.id, m)
-    this.picker.setColors(s)
-    const rev = this.rev
     void loadImages(doc)
-      .then(async (images) => ({ images, prepared: await this.preparer.all(s.materials.values(), images, setup) }))
+      .then(async (images) => ({ images, prepared: await this.preparer.all(s.materials.values(), images, setup, () => loadSky(doc)) }))
       .then((ready) => {
-        if (this.disposed || this.scene !== s || this.rev !== rev) return
+        if (!current()) return
         Object.assign(s, ready)
         this.engine?.updateMaterials(s)
       }, () => {})
@@ -339,6 +425,7 @@ export class RenderSession {
   private applyCamera(end = false): void {
     if (!this.engine || !this.scene?.parts.length) return
     const cam = this.engineCam()
+    this.sent = JSON.stringify(cam)
     // El telón queda siempre detrás y tapando el cuadro. Durante el gesto se rearma sólo si no alcanza; al soltar, si no es el justo.
     const setup = this.setup()
     if (this.drop && (this.moving && !end ? !backdropCovers(this.drop, this.scene.bounds, cam, this.aspect()) : !sameBackdrop(this.drop, this.backdrop(cam)))) {
@@ -365,14 +452,6 @@ export class RenderSession {
     if (end) this.commitCamera()
   }
 
-  setCamera(patch: Partial<RenderCamera>): void {
-    if (!this.scene) return
-    this.moving = { ...this.camera(), ...patch }
-    this.live()
-    this.applyCamera(true)
-    this.commitCamera()
-  }
-
   private commitCamera(): void {
     const c = this.moving
     this.moving = null
@@ -384,18 +463,6 @@ export class RenderSession {
   /** ¿Desde esta cámara se nota algo que la escena no tiene? */
   private coarse(): boolean {
     return !!this.scene?.parts.length && needsDetail(this.scene, this.setup(), this.budget)
-  }
-
-  /** La cámara pasa a ver lo mismo que la vista del modelo. */
-  useModelView(): void {
-    const v = this.picker.getView()
-    if (!v || !this.scene) return
-    this.fitCamera(v.az, v.el)
-  }
-
-  /** Toda la escena en cuadro, desde un ángulo (o el actual). */
-  fitCamera(az = this.orbit().az, el = this.orbit().el): void {
-    if (this.scene) this.setCamera({ ...defaultCamera(this.scene, this.aspect(), this.camera().focalLength, az, el), focus: undefined })
   }
 
   viewHeight(): number {
@@ -416,14 +483,11 @@ export class RenderSession {
     const t = Math.tan((e.fov * Math.PI) / 360)
     const x = (2 * u - 1) * t * this.aspect()
     const y = (1 - 2 * v + 2 * e.shiftY) * t
-    return this.picker.cast(e.position, [fx + right[0] * x + up[0] * y, fy + right[1] * x + up[1] * y, fz + right[2] * x + up[2] * y])
-  }
-
-  focusAt(u: number, v: number): boolean {
-    const h = this.pieceAt(u, v)
-    if (!h || !this.scene) return false
-    this.setCamera({ focus: toDrawing(this.scene, h.point) })
-    return true
+    const dir = [fx + right[0] * x + up[0] * y, fy + right[1] * x + up[1] * y, fz + right[2] * x + up[2] * y]
+    const { scene } = this
+    const at = toDrawing(scene, e.position)
+    const to = toDrawing(scene, [0, 1, 2].map((i) => e.position[i] + dir[i]) as P3)
+    return this.host.cast(at, [to[0] - at[0], to[1] - at[1], to[2] - at[2]])
   }
 
   // --- Imagen -----------------------------------------------------------------------------------------
@@ -433,14 +497,15 @@ export class RenderSession {
     this.host.setStatus({ paused: on })
   }
 
-  /** Calcula la imagen al tamaño final. Cualquier cambio del dibujo o de la cámara vuelve a la vista previa. */
+  /** Calcula la imagen al tamaño final, con el dibujo como está. Sólo mover la cámara desde la imagen la corta. */
   async renderFinal(): Promise<void> {
-    if (this.coarse()) await this.rebuild()
+    // Con la imagen del dibujo de ahora, no la de la última vista previa.
+    if (!this.scene || this.pending.size || this.coarse()) await this.rebuild()
     if (!this.engine || !this.scene?.parts.length) return
     const s = this.setup()
     this.still.hidden = true
     this.started = performance.now()
-    this.host.setStatus({ mode: 'final', stage: 'rendering', samples: 0, maxSamples: s.samples, seconds: 0, paused: false })
+    this.host.setStatus({ mode: 'final', film: null, stage: 'rendering', samples: 0, maxSamples: s.samples, seconds: 0, paused: false })
     this.engine.pause(false)
     const [w, h] = finalSize(s.width, s.height, this.budget)
     if (w !== s.width) this.host.notify(`This device renders up to ${w} × ${h}.`)
@@ -450,8 +515,155 @@ export class RenderSession {
   }
 
   backToPreview(): void {
+    if (this.pending.size) return this.update()
     this.live()
     this.applyCamera()
+  }
+
+  // --- Animación --------------------------------------------------------------------------------------
+
+  private onFilmProgress(p: EngineProgress): void {
+    const f = this.film
+    if (!f?.frame) return
+    if (p.stage === 'done' || (f.limit && f.first && p.samples && performance.now() - f.first > 1000 * f.limit)) {
+      const { frame } = f
+      f.frame = null
+      return frame(true)
+    }
+    if (p.samples && !f.first) f.first = performance.now()
+    const s = this.host.status()
+    if (s.stage !== p.stage || s.samples !== p.samples) this.host.setStatus({ stage: p.stage, samples: p.samples })
+  }
+
+  /** Deja de renderizar la animación: los cuadros terminados quedan. */
+  stopFilm(): void {
+    const f = this.film
+    if (!f) return
+    f.stop = true
+    f.frame?.(false)
+    f.go?.(false)
+  }
+  /** Sigue, después de ver cuánto va a tardar. */
+  continueFilm(): void {
+    this.film?.go?.(true)
+  }
+
+  /**
+   * Renderiza una animación cuadro por cuadro, rehaciendo sólo lo que cambia. Devuelve cuántos cuadros terminó: menos
+   * que los pedidos si se la detuvo o la placa de video falló. null = no había nada para mostrar.
+   */
+  async renderFilm(job: FilmJob): Promise<number | null> {
+    if (!this.engine || this.film) return null
+    const f = (this.film = { stop: false, frame: null as ((ok: boolean) => void) | null, go: null as ((ok: boolean) => void) | null, first: 0, limit: job.limit })
+    const turn = ++this.building
+    const gone = (): boolean => f.stop || this.disposed || !this.engine || turn !== this.building
+    const { size, times } = job
+    const at = (t: number): RenderSetup => ({ ...job.setupAt(t), ...size, samples: job.samples, transparent: job.transparent })
+    const aspect = size.width / size.height
+    const doc = this.host.doc()
+    const say = (done: number, left: number | null, ask = false): void => this.host.setStatus({ film: { done, total: times.length, left, ask } })
+    this.host.setStale(false)
+    this.host.setStatus({ mode: 'film', stage: 'preparing', prepared: 0, samples: 0, maxSamples: job.samples, seconds: 0, paused: false, message: null })
+    say(0, null)
+    const awake = await navigator.wakeLock?.request('screen').catch(() => null)
+    const canvas = document.createElement('canvas')
+    canvas.width = size.width
+    canvas.height = size.height
+    const q = canvas.getContext('2d')!
+    let done = 0
+    try {
+      const moves = new Set(times.map(job.poseAt)).size > 1
+      const space = moves ? await this.filmSpace(job, gone) : undefined
+      let [pose, look, drops, spent] = ['', '', null as Backdrop[] | null, 0]
+      this.scene = null
+      for (const [i, t] of times.entries()) {
+        const from = performance.now()
+        if (i === 0 || moves) await job.show(t)
+        if (gone()) break
+        const setup = at(t)
+        const now = job.poseAt(t)
+        let fresh = !this.scene || now !== pose || needsDetail(this.scene, setup, this.budget)
+        if (fresh) {
+          this.scene = await this.prepare(doc, setup, gone, space)
+          if (!this.scene || gone()) break
+          if (!this.scene.parts.length) {
+            this.host.setStatus({ stage: 'empty' })
+            return null
+          }
+        }
+        pose = now
+        const s = this.scene!
+        const cam = engineCamera(setup.camera ?? defaultCamera(s, aspect), setup, s, aspect)
+        if (setup.backdrop === 'cyclorama') {
+          drops ??= backdropsFor(s.bounds, times.map((x) => {
+            const o = at(x)
+            return engineCamera(o.camera ?? defaultCamera(s, aspect), o, s, aspect)
+          }), aspect)
+          fresh ||= !sameBackdrop(s.drop ?? null, drops[i])
+          s.drop = drops[i]
+        }
+        if (environmentKey(setup) !== this.lit) {
+          s.prepared = await this.preparer.all(s.materials.values(), s.images, setup, () => loadSky(doc))
+          this.lit = environmentKey(setup)
+          if (gone()) break
+          if (!fresh) this.engine!.updateLighting(setup, s.prepared)
+        }
+        if (i === 0) {
+          this.still.hidden = true
+          this.engine!.canvas.hidden = false
+          this.engine!.pause(false)
+          this.engine!.setSize(size.width, size.height)
+          this.engine!.setTarget(job.samples, setup.denoise)
+        }
+        const seen = `${setup.exposure}|${setup.toneMapping}`
+        if (fresh) await this.engine!.setScene(s, setup, cam)
+        else {
+          if (seen !== look) this.engine!.setLook(setup)
+          this.engine!.setCamera(cam)
+        }
+        look = seen
+        if (gone()) break
+        const ready = performance.now()
+        f.first = 0
+        if (!(await new Promise<boolean>((r) => (f.frame = r)))) break
+        if (gone()) break
+        const px = await this.engine!.readPixels()
+        q.putImageData(new ImageData(px.data as Uint8ClampedArray<ArrayBuffer>, px.width, px.height), 0, 0)
+        await job.add(canvas)
+        done++
+        // El primer cuadro carga además el motor: se cuentan sus rayos (desde que llegó el primero), y armar la escena sólo si se rearma en cada uno.
+        const took = i ? (performance.now() - from) / 1000 : ((performance.now() - (f.first || ready)) / 1000) * (f.first ? job.samples / Math.max(1, job.samples - 1) : 1)
+        spent += i ? took : 0
+        const each = i ? spent / i : took + (moves || new Set(drops?.map((d) => d.heading)).size > 1 ? (ready - from) / 1000 : 0)
+        const left = each * (times.length - done)
+        say(done, left)
+        if (i > 0 || left < ASK_AFTER) continue
+        say(done, left, true)
+        const go = await new Promise<boolean>((r) => (f.go = r))
+        f.go = null
+        if (!go) break
+        say(done, left)
+      }
+      return done
+    } finally {
+      this.film = null
+      this.pending.add('scene')
+      this.engine?.pause(true)
+      void awake?.release().catch(() => {})
+    }
+  }
+
+  /** Lo que ocupan las piezas a lo largo de la animación: el piso y la luz quedan quietos aunque se muevan. */
+  private async filmSpace(job: FilmJob, gone: () => boolean): Promise<SceneSpace | undefined> {
+    const n = Math.min(SPACE_SAMPLES, job.times.length)
+    let all: SceneSpace | undefined
+    for (let i = 0; i < n && !gone(); i++) {
+      await job.show(job.times[Math.round((i * (job.times.length - 1)) / Math.max(1, n - 1))])
+      const s = sceneSpace(this.host.doc())
+      if (!s) continue
+      all = all ? { min: all.min.map((v, k) => Math.min(v, s.min[k])) as P3, max: all.max.map((v, k) => Math.max(v, s.max[k])) as P3 } : s
+    }
+    return all
   }
 
   async png(): Promise<Blob | null> {
@@ -470,11 +682,12 @@ export class RenderSession {
 
   dispose(): void {
     this.disposed = true
+    this.stopFilm()
     cancelAnimationFrame(this.raf)
     clearTimeout(this.solidsTimer)
     const e = this.engine
     this.engine = null
     this.scene = null
-    closeAll([this.offSolids, () => e?.dispose(), () => this.picker.dispose(), () => this.preparer.dispose()])
+    closeAll([this.offSolids, () => e?.dispose(), () => this.preparer.dispose()])
   }
 }

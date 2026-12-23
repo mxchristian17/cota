@@ -6,7 +6,7 @@ import { libraryItem, MATERIAL_LIBRARY } from '../../materials/library'
 export const renderCommand: Command = {
   name: 'RENDER',
   aliases: ['RR'],
-  description: 'Render view: photorealistic image of the model with materials, light and camera; it runs on your computer',
+  description: 'Render view: photorealistic image or animation of the model with materials, lights, cameras and HDRI environments; it runs on your computer',
   async run(ctx) {
     if (!ctx.app.renderView) return ctx.print('The render view needs the drawing window.')
     ctx.app.renderView()

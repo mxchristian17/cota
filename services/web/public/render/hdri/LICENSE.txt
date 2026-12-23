@@ -1,0 +1,10 @@
+The environments in this folder are photographs from Poly Haven (https://polyhaven.com), by Greg Zaal, released as CC0
+(public domain). They were reduced to 1024 x 512 and repacked by Cota.
+
+interior   https://polyhaven.com/a/hotel_room
+studio     https://polyhaven.com/a/studio_small_01 (probable original)
+garden     https://polyhaven.com/a/ninomaru_teien
+morning    https://polyhaven.com/a/spruit_sunrise
+sunset     https://polyhaven.com/a/venice_sunset
+overcast   https://polyhaven.com/a/portland_landing_pad
+night      https://polyhaven.com/a/moonless_golf (probable original)

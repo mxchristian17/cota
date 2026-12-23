@@ -1096,6 +1096,10 @@ export interface DocumentData {
   views?: NamedView[]
   /** Materiales de render del dibujo. */
   materials?: import('../materials/types').MaterialDef[]
+  /** Mapas HDRI del render. */
+  environments?: import('../render/environments').EnvironmentImage[]
+  /** Bibliotecas de materiales propias. */
+  materialLibraries?: import('../materials/libraries').MaterialLibraryDef[]
   /** Luz, cámara e imagen del render. Se lee con `readSetup`. */
   render?: import('../render/setup').RenderSetup
   /** Imágenes que usan los materiales, por su clave (`data:` URL). */
@@ -1232,7 +1236,19 @@ export interface ExplodeTrack extends AnimTrackBase {
   keys: AnimKey[]
 }
 
-export type AnimTrack = JointTrack | OrbitTrack | ViewsTrack | ExplodeTrack
+/** Recorrido de cámara: pasa por cámaras del render (`id` de `SceneCamera`), con su lente, enfoque y exposición. */
+export interface CameraTrack extends AnimTrackBase {
+  kind: 'camera'
+  cameras: Array<{ t: number; camera: string }>
+}
+
+/** Pista de sol del render: rumbo (0 = +Y, 90 = +X) y altura, en grados. */
+export interface SunTrack extends AnimTrackBase {
+  kind: 'sun'
+  sun: Array<{ t: number; azimuth: number; elevation: number }>
+}
+
+export type AnimTrack = JointTrack | OrbitTrack | ViewsTrack | ExplodeTrack | CameraTrack | SunTrack
 
 /** Animación guardada en el dibujo: duración en segundos, cuadros por segundo y pistas. */
 export interface AnimationDef {

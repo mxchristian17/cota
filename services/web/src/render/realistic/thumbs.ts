@@ -10,7 +10,7 @@ import { tangents } from './uv'
 const SIZE = 112
 const READY = new Set<string>(ready)
 
-const looks = (def: MaterialDef): string => JSON.stringify({ ...def, id: undefined, name: undefined, category: undefined })
+const looks = (def: MaterialDef): string => JSON.stringify({ ...def, id: undefined, name: undefined, category: undefined, group: undefined })
 /** Nombre corto del aspecto de un material: es el del archivo de su muestra ya dibujada. */
 export function thumbId(def: MaterialDef): string {
   let [a, b] = [2166136261, 5381]

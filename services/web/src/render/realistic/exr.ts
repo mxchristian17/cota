@@ -48,6 +48,17 @@ export function encodeExr(img: { width: number; height: number; data: Float32Arr
 
 const f32 = new Float32Array(1)
 const u32 = new Uint32Array(f32.buffer)
+const HALF = new Float32Array(65536)
+/** El número que representa uno de media precisión. */
+export function fromHalf(h: number): number {
+  if (!HALF[1]) for (let i = 1; i < 65536; i++) {
+    const [e, m] = [(i >> 10) & 31, i & 1023]
+    const v = e === 0 ? m * 2 ** -24 : e === 31 ? (m ? NaN : Infinity) : (1 + m / 1024) * 2 ** (e - 15)
+    HALF[i] = i & 0x8000 ? -v : v
+  }
+  return HALF[h]
+}
+
 /** Número de media precisión (16 bits) más cercano. */
 export function toHalf(x: number): number {
   if (Number.isNaN(x)) return 0

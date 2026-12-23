@@ -87,6 +87,9 @@ agent reads Cota's guide first (`read_doc` "intro") and works with scripts of co
 - To change an existing solid it reads its history with `describe_object` and changes one value with `set_params`
   (approved like a script, one undo step; fillets follow their edges); `pick_edges` gives the edge points for
   FILLETEDGE and CHAMFEREDGE. See [editing solids by parameters](guides/agent.md#editing-solids-by-parameters).
+- It can prepare a realistic picture: `get_render_scene`, `edit_render_scene`, `edit_materials` and `edit_animation`
+  arrange the scene, and `render_preview` returns a quick render to look at. `render_image` makes the final image or video
+  in the Render view and always asks you first. See [render, materials and animation](guides/agent.md#render-materials-and-animation).
 - The bridge does not offer `delegate` ([sub-agents](guides/agent.md#sub-agents) of the panel's agent): your agent
   has its own.
 

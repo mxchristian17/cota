@@ -307,6 +307,8 @@ drawing and export as a video. The panel stays open while you work.
    | Joint angle or offset | The value of a [joint](#joint), from its current value to +90° (or +10 units) by default. |
    | Camera orbit | The camera turns around the world Z axis, one full turn by default. |
    | Saved views | The camera goes through the views saved with `-VIEW Save`, in order. |
+   | Camera path | The camera goes through the cameras of the [render](#render) scene, with their lens, focus and exposure. |
+   | Sun | The direction and height of the sun of the render, for example from morning to evening. |
    | Exploded view | 0 = assembled, 1 = each top-level component moved away from the assembly center by its own distance to it. |
 
    Each track has keys `t:value` (seconds and degrees or units, for example `0:0, 1:120, 2:90`), **Linear** or
@@ -327,6 +329,7 @@ drawing and export as a video. The panel stays open while you work.
 - The video shows the model without the grid or the selection. Texts and dimensions are not drawn in it.
 - In WebM, a frame that takes longer than 1/fps to draw stays on screen longer, and the message at the end says so.
   GIF timing is always exact. If the browser cannot record WebM, the panel says so and offers GIF.
+- To export it with the quality of the render, use **Render animation** in the [render view](../guides/rendering.md#animation).
 - Animations are saved in the `.cota` drawing. `EXPORT` (DXF, DWG, STEP, OBJ) does not write them and says so.
 
 ## -ANIMATE
@@ -344,7 +347,7 @@ Animations in the command line, for scripts and the keyboard.
 | Option | What it does |
 | --- | --- |
 | `New` | Name, duration and frames per second of a new animation. |
-| `Track` | Adds a track to an animation: `Track type [Joint/Orbit/Views/Explode]`. For a joint: its name, `Value [Angle/Offset]`, start and end values (or `Keys` with `0:0, 2:90, 4:0`), `Easing [Linear/Smooth]` and `Repeat [None/Loop/Pingpong]`. `Views` asks for the view names in order (<kbd>Enter</kbd> = all). `Orbit` and `Explode` ask for the start and end (360° and 1 by default). |
+| `Track` | Adds a track to an animation: `Track type [Joint/Orbit/Views/Explode/Camera/Sun]`. For a joint: its name, `Value [Angle/Offset]`, start and end values (or `Keys` with `0:0, 2:90, 4:0`), `Easing [Linear/Smooth]` and `Repeat [None/Loop/Pingpong]`. `Views` asks for the view names in order (<kbd>Enter</kbd> = all). `Orbit` and `Explode` ask for the start and end (360° and 1 by default). `Camera` asks for the cameras of the render scene in order (<kbd>Enter</kbd> = all), and `Sun` for its moments as `seconds:azimuth/elevation` (`0:90/5, 4:180/60`). |
 | `Edit` | `[Name/Duration/Fps]` of an animation. |
 | `DElete` | `[Animation/Track]`. |
 | `List` | Each animation with its tracks and keys. |
@@ -364,15 +367,15 @@ Each change to an animation is one undo step.
 
 ## RENDER
 
-Opens the render view: a photorealistic image of the model, with its materials, light and camera. It is calculated on
-your own computer.
+Opens the render view: arrange materials, cameras, lights and the environment on the model, and turn it into a
+photorealistic image or animation. It is calculated on your own computer.
 
 **Aliases** `RR` · **Menu** Insert › Render
 
 **Notes**
 
 - Also the **Render** button of the top bar and the **Render** tab next to **Model**.
-- The [rendering guide](../guides/rendering.md) explains the view, the materials, the light and the final image.
+- The [rendering guide](../guides/rendering.md) explains the view, the materials, the light, the final image and the animation.
 
 ## MATERIALS
 

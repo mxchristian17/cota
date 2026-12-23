@@ -29,9 +29,18 @@ export const PERSP_NEAR_RATIO = 1e-3
 /** Far de la perspectiva: lejos de todo dibujo (no cambia la precisión, que depende del near). */
 export const PERSP_FAR_MIN = 1_000_000
 
+/** Campo de visión vertical en grados; `level` = mira a nivel, con la lente corrida (verticales derechas). */
+export interface Lens {
+  fov: number
+  level: boolean
+}
+
+/** Campo de visión de la perspectiva del modelo, en grados. */
+const DEFAULT_FOV = 50
+
 export class CameraController {
   readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100000, 100000)
-  readonly persp = new THREE.PerspectiveCamera(50, 1, 0.1, 1_000_000)
+  readonly persp = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.1, 1_000_000)
   mode: CameraMode = 'ortho'
   readonly target = new THREE.Vector3(0, 0, 0)
   radius = 200
@@ -99,6 +108,14 @@ export class CameraController {
   }
 
   private readonly ndcScratch = new THREE.Vector3()
+
+  /** Lente de una cámara de render, o null = la de siempre. */
+  private lens: Lens | null = null
+  setLens(lens: Lens | null): void {
+    this.lens = lens
+    this.persp.fov = lens?.fov ?? DEFAULT_FOV
+    this.update()
+  }
 
   /** Proyecta un punto de mundo a píxeles del canvas (origen arriba-izquierda). null si queda detrás. */
   project(v: THREE.Vector3): [number, number] | null {
@@ -352,6 +369,14 @@ export class CameraController {
     for (const cam of [this.persp, this.ortho]) {
       if (f) cam.setViewOffset(f.fullWidth, f.fullHeight, f.offsetX, f.offsetY, this.width, this.height)
       else if (cam.view?.enabled) cam.clearViewOffset()
+    }
+    if (this.lens?.level) {
+      // Verticales derechas: la cámara mira a nivel y la lente se corre hasta que el objetivo quede en el centro.
+      const flat = Math.hypot(this.target.x - eye.x, this.target.y - eye.y)
+      const m = this.persp.projectionMatrix
+      this.persp.lookAt(this.target.x, this.target.y, eye.z)
+      m.elements[9] += (m.elements[5] * (this.target.z - eye.z)) / Math.max(flat, 1e-9)
+      this.persp.projectionMatrixInverse.copy(m).invert()
     }
   }
 

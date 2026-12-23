@@ -2,8 +2,10 @@ import { callModel, type ChatMessage, type ProviderConfig, type ToolCall, type T
 import { AGENT_TOOLS, DELEGATE, modelPart, runTool, toolScript, type AgentHost, type ToolDef, type ToolResult } from './tools'
 import { SYSTEM_PROMPT } from './systemPrompt'
 import { checkEntities, type GeometryWarning } from './checks'
+import { validateArgs } from './validate'
 import { classifyError, loopError, type AgentError } from './errors'
 import { scriptPolicy } from './policy'
+import { sceneProposal, type Proposal } from './sceneTools'
 import type { Scheduler } from './scheduler'
 import type { SubagentRunner, SubEvent } from './subagents'
 
@@ -23,8 +25,11 @@ export interface TurnOptions {
   cfg: ProviderConfig
   host: AgentHost
   mode: ApplyMode
-  /** Pide aprobación de un lote (modo `ask`); false = rechazado. `from`: el sub-agente que lo pide. */
-  approve: (script: string, from?: string) => Promise<boolean>
+  /**
+   * Pide aprobación de un lote (modo `ask`); false = rechazado. `from`: el sub-agente que lo pide.
+   * `what`: no es un lote de comandos sino un cambio de la escena o una imagen final, y `script` lo describe.
+   */
+  approve: (script: string, from?: string, what?: Proposal) => Promise<boolean>
   onEvent?: (e: AgentEvent) => void
   signal?: AbortSignal
   /** Máximo de llamadas al modelo por turno: al llegar, el turno se pausa (`max_steps`) y se puede continuar. */
@@ -57,13 +62,29 @@ export interface TurnResult {
   warnings: GeometryWarning[]
 }
 
-const REJECTED = 'The user rejected this script. Do not run it again; ask what to change.'
+export const REJECTED = 'The user rejected this script. Do not run it again; ask what to change.'
+export const REJECTED_CHANGE = 'The user rejected this. Do not repeat it; ask what to change.'
 const STOPPED = 'Stopped by the user.'
 const NO_DELEGATE = 'delegate is not available here: sub-agents cannot delegate. Do this part yourself.'
 
 /** ¿El lote necesita el OK del usuario? En *Ask* siempre; en *Auto*, si tiene un comando sensible (`policy.ts`). */
 export const needsApproval = (script: string, mode: TurnOptions['mode'], host: AgentHost): boolean =>
   mode === 'ask' || scriptPolicy(script, host.commands()).approve.length > 0
+
+/**
+ * Pide el OK de una llamada si le hace falta: los lotes de comandos según `needsApproval`; los cambios de la escena, en
+ * *Ask*; una imagen final, siempre. Devuelve qué responderle al modelo si la persona dijo que no.
+ */
+export async function askFirst(name: string, args: Record<string, unknown>, mode: ApplyMode, host: AgentHost, approve: (text: string, what?: Proposal) => Promise<boolean>): Promise<string | null> {
+  // `run_commands` y `set_params` cambian el dibujo por comandos.
+  const script = toolScript(name, args, host.doc)
+  if (script !== null) return !needsApproval(script, mode, host) || (await approve(script)) ? null : REJECTED
+  // Con argumentos que no sirven no se pregunta: el error vuelve solo.
+  const def = AGENT_TOOLS.find((t) => t.name === name)
+  const what = def && !validateArgs(def.parameters, args).length ? sceneProposal(name, args) : null
+  if (!what || (mode !== 'ask' && !what.always)) return null
+  return (await approve(what.text, what)) ? null : REJECTED_CHANGE
+}
 
 /**
  * Una llamada a herramienta: detenido, rechazado por el usuario (en *Ask*, o con un comando sensible también en *Auto*),
@@ -75,11 +96,11 @@ async function execTool(c: ToolCall, o: TurnOptions): Promise<ToolResult> {
   if (o.tools && !o.tools.some((t) => t.name === c.name)) return { text: `The tool ${c.name} is not available to you.`, isError: true }
   const work = async (): Promise<ToolResult> => {
     if (o.signal?.aborted) return { text: STOPPED, isError: true }
-    // `run_commands` y `set_params` (que corre SOLIDPARAM) cambian el dibujo: pasan por la aprobación.
-    const script = toolScript(c.name, c.args, o.host.doc)
-    if (script !== null && needsApproval(script, o.mode, o.host) && !(await o.approve(script))) return { text: REJECTED, isError: true }
+    const no = await askFirst(c.name, c.args, o.mode, o.host, (text, what) => (what ? o.approve(text, undefined, what) : o.approve(text)))
+    if (no) return { text: no, isError: true }
+    if (o.signal?.aborted) return { text: STOPPED, isError: true }
     try {
-      return await runTool(o.host, c.name, c.args)
+      return await runTool(o.host, c.name, c.args, o.signal)
     } catch (err) {
       return { text: `Tool error: ${(err as Error).message}`, isError: true }
     }
@@ -112,7 +133,7 @@ async function runToolCalls(calls: ToolCall[], o: TurnOptions, st: TurnState): P
     o.onEvent?.({ kind: 'tool', name: c.name, args: c.args, result: res.text, isError: res.isError })
     if (res.warnings?.length) o.onEvent?.({ kind: 'check', scope: 'batch', warnings: res.warnings })
     results.push({ id: c.id, name: c.name, ...modelPart(res) })
-    if (res.isError && res.text !== REJECTED && res.text !== STOPPED) {
+    if (res.isError && ![REJECTED, REJECTED_CHANGE, STOPPED].includes(res.text)) {
       const k = callKey(c)
       const n = (st.failures.get(k) ?? 0) + 1
       st.failures.set(k, n)

@@ -12,6 +12,9 @@ import { checkEntities, currentSpaceIds, measureText, warningLines, type Geometr
 import { validateArgs } from './validate'
 import { commandGuard } from './policy'
 import { describeSolid, paramProblem, paramResult, paramScript, pickEdges, type EdgeFilter } from './params'
+import { runSceneTool, SCENE_TOOLS, type PictureArgs } from './sceneTools'
+import type { EnvironmentImage } from '../core/render/environments'
+import type { RenderEditKind } from '../store/render'
 import { getParam } from '../core/editing/solidParams'
 
 /**
@@ -133,14 +136,15 @@ export const AGENT_TOOLS: ToolDef[] = [
       'The drawing split in a 4×4 grid over its extents: for each part with objects, its tight box, object counts by type and layers. On a large drawing, use it to choose context boxes without reading the objects; with a box, it splits that part.',
     parameters: { type: 'object', properties: { box: boxArg('Only this part of the drawing.') } },
   },
+  ...SCENE_TOOLS,
   {
     name: 'read_doc',
-    description: 'Read a guide: coordinates, selection, draw-2d, modify-2d, annotate, properties, solids-3d, layouts, blocks-groups, inquiry, or commands/<menu> (draw, modify, dimension, view, insert, format, tools, edit, file).',
+    description: 'Read a guide: coordinates, selection, draw-2d, modify-2d, annotate, properties, solids-3d, layouts, blocks-groups, inquiry, render, or commands/<menu> (draw, modify, dimension, view, insert, format, tools, edit, file).',
     parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
   {
     name: 'undo',
-    description: 'Undo the last steps (each run_commands or set_properties is one step).',
+    description: 'Undo the last steps (each call that changed the drawing is one step).',
     parameters: { type: 'object', properties: { steps: { type: 'number' } } },
   },
 ]
@@ -162,11 +166,20 @@ export interface AgentHost {
   captureView?(frame?: { min: Vec3; max: Vec3 } | null): string | null
   /** Cajas de contexto de la conversación; sin él, `set_context_boxes` no está disponible. */
   context?: AgentContext
+  /** Cambia la escena del render, los materiales o las animaciones, en un paso de deshacer. */
+  editRender?(label: string, kind: RenderEditKind, fn: (doc: DocumentModel) => void): void
+  /** Baja uno de los entornos que trae la app; null si no se pudo. */
+  environment?(source: string): Promise<EnvironmentImage | null>
+  /** Una imagen rápida para el agente, y la imagen o la animación final en la vista de Render. Sin gráficos, no están. */
+  renderPreview?(args: PictureArgs, signal?: AbortSignal): Promise<ToolResult>
+  renderImage?(args: PictureArgs, signal?: AbortSignal): Promise<ToolResult>
+  /** Por qué el dibujo no puede cambiar ahora (se está renderizando una animación), o null. */
+  locked?(): string | null
 }
 
 export interface ToolResult {
   text: string
-  /** Imagen (data URL PNG) para los modelos que la aceptan. */
+  /** Imagen (data URL, PNG o JPEG) para los modelos que la aceptan. */
   image?: string
   isError?: boolean
   /** Objetos creados o cambiados por la herramienta (el ciclo los vuelve a chequear al cerrar el turno). */
@@ -194,11 +207,18 @@ const NO_IMAGES = 'Images are not available here (no 3D view). Check the result 
 /** Comienzo del resultado de una llamada con argumentos que no cumplen el esquema (clase `bad_args`). */
 export const BAD_ARGS_HEAD = 'Invalid arguments for'
 
+/** Las que sólo miran: andan también mientras el dibujo no puede cambiar. */
+const READS: ReadonlySet<string> = new Set(['get_drawing', 'query_objects', 'describe_object', 'pick_edges', 'select', 'check_geometry', 'measure', 'capture_view', 'set_context_boxes', 'list_regions', 'get_render_scene', 'read_doc'])
+
 /** Ejecuta una herramienta y devuelve su resultado en texto. Antes valida los argumentos contra su JSON Schema. */
-export async function runTool(host: AgentHost, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+export async function runTool(host: AgentHost, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult> {
   const def = AGENT_TOOLS.find((t) => t.name === name)
   const problems = def ? validateArgs(def.parameters, args) : []
   if (problems.length) return { text: `${BAD_ARGS_HEAD} ${name}: ${problems.join('; ')}. Call it again with arguments that match its schema.`, isError: true }
+  const locked = READS.has(name) ? null : host.locked?.()
+  if (locked) return { text: locked, isError: true }
+  const scene = await runSceneTool(host, name, args, signal)
+  if (scene) return scene
   const doc = host.doc
   const boxes = host.context?.boxes() ?? []
   const layerOf = (id: string) => layerName(doc, id)

@@ -2,6 +2,7 @@ import type { MaterialDef } from '../../core/materials/types'
 import type { RenderSetup } from '../../core/render/setup'
 import type { Budget } from './budget'
 import { environmentKey, type Environment } from './environment'
+import type { PackedHdr } from './hdri'
 import { materialMaps } from './physical'
 import type { ShapeOptions } from './shape'
 import type { Pixels, PrepareJob, PrepareResult, Prepared, RawShape, Shape } from './types'
@@ -23,7 +24,7 @@ export class Preparer {
   private readonly maps = new Map<string, Promise<Pixels>>()
   private sky: { key: string; env: Promise<Environment> } | null = null
 
-  constructor(private readonly budget: Pick<Budget, 'texture' | 'sky'>) {}
+  constructor(private readonly budget: Pick<Budget, 'texture' | 'sky' | 'photo'>) {}
 
   private ask(job: PrepareJob, give: Transferable[] = []): Promise<PrepareResult> {
     const id = this.next++
@@ -100,15 +101,27 @@ export class Preparer {
     return new Map(await Promise.all([...out].map(async ([k, p]): Promise<[string, Pixels]> => [k, await p])))
   }
 
-  environment(setup: RenderSetup): Promise<Environment> {
+  /** Un archivo .hdr o .exr, listo para guardar en el dibujo; null si no es un panorama. */
+  async hdri(bytes: ArrayBuffer, width: number): Promise<Extract<PrepareResult, { kind: 'hdri' }>['packed']> {
+    return ((await this.ask({ kind: 'hdri', bytes, width }, [bytes])) as Extract<PrepareResult, { kind: 'hdri' }>).packed
+  }
+
+  private async askSky(setup: RenderSetup, load?: () => Promise<PackedHdr | undefined>): Promise<PrepareResult> {
+    const photo = setup.lighting === 'image'
+    const image = photo ? await load?.() : undefined
+    return this.ask({ kind: 'sky', setup, size: photo ? this.budget.photo : this.budget.sky, image }, image && [image.color.data.buffer, image.gain.data.buffer] as ArrayBuffer[])
+  }
+
+  /** `load`: lee el HDRI del dibujo; sólo se llama si cambió. */
+  environment(setup: RenderSetup, load?: () => Promise<PackedHdr | undefined>): Promise<Environment> {
     const key = environmentKey(setup)
-    if (this.sky?.key !== key) this.sky = { key, env: this.ask({ kind: 'sky', setup, size: this.budget.sky }).then((r) => (r as Extract<PrepareResult, { kind: 'sky' }>).env) }
+    if (this.sky?.key !== key) this.sky = { key, env: this.askSky(setup, load).then((r) => (r as Extract<PrepareResult, { kind: 'sky' }>).env) }
     return this.sky.env
   }
 
   /** Todo lo que un motor necesita además de las piezas. */
-  async all(materials: Iterable<MaterialDef>, images: ReadonlyMap<string, Pixels>, setup: RenderSetup): Promise<Prepared> {
-    const [maps, env] = await Promise.all([this.materials(materials, images), this.environment(setup)])
+  async all(materials: Iterable<MaterialDef>, images: ReadonlyMap<string, Pixels>, setup: RenderSetup, sky?: () => Promise<PackedHdr | undefined>): Promise<Prepared> {
+    const [maps, env] = await Promise.all([this.materials(materials, images), this.environment(setup, sky)])
     return { maps, env: { key: environmentKey(setup), env } }
   }
 

@@ -1,10 +1,14 @@
 import type { LightingPreset, RenderSetup } from '../../core/render/setup'
+import { imageEnvironment, type PackedHdr } from './hdri'
+import type { Pixels } from './types'
 
 /** Luz del entorno: imagen equirrectangular de brillos reales. La fila 0 mira hacia abajo, como la leen los motores. */
 export interface Environment {
   width: number
   height: number
   data: Float32Array
+  /** Suelo de la foto, si se pidió (`groundMap`). */
+  ground?: Pixels
 }
 
 type Rgb = [number, number, number]
@@ -322,14 +326,16 @@ const night = (w: number, h: number): Environment =>
     return [k * 0.78, k * 0.88, k * 1.12]
   })
 
-const MAKE: Record<LightingPreset, (s: RenderSetup, size: number) => Environment> = {
+const MAKE: Record<LightingPreset, (s: RenderSetup, size: number, image?: PackedHdr) => Environment> = {
   studio: () => studio('studio', 1024, 512),
   softbox: () => studio('softbox', 1024, 512),
   sun: (s, size) => daySky(s.sunAzimuth, s.sunElevation, s.turbidity, size, size / 2, s.clouds),
   overcast: () => overcast(256, 128),
   night: () => night(128, 64),
+  // Sin la imagen (no se pudo leer), la luz de estudio.
+  image: (s, size, image) => (image ? imageEnvironment(image, size, s.backdrop === 'ground') : studio('studio', 1024, 512)),
 }
 
-export const environmentKey = (s: RenderSetup): string => (s.lighting === 'sun' ? `sun|${s.sunAzimuth}|${s.sunElevation}|${s.turbidity}|${s.clouds}` : s.lighting)
+export const environmentKey = (s: RenderSetup): string => (s.lighting === 'sun' ? `sun|${s.sunAzimuth}|${s.sunElevation}|${s.turbidity}|${s.clouds}` : s.lighting === 'image' ? `image|${s.envImage}|${s.backdrop === 'ground'}` : s.lighting)
 /** `size`: ancho del cielo en píxeles. */
-export const makeEnvironment = (s: RenderSetup, size = 2048): Environment => MAKE[s.lighting](s, size)
+export const makeEnvironment = (s: RenderSetup, size = 2048, image?: PackedHdr): Environment => MAKE[s.lighting](s, size, image)

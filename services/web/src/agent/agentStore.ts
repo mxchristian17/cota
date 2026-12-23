@@ -7,8 +7,10 @@ import { agentBridge } from '../core/agentBridge'
 import { OPENAI_BASE, PROVIDERS, usesBaseUrl, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
 import { api, ApiError, type ServerProfile } from '../core/io/apiClient'
 import { CLOUD_ENABLED } from '../core/io/backend'
-import { compactConversation, needsApproval, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
-import { DELEGATE, modelPart, runTool, toolScript, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
+import { askFirst, compactConversation, runAgentTurn, type AgentEvent, type ApplyMode } from './loop'
+import type { Proposal } from './sceneTools'
+import { useRender } from '../store/render'
+import { DELEGATE, modelPart, runTool, WARNINGS_HEAD, type AgentHost, type ToolResult } from './tools'
 import { warningLines, type GeometryWarning } from './checks'
 import { connectExternal, EXTERNAL_PORT, type BridgeInfo, type BridgeTokens, type ExternalStatus } from './external'
 import { AGENT_STORAGE } from './storage'
@@ -16,7 +18,7 @@ import { classifyError, type AgentError, type ErrorRemedy } from './errors'
 import { modelInfo, shouldCompact, type ModelInfo } from './models'
 import { previewLine, type BatchPreview } from './preview'
 import { scriptPolicy } from './policy'
-import { exportConversation, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
+import { exportConversation, sceneState, spaceTypes, summarizeTurn, type TurnSummary } from './turns'
 import type { AgentUndoMark } from '../store/store'
 import { showContextBoxes, viewportsHeld } from '../render/agentOverlay'
 import { boxAround, boxText, inBoxes, makeBoxes, windowBox, type BoxInput, type ContextBox } from './context'
@@ -164,9 +166,10 @@ interface AgentState {
   running: boolean
   /**
    * Lote esperando aprobación (en *Ask*, o con un comando sensible también en *Auto*), con su vista previa cuando está
-   * lista (`preview` null: calculándose) y `sensitive`: los comandos que siempre piden OK (`policy.ts`).
+   * lista (`preview` null: calculándose) y `sensitive`: los comandos que siempre piden OK (`policy.ts`). Con `what` no es un
+   * lote sino un cambio de la escena del render o una imagen final, y `script` lo cuenta.
    */
-  pending: { script: string; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null; sensitive: string[]; from?: string } | null
+  pending: { script: string; what?: Proposal; resolve: (ok: boolean) => void; preview: BatchPreview | null; line: string | null; sensitive: string[]; from?: string } | null
   /** Lotes y herramientas de los sub-agentes esperando su turno en la cola. */
   queued: number
   /** Key escrita esperando la decisión de guardarla o no. */
@@ -198,7 +201,7 @@ interface AgentState {
    * Pide el OK de un lote que llega de afuera del panel (el puente MCP, `window.cota`): abre el panel si no se ve y
    * muestra la tarjeta de aprobación, con `from` como quién lo pide.
    */
-  askOutside: (script: string, from?: string) => Promise<boolean>
+  askOutside: (script: string, from?: string, what?: Proposal) => Promise<boolean>
   newChat: () => void
   openChat: (id: string) => void
   renameChat: (id: string, title: string) => void
@@ -297,8 +300,21 @@ function browserHost(withContext = true): AgentHost {
     commands: () => s().engine.getCommands(),
     ucsName: () => s().ucsName,
     captureView: (frame) => s().activeViewport?.captureImage(1024, frame) ?? null,
+    editRender: (label, kind, fn) => s().editRender(label, kind, fn),
+    environment: async (source) => (await import('../ui/render/actions')).fetchIncluded(source),
+    // El motor de render se baja recién cuando se pide una imagen.
+    renderPreview: async (a, signal) => (await import('../ui/render/agentRender')).renderPreview(a, signal),
+    renderImage: async (a, signal) => (await import('../ui/render/agentRender')).renderImage(a, signal),
+    locked: () => (useRender.getState().status.mode === 'film' ? 'An animation is being rendered: the drawing cannot change until it ends or the user stops it.' : null),
     ...(withContext ? { context: { boxes: () => useAgentStore.getState().boxes, setBoxes: (b: ContextBox[]) => useAgentStore.getState().setBoxes(b) } } : {}),
   }
+}
+
+/** Abre el panel si no se ve: lo que se pregunta ahí tiene que verse, también desde la vista de Render. */
+function revealPanel(): void {
+  const r = useRender.getState()
+  if (r.open) r.set({ agent: true })
+  else if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true })
 }
 
 /** Las cajas de una conversación (las vistas las dibujan). */
@@ -399,8 +415,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
    * Pide aprobación de un lote (*Ask*) y, mientras, lo prueba: la vista muestra el fantasma de lo que haría. Si la
    * vista previa no puede (lote pesado, comando sensible…), la tarjeta dice por qué y queda sólo el texto.
    */
-  const ask = (script: string, from?: string): Promise<boolean> =>
+  const ask = (script: string, from?: string, what?: Proposal): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
+      if (what) return set({ pending: { script, what, resolve, preview: null, line: null, sensitive: [], ...(from ? { from } : {}) } })
       set({ pending: { script, resolve, preview: null, line: null, sensitive: scriptPolicy(script, useStore.getState().engine.getCommands()).approve, ...(from ? { from } : {}) } })
       const run = useStore
         .getState()
@@ -438,6 +455,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     const { mode } = get().settings
     traceAgent('turn-start', { turn, provider: c.provider, model: serverMode() ? get().serverModel : c.model, mode, prompt: text ?? '(continue)' })
     const before = spaceTypes(app.doc)
+    const sceneBefore = sceneState(app.doc)
     const t0 = Date.now()
     const usage = { calls: 0, input: 0, output: 0, subagents: 0 }
     /** Lo de un sub-agente va a su hilo; su uso suma en el del turno. */
@@ -499,7 +517,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       saveConvs(get().conversations.map((x) => (x.id === base.id ? done : x)), done)
       // El turno entero es un paso de deshacer; su tarjeta lo resume y resalta un momento lo que tocó.
       const undo = useStore.getState().agentTurnEnd(start)
-      const summary = summarizeTurn(useStore.getState().doc, before, r.touched, r.warnings, usage, Date.now() - t0)
+      const summary = summarizeTurn(useStore.getState().doc, before, r.touched, r.warnings, usage, Date.now() - t0, sceneBefore)
       if (undo) traceTurnOf.set(undo, turn)
       traceEnd(summary, r.error)
       push({ kind: 'turn', turn: summary, undo })
@@ -547,19 +565,16 @@ export const useAgentStore = create<AgentState>((set, get) => {
           new Promise<boolean>((resolve) => {
             pairAnswer?.(false)
             pairAnswer = resolve
-            if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true })
+            revealPanel()
             set({ external: { ...get().external, pair: info } })
           }),
         tokens: bridgeTokens,
         run: async (name, args): Promise<ToolResult> => {
-          const script = toolScript(name, args, browserHost().doc)
-          if (script !== null && needsApproval(script, get().settings.mode, browserHost())) {
-            const ok = await get().askOutside(script)
-            if (!ok) {
-              set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: 'rejected by the user', isError: true }] })
-              traceAgent('result', { source: 'external', tool: name, ok: false, text: 'rejected by the user' })
-              return { text: 'The user rejected this script. Do not run it again; ask what to change.', isError: true }
-            }
+          const no = await askFirst(name, args, get().settings.mode, browserHost(), (text, what) => (what ? get().askOutside(text, undefined, what) : get().askOutside(text)))
+          if (no) {
+            set({ feed: [...get().feed, { kind: 'tool', name: `external ${name}`, summary: 'rejected by the user', isError: true }] })
+            traceAgent('result', { source: 'external', tool: name, ok: false, text: 'rejected by the user' })
+            return { text: no, isError: true }
           }
           const r = await runTool(browserHost(), name, args)
           traceAgent('result', { source: 'external', tool: name, ok: !r.isError, text: firstLine(r.text) })
@@ -690,9 +705,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
       // Si la vista previa todavía corre sobre la copia, el lote espera a que vuelva el dibujo original.
       void previewDone.then(() => p.resolve(ok))
     },
-    askOutside: (script, from) => {
-      if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true }) // la pregunta tiene que verse
-      return ask(script, from)
+    askOutside: (script, from, what) => {
+      revealPanel()
+      return ask(script, from, what)
     },
     newChat: () => set({ currentId: null, feed: [], boxes: boxesOf(undefined) }),
     openChat: (id) => {
@@ -806,7 +821,7 @@ export function scriptingDeps(): ScriptingDeps {
   return {
     host: () => browserHost(false),
     mode: () => useAgentStore.getState().settings.mode,
-    approve: (script) => useAgentStore.getState().askOutside(script, SCRIPT_FROM),
+    approve: (script, what) => useAgentStore.getState().askOutside(script, SCRIPT_FROM, what),
     busy: () => {
       const s = useAgentStore.getState()
       return s.running ? SCRIPT_BUSY_TURN : s.pending ? SCRIPT_BUSY_PENDING : null

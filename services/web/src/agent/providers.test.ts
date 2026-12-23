@@ -22,6 +22,17 @@ const history: ChatMessage[] = [
 ]
 
 describe('proveedores del agente', () => {
+  it('la imagen viaja con su tipo: PNG la vista, JPEG el render', async () => {
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+      sent.push(init.body)
+      return new Response(JSON.stringify({ content: [{ type: 'text', text: 'ok' }], candidates: [{ content: { parts: [{ text: 'ok' }] } }], usage: {} }), { status: 200 })
+    })
+    const render: ChatMessage[] = [...history.slice(0, 2), { role: 'tool', results: [{ id: 't1', name: 'look', text: '', image: 'data:image/jpeg;base64,QUJD' }] }]
+    for (const provider of ['anthropic', 'gemini'] as const) for (const msgs of [history, render]) await callModel({ provider, model: PROVIDERS[provider].model, apiKey: 'k' }, 'system', msgs, [])
+    expect(sent.map((x) => /"(?:media_type|mimeType)":"([^"]+)","data":"([^"]+)"/.exec(x)?.slice(1))).toEqual([['image/png', 'AAAA'], ['image/jpeg', 'QUJD'], ['image/png', 'AAAA'], ['image/jpeg', 'QUJD']])
+  })
+
   it('DeepSeek: su API, su key, y sin imágenes (sólo lee texto): la captura se cambia por una nota', async () => {
     const seen = fakeOpenAi()
     const r = await callModel({ provider: 'deepseek', model: PROVIDERS.deepseek.model, apiKey: 'k' }, 'system', history, [])

@@ -1,4 +1,5 @@
 import type { RenderSetup } from '../../core/render/setup'
+import { GROUND_REACH } from './hdri'
 import type { EngineCamera, RenderBounds, Shape } from './types'
 
 /**
@@ -100,6 +101,20 @@ export function backdropFor(b: RenderBounds, camera: EngineCamera, aspect: numbe
   return { heading: n.heading, front: up(n.front), near: up(n.near), far: up(n.far), top: up(n.top) }
 }
 
+/** El mismo ancho y alto para todas las tomas de un video, y quieto si alcanza: si no, gira con la cámara, sin saltos. */
+export function backdropsFor(b: RenderBounds, cams: readonly EngineCamera[], aspect: number): Backdrop[] {
+  let last = 0
+  const own = cams.map((c, i) => {
+    const h = Math.atan2(c.position[0] - c.target[0], c.position[2] - c.target[2]) / RAD
+    return (last = i ? h - 360 * Math.round((h - last) / 360) : h)
+  })
+  const [lo, hi] = [Math.min(...own), Math.max(...own)]
+  const all = cams.map((c, i) => needed(b, c, aspect, hi - lo <= 60 ? (lo + hi) / 2 : own[i], MARGIN))
+  const most = (k: 'front' | 'near' | 'far' | 'top'): number => Math.max(...all.map((d) => d[k]))
+  const size = { front: most('front'), near: most('near'), far: most('far'), top: most('top') }
+  return all.map((d) => ({ heading: d.heading, ...size }))
+}
+
 /** ¿El telón puesto tapa el cuadro de esta cámara? */
 export function backdropCovers(have: Backdrop, b: RenderBounds, camera: EngineCamera, aspect: number): boolean {
   const turn = Math.abs(((backdropHeading(camera) - have.heading + 540) % 360) - 180)
@@ -110,14 +125,36 @@ export function backdropCovers(have: Backdrop, b: RenderBounds, camera: EngineCa
 
 export const sameBackdrop = (a: Backdrop | null, b: Backdrop | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+/** El suelo de la foto de un HDRI, alrededor del centro del modelo. `h`: altura de la cámara que la sacó, en metros. */
+export function groundGeometry(h: number): Shape {
+  const [RINGS, SIDES] = [80, 96]
+  const most = Math.atan(GROUND_REACH)
+  const n = (RINGS + 1) * (SIDES + 1)
+  const position = new Float32Array(n * 3)
+  const normal = new Float32Array(n * 3)
+  const uv = new Float32Array(n * 2)
+  const tangent = new Float32Array(n * 4)
+  const index: number[] = []
+  for (let r = 0, v = 0; r <= RINGS; r++) for (let k = 0; k <= SIDES; k++, v++) {
+    const [x, z] = [Math.cos((k / SIDES) * 2 * Math.PI), Math.sin((k / SIDES) * 2 * Math.PI)]
+    const d = h * Math.tan((r / RINGS) * most)
+    position.set([x * d, 0, z * d], v * 3)
+    normal.set([0, 1, 0], v * 3)
+    uv.set([0.5 + (0.5 * x * r) / RINGS, 0.5 + (0.5 * z * r) / RINGS], v * 2)
+    tangent.set([1, 0, 0, 1], v * 4)
+    if (r < RINGS && k < SIDES) index.push(v, v + 1, v + SIDES + 2, v, v + SIDES + 2, v + SIDES + 1)
+  }
+  return { position, normal, uv, tangent, index: Uint32Array.from(index) }
+}
+
 /** `floor`: un piso parejo casi infinito, para exteriores. */
-export function backdropGeometry(setup: Pick<RenderSetup, 'backdrop' | 'width' | 'height'>, b: RenderBounds, camera: EngineCamera): Shape {
+export function backdropGeometry(setup: Pick<RenderSetup, 'backdrop' | 'width' | 'height'>, b: RenderBounds, camera: EngineCamera, fixed?: Backdrop): Shape {
   const size = sizeOf(b)
   const cx = (b.min[0] + b.max[0]) / 2
   const cz = (b.min[2] + b.max[2]) / 2
   // Apenas debajo de lo apoyado: dos caras en el mismo plano se mezclan.
   const y0 = b.min[1] - size * 2e-4
-  const drop = setup.backdrop === 'floor' ? null : backdropFor(b, camera, setup.width / setup.height)
+  const drop = setup.backdrop === 'floor' ? null : (fixed ?? backdropFor(b, camera, setup.width / setup.height))
   // Perfil: distancia hacia atrás, altura, normal y medio ancho.
   const prof: Array<[number, number, number, number, number]> = []
   if (!drop) for (const d of [-60, 60]) prof.push([size * d, 0, 0, 1, size * 60])

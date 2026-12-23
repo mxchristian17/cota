@@ -95,7 +95,11 @@ export class ProviderError extends Error {
   }
 }
 
-const b64 = (dataUrl: string) => dataUrl.replace(/^data:image\/png;base64,/, '')
+/** Tipo y datos de una imagen: la vista sale en PNG y el render, en JPEG. */
+const picture = (dataUrl: string): { mime: string; data: string } => {
+  const m = /^data:(image\/[a-z]+);base64,/.exec(dataUrl)
+  return { mime: m?.[1] ?? 'image/png', data: m ? dataUrl.slice(m[0].length) : dataUrl }
+}
 
 /** Esperas ante 429/5xx (cupo por minuto o demanda alta del proveedor, comunes en los niveles gratis). */
 const RETRY_MS = [2000, 6000, 15000, 30000, 45000, 60000]
@@ -182,7 +186,7 @@ async function anthropic(cfg: ProviderConfig, system: string, messages: ChatMess
         type: 'tool_result',
         tool_use_id: r.id,
         is_error: !!r.isError,
-        content: r.image ? [{ type: 'text', text: r.text }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: b64(r.image) } }] : r.text,
+        content: r.image ? [{ type: 'text', text: r.text }, { type: 'image', source: { type: 'base64', media_type: picture(r.image).mime, data: picture(r.image).data } }] : r.text,
       })),
     }
   })
@@ -301,7 +305,7 @@ async function gemini(cfg: ProviderConfig, system: string, messages: ChatMessage
       role: 'user',
       parts: m.results.flatMap((r) => [
         { functionResponse: { id: r.id, name: r.name, response: { content: r.isError ? `ERROR: ${r.text}` : r.text } } },
-        ...(r.image ? [{ inlineData: { mimeType: 'image/png', data: b64(r.image) } }] : []),
+        ...(r.image ? [{ inlineData: { mimeType: picture(r.image).mime, data: picture(r.image).data } }] : []),
       ]),
     }
   })

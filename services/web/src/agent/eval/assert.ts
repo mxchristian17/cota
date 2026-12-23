@@ -4,7 +4,7 @@ import type { Vec3 } from '../../core/math'
 import { curveOf } from '../../core/geom/curve'
 import { measureDim } from '../../core/dimension/dimGeometry'
 import { parseColor } from '../../core/commands/impl/layertools'
-import { box3, describe, n, p3 } from '../describe'
+import { box3, data, describe, n, p3 } from '../describe'
 import { areaOf, checkEntities, lengthOf, volumeOf, type CheckRule } from '../checks'
 
 /**
@@ -60,6 +60,14 @@ export type Check =
    */
   | { kind: 'tokens'; turn?: number; result?: number }
   | { kind: 'reply'; pattern: string }
+  /** Ajustes de la escena del render: un valor, o un rango [desde, hasta]. */
+  | { kind: 'render'; settings: Record<string, string | number | boolean | [number, number]> }
+  /** La cámara que renderiza: desde qué rumbo y a qué altura angular mira (grados, ± `tol`). */
+  | { kind: 'camera'; azimuth?: number; elevation?: number; tol?: number }
+  /** Todo lo que se ve de esas capas lleva un material con ese nombre (expresión regular). */
+  | { kind: 'material'; layer: string; name: string }
+  /** Hay una animación con una pista de ese tipo y esa duración. */
+  | { kind: 'animation'; track: string; duration?: number }
   | { kind: 'undo'; maxBatches?: number }
 
 export type CheckKind = Check['kind']
@@ -267,6 +275,39 @@ function checkUndo(c: Extract<Check, { kind: 'undo' }>, env: Env): Outcome {
   return { pass, detail: `${r.steps} undo step(s) for ${r.batches} batch(es)${r.restoresSeed ? '' : '; undoing them does not restore the seed'}` }
 }
 
+function checkRender(c: Extract<Check, { kind: 'render' }>, env: Env): Outcome {
+  const s = env.ctx.doc.renderSetup as unknown as Record<string, unknown>
+  const bad = Object.entries(c.settings).filter(([k, want]) => (Array.isArray(want) ? !(Number(s[k]) >= want[0] && Number(s[k]) <= want[1]) : s[k] !== want))
+  return { pass: !bad.length, detail: `render scene: ${Object.entries(c.settings).map(([k, want]) => `${k} ${s[k]} (expected ${want})`).join(', ')}` }
+}
+
+function checkCamera(c: Extract<Check, { kind: 'camera' }>, env: Env): Outcome {
+  const s = env.ctx.doc.renderSetup
+  const cam = s.cameras.find((x) => x.id === s.activeCamera)
+  if (!cam) return { pass: false, detail: 'no camera renders' }
+  const [dx, dy, dz] = [0, 1, 2].map((k) => cam.position[k] - cam.target[k])
+  const azimuth = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360
+  const elevation = (Math.atan2(dz, Math.hypot(dx, dy)) * 180) / Math.PI
+  const tol = c.tol ?? 5
+  const off = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
+  const pass = (c.azimuth === undefined || off(azimuth, c.azimuth) <= tol) && (c.elevation === undefined || Math.abs(elevation - c.elevation) <= tol)
+  return { pass, detail: `camera at azimuth ${n(azimuth)}, elevation ${n(elevation)} (expected ${c.azimuth ?? 'any'}, ${c.elevation ?? 'any'} ± ${tol})` }
+}
+
+function checkMaterial(c: Extract<Check, { kind: 'material' }>, env: Env): Outcome {
+  const { doc } = env.ctx
+  const layer = doc.layers.find((l) => l.name.toLowerCase() === c.layer.toLowerCase())
+  const on = select({ layer: c.layer }, env).map((e) => doc.materials.find((m) => m.id === (e.material ?? layer?.material))?.name ?? 'none')
+  const re = new RegExp(c.name, 'i')
+  return { pass: on.length > 0 && on.every((x) => re.test(x)), detail: `materials on ${c.layer}: ${[...new Set(on)].map((x) => data(x, 60)).join(', ') || 'no objects'} (expected /${c.name}/)` }
+}
+
+function checkAnimation(c: Extract<Check, { kind: 'animation' }>, env: Env): Outcome {
+  const list = env.ctx.doc.animations
+  const pass = list.some((a) => a.tracks.some((t) => t.kind === c.track) && (c.duration === undefined || Math.abs(a.duration - c.duration) < 0.05))
+  return { pass, detail: `animations: ${list.map((a) => `${n(a.duration)} s with ${a.tracks.map((t) => t.kind).join(', ')}`).join('; ') || 'none'}` }
+}
+
 type Runner = (c: Check, env: Env) => Outcome
 
 const RUNNERS: Record<CheckKind, Runner> = {
@@ -284,6 +325,10 @@ const RUNNERS: Record<CheckKind, Runner> = {
   used: (c, env) => checkUsed(c as Extract<Check, { kind: 'used' }>, env),
   tokens: (c, env) => checkTokens(c as Extract<Check, { kind: 'tokens' }>, env),
   reply: (c, env) => checkReply(c as Extract<Check, { kind: 'reply' }>, env),
+  render: (c, env) => checkRender(c as Extract<Check, { kind: 'render' }>, env),
+  camera: (c, env) => checkCamera(c as Extract<Check, { kind: 'camera' }>, env),
+  material: (c, env) => checkMaterial(c as Extract<Check, { kind: 'material' }>, env),
+  animation: (c, env) => checkAnimation(c as Extract<Check, { kind: 'animation' }>, env),
   undo: (c, env) => checkUndo(c as Extract<Check, { kind: 'undo' }>, env),
 }
 

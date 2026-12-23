@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "case": "render-cabinet-look",
+  "provider": "gemini",
+  "model": "synthetic",
+  "source": "synthetic",
+  "recordedAt": "2026-12-23",
+  "interactions": [
+    {
+      "sent": [],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_1_1",
+                    "name": "get_render_scene",
+                    "args": {}
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_1_2",
+                    "name": "read_doc",
+                    "args": {
+                      "id": "render"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 5200,
+          "candidatesTokenCount": 40,
+          "totalTokenCount": 5240
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_2_1",
+                    "name": "edit_materials",
+                    "args": {
+                      "search": {
+                        "text": "walnut",
+                        "family": "Melamine"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 6140,
+          "candidatesTokenCount": 31,
+          "totalTokenCount": 6171
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_3_1",
+                    "name": "edit_materials",
+                    "args": {
+                      "assign": [
+                        {
+                          "material": "Walnut melamine",
+                          "layers": [
+                            "Doors"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "id": "call_3_2",
+                    "name": "edit_render_scene",
+                    "args": {
+                      "settings": {
+                        "lighting": "sun",
+                        "sunAzimuth": 240,
+                        "sunElevation": 22
+                      },
+                      "cameras": [
+                        {
+                          "name": "Low left",
+                          "frame": {
+                            "azimuth": 225,
+                            "elevation": 4
+                          },
+                          "focalLength": 40
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 7071,
+          "candidatesTokenCount": 96,
+          "totalTokenCount": 7167
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok",
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "id": "call_4_1",
+                    "name": "render_preview",
+                    "args": {}
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 8067,
+          "candidatesTokenCount": 20,
+          "totalTokenCount": 8087
+        }
+      }
+    },
+    {
+      "sent": [
+        "ok"
+      ],
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "The doors now have walnut melamine, the light is a low afternoon sun from the left, and a new low camera “Low left” looks at the cabinet from the front left. The other parts still render with their color: tell me if you want a material for them too."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 8987,
+          "candidatesTokenCount": 68,
+          "totalTokenCount": 9055
+        }
+      }
+    }
+  ]
+}

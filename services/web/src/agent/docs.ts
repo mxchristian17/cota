@@ -8,6 +8,7 @@ import solids3d from './docs/solids-3d.md?raw'
 import layouts from './docs/layouts.md?raw'
 import blocksGroups from './docs/blocks-groups.md?raw'
 import inquiry from './docs/inquiry.md?raw'
+import render from './docs/render.md?raw'
 
 /** Guías que el agente lee con `read_doc` (cada una chica y de un solo tema). */
 export const GUIDES: Record<string, string> = {
@@ -21,4 +22,5 @@ export const GUIDES: Record<string, string> = {
   layouts,
   'blocks-groups': blocksGroups,
   inquiry,
+  render,
 }

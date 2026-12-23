@@ -109,7 +109,6 @@ discussion.
 | Status | Item |
 |---|---|
 | done | **Auto-smooth shading**: facets that meet at less than a set angle (`SMOOTHANGLE`, 12° by default, also in OPTIONS) are shaded as one smooth surface, so cylinders, fillets and spheres look round instead of faceted, while real edges stay crisp (2.36.0). |
-| idea | **Ray-traced rendering** with physically based materials, environment lighting and soft shadows. |
 | idea | **Real physics**: rigid bodies, gravity, contacts and friction, motors on joints. |
 | idea | Mass properties for assemblies (mass, center of gravity, inertia) with materials. |
 
@@ -134,3 +133,4 @@ discussion.
 | planned | Drawing views: small glitches near rounded edges in some projections. |
 | done | **Session log and `TRACEBACK`**: Cota keeps a log of everything done since the window was opened, with all its parameters: commands and every input, geometry created or edited, selections, view and visual style changes, settings. It lives until the window is closed. `TRACEBACK` exports the last *n* lines or the last *n* minutes to a file, detailed enough that an agent can replay that interval exactly and reproduce a bug found by you or by a user. (2.38.0). |
 | done | **Photorealistic rendering**: `RENDER` turns the model into a realistic image on your own computer (WebGPU, with a WebGL 2 fallback), with a material library and editor, studio, sun and night light, camera, PNG and EXR (2.81.0) |
+| done | **Render scenes**: cameras and lights placed on the model, previews on demand, a library by families with your own libraries, HDRI environments, rendered animations and render tools for agents (2.82.0) |

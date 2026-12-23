@@ -2,7 +2,7 @@ import type { DocumentModel } from '../core/document/DocumentModel'
 import type { AnimationDef } from '../core/document/types'
 import type { ViewState } from '../core/view'
 import { applyFrame, captureBase, keepFrame, restoreBase, type AnimBase } from '../core/animation/apply'
-import { cameraAt, evaluateAnimation, frameTimes } from '../core/animation/timeline'
+import { cameraAt, evaluateAnimation, frameTimes, type AnimFrame } from '../core/animation/timeline'
 import { videoFileName, videoSize, type FrameSink, type VideoFormat, type VideoSize } from '../core/animation/video'
 
 /**
@@ -59,6 +59,8 @@ export interface AnimHost {
   doc: DocumentModel
   /** Vista del modelo activa (null en un layout: la cámara no se anima). */
   viewport(): AnimViewport | null
+  /** La vista de un cuadro que mueve la cámara del render; null = la que da la animación desde la vista de partida. */
+  shotView(frame: AnimFrame): ViewState | null
   print(line: string): void
   state(): AnimUiState
   update(patch: Partial<AnimUiState>): void
@@ -88,6 +90,8 @@ interface Session {
   vp: AnimViewport | null
   cam: ViewState | null
   clean: boolean
+  /** ¿Hay piezas fuera de su lugar? Una animación que sólo mueve la cámara no toca el dibujo. */
+  moved: boolean
 }
 
 const fmtT = (t: number): string => String(Math.round(t * 100) / 100)
@@ -112,7 +116,7 @@ export function createAnimationController(host: AnimHost) {
   const ensureSession = (): Session => {
     if (session) return session
     const vp = host.viewport()
-    session = { base: captureBase(doc), vp, cam: vp?.getCamera() ?? null, clean: host.isClean() }
+    session = { base: captureBase(doc), vp, cam: vp?.getCamera() ?? null, clean: host.isClean(), moved: false }
     told.clear()
     host.update({ previewing: true, conflicts: [], message: null })
     return session
@@ -123,9 +127,11 @@ export function createAnimationController(host: AnimHost) {
     const a = current()
     if (!a) return
     const s = ensureSession()
-    const frame = evaluateAnimation(a, t, doc.namedViews())
-    const report = applyFrame(doc, s.base, frame)
-    if (s.vp && s.cam) s.vp.setCamera(frame.camera ? cameraAt(frame, s.cam) : s.cam)
+    const frame = evaluateAnimation(a, t, doc.namedViews(), doc.renderSetup.cameras)
+    const moves = frame.joints || frame.explode !== 0
+    const report = moves || s.moved ? applyFrame(doc, s.base, frame) : { conflicts: [] }
+    s.moved = moves
+    if (s.vp && s.cam) s.vp.setCamera(frame.camera ? (host.shotView(frame) ?? cameraAt(frame, s.cam)) : s.cam)
     let fresh = false
     for (const name of report.conflicts) {
       if (told.has(name)) continue
@@ -194,8 +200,10 @@ export function createAnimationController(host: AnimHost) {
     const s = session
     if (!s) return
     session = null
-    restoreBase(doc, s.base)
-    doc.touch()
+    if (s.moved) {
+      restoreBase(doc, s.base)
+      doc.touch()
+    }
     if (s.vp && s.cam) s.vp.setCamera(s.cam)
     if (s.clean) host.markClean()
     host.update({ previewing: false, t: 0 })
@@ -215,7 +223,7 @@ export function createAnimationController(host: AnimHost) {
     if (s.vp && s.cam) s.vp.setCamera(s.cam)
     host.pushUndo('ANIMATE')
     keepFrame(doc, a, t, doc.namedViews())
-    if (s.vp && frameCam && evaluateAnimation(a, t, doc.namedViews()).camera) s.vp.restoreView(frameCam)
+    if (s.vp && frameCam && evaluateAnimation(a, t, doc.namedViews(), doc.renderSetup.cameras).camera) s.vp.restoreView(frameCam)
     host.update({ previewing: false })
     host.changed()
     host.print(`Animation ${a.name}: the frame at ${fmtT(t)} s is now the drawing (joint values and positions; undo brings back the previous state).`)
@@ -225,15 +233,32 @@ export function createAnimationController(host: AnimHost) {
   /** Cambia la lista de animaciones (un paso de deshacer); la vista previa sigue en el mismo instante. */
   const edit = (list: AnimationDef[]): void => {
     if (run) stop() // cambiar la animación corta el video que se estaba exportando
+    during(() => {
+      host.pushUndo('ANIMATE')
+      doc.setAnimations(list)
+      host.changed()
+    })
+  }
+
+  /** Cambia el dibujo de verdad, con las piezas en su lugar, y sigue mostrando el mismo instante. */
+  const during = (fn: () => void): void => {
     const s = session
+    if (!s) return fn()
     const t = host.state().t
-    if (s) restoreBase(doc, s.base)
-    host.pushUndo('ANIMATE')
-    doc.setAnimations(list)
-    host.changed()
-    if (!s) return
+    if (s.moved) restoreBase(doc, s.base)
+    const rev = doc.revision
+    fn()
+    if (doc.revision !== rev) s.clean = false
+    // Lo que se hizo pudo terminar la vista previa.
+    if (session !== s) return
     if (current()) show(t)
     else stop()
+  }
+
+  /** El cuadro que se está mostrando; null sin vista previa. */
+  const frame = (): AnimFrame | null => {
+    const a = session && current()
+    return a ? evaluateAnimation(a, host.state().t, doc.namedViews(), doc.renderSetup.cameras) : null
   }
 
   /** Elige otra animación: la vista previa de la anterior termina. */
@@ -321,6 +346,8 @@ export function createAnimationController(host: AnimHost) {
     stop,
     keep,
     edit,
+    during,
+    frame,
     select,
     interrupt,
     exportVideo,
