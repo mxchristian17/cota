@@ -34,7 +34,6 @@ from pydantic_ai.tools import ToolDefinition
 from app.schemas.agent import AgentErrorCode
 from app.services.ai_service import build_model
 
-
 # La vista llega en PNG y las imágenes del render, en JPEG.
 _IMAGE_TYPES = ("image/png", "image/jpeg")
 
