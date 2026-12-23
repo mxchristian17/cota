@@ -1,6 +1,7 @@
 import type { MapProjection } from '../../core/materials/types'
 import { softenEdges } from './edges'
-import type { Shape } from './types'
+import { simplify } from './simplify'
+import type { RawShape, Shape } from './types'
 import { pieceUv } from './uv'
 import { weldRows } from './weld'
 
@@ -8,6 +9,8 @@ export interface ShapeOptions {
   /** Ancho del filo redondeado, en metros (0 = aristas perfectas). */
   edge: number
   projection: MapProjection
+  /** Cuánto puede correrse la superficie al sacarle triángulos, en metros (0 = tal cual). */
+  error?: number
   /** Triángulos que puede tener la forma con los filos: si no alcanza, queda sin ellos. */
   limit?: number
 }
@@ -16,8 +19,9 @@ export interface ShapeOptions {
  * De triángulos sueltos (en metros, desde la esquina de la pieza) a la forma que usa el motor: filos, coordenadas de
  * textura y vértices compartidos. No sabe dónde está la pieza: las iguales usan la misma.
  */
-export function makeShape(position: Float32Array, normal: Float32Array, o: ShapeOptions): Shape {
-  const g = softenEdges(position, normal, o.edge, o.limit)
+export function makeShape(raw: RawShape, o: ShapeOptions): Shape {
+  const less = simplify(raw.position, raw.normal, o.error ?? 0)
+  const g = softenEdges(less.position, less.normal, o.edge, o.limit)
   const { uv, tangent } = pieceUv(g.position, g.normal, o.projection)
   const [p, n] = [g.position, g.normal]
   const { ids, first, count } = weldRows(p.length / 3, 12, (r, c) => {

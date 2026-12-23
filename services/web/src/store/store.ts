@@ -1153,7 +1153,8 @@ export const useStore = create<AppState>((set, get) => {
   startIdleConversion({
     pieces: () => importedPieces(),
     revision: () => doc.revision,
-    busy: () => engine.busy || engine.hasPending || !!conversion || !!get().solidImportAsk || !!get().xrefAsk || cadReadsInFlight() > 0,
+    // Con Render abierto, la memoria y los hilos son para la imagen.
+    busy: () => useRender.getState().open || engine.busy || engine.hasPending || !!conversion || !!get().solidImportAsk || !!get().xrefAsk || cadReadsInFlight() > 0,
   })
   /** Tope de espera del resultado exacto antes de proyectar o medir (lo que no llegó usa la malla). */
   const EXACT_WAIT_MS = 120_000

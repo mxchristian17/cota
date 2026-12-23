@@ -73,5 +73,6 @@ Nothing is uploaded: the drawing, the textures and the images stay on your compu
 - Materials go on whole parts, not on single faces.
 - The whole image is kept in the memory of the graphics card: very large sizes may not fit on a small one.
 - Phones and small computers use smaller textures, a smaller preview and a smaller final picture (about 2.5 megapixels
-  on a phone; Cota tells you when it reduces the size). If the drawing is too large for the device, a message says so before
+  on a phone; Cota tells you when it reduces the size). Each part carries only the detail that can be told apart in the
+  picture, and gets more when the camera comes closer, so large assemblies open too. If the drawing is still too large for the device, a message says so before
   starting: go back to the model or choose **Render anyway**.

@@ -25,7 +25,7 @@ export class Preparer {
 
   constructor(private readonly budget: Pick<Budget, 'texture' | 'sky'>) {}
 
-  private ask(job: PrepareJob): Promise<PrepareResult> {
+  private ask(job: PrepareJob, give: Transferable[] = []): Promise<PrepareResult> {
     const id = this.next++
     // Dos o tres a la vez: las texturas son lo que más tarda.
     const max = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))
@@ -33,7 +33,7 @@ export class Preparer {
     const w = (this.workers[at] ??= this.boot())
     return new Promise((resolve, reject) => {
       this.waiting.set(id, { resolve, reject })
-      w.postMessage({ id, job })
+      w.postMessage({ id, job }, give)
     })
   }
 
@@ -59,11 +59,18 @@ export class Preparer {
     this.sky = null
   }
 
-  shape(key: string, raw: RawShape, options: ShapeOptions): Promise<Shape> {
-    const k = `${key}|${options.edge}|${options.projection}`
+  /** `raw` se pide recién cuando le toca, y pasa al worker sin copiarse. */
+  shape(key: string, raw: () => RawShape, options: ShapeOptions): Promise<Shape> {
+    const k = `${key}|${options.edge}|${options.projection}|${options.error ?? 0}`
     let s = this.shapes.get(k)
-    if (!s) this.shapes.set(k, (s = this.ask({ kind: 'shape', raw, options }).then((r) => (r as Extract<PrepareResult, { kind: 'shape' }>).shape)))
+    if (!s) this.shapes.set(k, (s = this.convert(raw, options)))
     return s
+  }
+
+  private async convert(raw: () => RawShape, options: ShapeOptions): Promise<Shape> {
+    const r = raw()
+    const done = await this.ask({ kind: 'shape', raw: r, options }, [r.position.buffer, r.normal.buffer] as ArrayBuffer[])
+    return (done as Extract<PrepareResult, { kind: 'shape' }>).shape
   }
 
   /** Olvida las formas que la escena ya no usa. */
