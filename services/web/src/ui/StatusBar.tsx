@@ -1,5 +1,5 @@
 import { LayerCombo } from './LayerCombo'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/store'
 import { sysvars } from '../core/commands/sysvars'
 import { OSNAP_KINDS, OSNAP_LABELS } from '../core/snap/osnap'
@@ -8,6 +8,7 @@ import { isWorldUcs, WORLD_UCS, worldToUcs } from '../core/ucs'
 import { STANDARD_SCALES, formatScale, standardScale } from '../core/layout/scale'
 import { LayoutTabs } from './LayoutTabs'
 import { UiIcon } from './uiIcons'
+import { fitNumber } from './coordsText'
 
 /**
  * Controles del layout: botón MODEL/PAPER y, para el viewport de MSPACE (o el único VIEWPORT
@@ -175,6 +176,49 @@ function OsnapControl() {
   )
 }
 
+type Pt = { x: number; y: number; z: number }
+/** Ancho de las coordenadas, en caracteres (el de `styles.css`). */
+const COORD_CHARS = 43
+
+/**
+ * Coordenadas del cursor, o su Δ y distancia desde el punto base durante un comando. La caja mide siempre lo mismo y cada
+ * número va a la derecha de su campo: los botones de al lado no se corren al mover el puntero.
+ */
+function Coordinates({ local, rel }: { local: Pt; rel: Pt | null }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [chars, setChars] = useState(COORD_CHARS)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    // Letra de ancho fijo: el rótulo («X ») mide dos caracteres. Sin lugar para los cuatro números, el Δz queda en el título.
+    const measure = () => setChars(Math.round((2 * el.clientWidth) / (el.querySelector('.coord > span')?.getBoundingClientRect().width || 1)))
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const d = rel ? { x: local.x - rel.x, y: local.y - rel.y, z: local.z - rel.z } : null
+  const dist = d ? Math.hypot(d.x, d.y, d.z) : 0
+  const fields: Array<[string, number, string]> = d
+    ? [['@', d.x, ''], [',', d.y, ''], ...(Math.abs(d.z) > 1e-6 && chars >= COORD_CHARS ? [[',', d.z, ''] as [string, number, string]] : []), ['‹', dist, '›']]
+    : [['X', local.x, ''], ['Y', local.y, ''], ['Z', local.z, '']]
+  const n = fields.length
+  const max = Math.floor((Math.min(chars, COORD_CHARS) - (n - 1)) / n - 3.4) // el rótulo, el cierre y un respiro
+  const full = fields.map(([a, v, b]) => `${a} ${v.toFixed(2)}${b}`).join('  ')
+  return (
+    <span ref={box} className="mono" data-testid="coords" title={d ? `Relative to base point: ${full}` : full}>
+      {fields.map(([before, v, after], i) => (
+        <span key={i} className="coord">
+          <span>{before} </span>
+          <span className="coord-n">
+            {fitNumber(v, max)}
+            {after}
+          </span>{' '}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 export function StatusBar() {
   const cursor = useStore((s) => s.cursor)
   const ortho = useStore((s) => s.ortho)
@@ -212,17 +256,7 @@ export function StatusBar() {
   return (
     <div className="statusbar" data-testid="statusbar">
       <LayoutTabs />
-      {rel ? (
-        <span className="mono" data-testid="coords" title="Relative to base point">
-          @ {(local.x - rel.x).toFixed(2)} , {(local.y - rel.y).toFixed(2)}
-          {Math.abs(local.z - rel.z) > 1e-6 ? ` , ${(local.z - rel.z).toFixed(2)}` : ''} &nbsp; ‹
-          {Math.hypot(local.x - rel.x, local.y - rel.y, local.z - rel.z).toFixed(2)}›
-        </span>
-      ) : (
-        <span className="mono" data-testid="coords">
-          X {local.x.toFixed(2)} &nbsp; Y {local.y.toFixed(2)} &nbsp; Z {local.z.toFixed(2)}
-        </span>
-      )}
+      <Coordinates local={local} rel={rel} />
       <span className="sb-sep" aria-hidden="true" />
       <span className="layer-indicator">
         {/* Combo de capa actual (equivale al control de capas de la cinta del CAD clásico): con objetos

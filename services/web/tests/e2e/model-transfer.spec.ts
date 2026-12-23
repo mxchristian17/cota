@@ -115,8 +115,8 @@ test.describe('Copiar y pegar bloques entre dibujos (B27)', () => {
     await input.fill('SAVE')
     await input.press('Enter')
     const download = page.waitForEvent('download')
-    await input.fill('ensamble')
-    await input.press('Enter')
+    await page.getByTestId('saveas-name').fill('ensamble')
+    await page.getByTestId('saveas-name').press('Enter')
     const saved = readFileSync(await (await download).path(), 'utf8')
     const data = JSON.parse(saved) as { blocks?: Array<{ name: string; entities: unknown[] }>; entities: Array<{ type: string }> }
     expect(data.blocks?.map((b) => [b.name, b.entities.length])).toEqual([['NEMA17', 1]])

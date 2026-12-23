@@ -115,12 +115,12 @@ describe('ida y vuelta DXF de los estilos normalizados', () => {
     ]
     const r = importDxf(exportDxf([dim('a', 'ISO-35', ISO35, 0), dim('b', 'IRAM 4513', IRAM, 50)], layers, undefined, styles))
     const back = r.entities.filter((e) => e.type === 'DIMENSION').map((e) => e.props as DimensionProps)
-    expect(back.map((d) => d.styleName)).toEqual(['ISO-35', 'IRAM_4513'])
-    for (const [name, vars] of [['ISO-35', ISO35], ['IRAM_4513', IRAM]] as const) {
+    expect(back.map((d) => d.styleName)).toEqual(['ISO-35', 'IRAM 4513'])
+    for (const [name, vars] of [['ISO-35', ISO35], ['IRAM 4513', IRAM]] as const) {
       const got = r.dimStyles.find((s) => s.name === name)!.vars
       for (const v of DIM_VAR_INFO) if (v.dxf !== undefined && ![49, 69, 90, 290].includes(v.dxf) && v.kind !== 'arrow' && v.kind !== 'color' && v.kind !== 'lineweight') expect([v.name, got[v.name]]).toEqual([v.name, vars[v.name]])
     }
     // La flecha IRAM no existe en el CAD clásico: viaja como cerrada rellena (exportarla como bloque propio queda pendiente).
-    expect(r.dimStyles.find((s) => s.name === 'IRAM_4513')!.vars.DIMBLK1).toBe('')
+    expect(r.dimStyles.find((s) => s.name === 'IRAM 4513')!.vars.DIMBLK1).toBe('')
   })
 })

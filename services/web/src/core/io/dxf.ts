@@ -5,7 +5,9 @@ import type { Vec3 } from '../math'
 import { shadeRegions } from '../projection/shade'
 import type { AttdefProps, AttributeValue, BlockDef, LayoutDef, DimensionProps, DrawingVars, Entity, EntityProps, EntityType, ImageProps, InsertProps, Layer, TextRun, LineType, LinetypeDefData, RectangleProps, ShadeProps, TextProps } from '../document/types'
 import { expandEntities, pointMap, transformEntity as transformInsertEntity } from '../editing/block'
-import { BYBLOCK, BYLAYER, CONTINUOUS, linetypeLabel, patternLength } from '../linetype/linetypes'
+import { ARROW_TYPES } from '../dimension/style'
+import { entityOutline } from '../editing/bounds'
+import { BYBLOCK, BYLAYER, CONTINUOUS, libraryLinetype, linetypeLabel, patternLength } from '../linetype/linetypes'
 import { hatchDxf, parseHatch } from './dxfHatch'
 import { dimDisplay } from '../dimension/dimGeometry'
 import { aciToHex, hexToAci, hexToTruecolor, truecolorToHex } from './dxfColor'
@@ -24,11 +26,11 @@ import { importedBrep, type ImportedBrep, type ImportedSolids } from './imported
 import { fontLook, mtextLead, mtextRuns, type FontLook } from './dxfFont'
 import { paperSizeMm } from '../layout/paper'
 import { unitToMm } from '../layout/scale'
-import { Handles, blockRecordHandles, blockRecordTable, blocksSection, objectsSection, ownedRecords, type DxfBlockOut, type DxfLayoutOut } from './dxfStructure'
+import { Handles, activeViewport, dxfName, classesSection, recordHead, symbolTable, blockRecordHandles, blockRecordTable, blocksSection, objectsSection, ownedRecords, type DxfBlockOut, type DxfLayoutOut } from './dxfStructure'
 import { image, wipeout, infiniteLine, mline, multileader, oleFrame, underlay, viewBasis, type Piece } from './dxfExtra'
 
 /**
- * DXF ASCII (subconjunto R2000/AC1015) **sin dependencias**. Exporta/importa las
+ * DXF ASCII AC1018 (2004: el primero con color verdadero y transparencia) **sin dependencias**. Exporta/importa las
  * entidades 2D (LINE, CIRCLE, ELLIPSE, TEXT/MTEXT, RECTANGLE, LWPOLYLINE, SPLINE) y la
  * tabla de layers (nombre, color truecolor+ACI, line weight, line type). Las cotas
  * (DIMENSION) se exportan "explotadas" a líneas + flechas + texto (visibles en cualquier
@@ -54,7 +56,7 @@ function commonCodes(e: Entity): string {
     out += p(62, aci)
     if (aciToHex(aci).toLowerCase() !== e.color.toLowerCase()) out += p(420, hexToTruecolor(e.color))
   } else if (e.color?.toUpperCase() === BYBLOCK) out += p(62, 0)
-  if (e.lineWeight !== undefined && e.lineWeight >= 0) out += p(370, e.lineWeight === 0 ? -3 : Math.round(e.lineWeight * 100))
+  if (e.lineWeight !== undefined && e.lineWeight >= 0) out += p(370, e.lineWeight === 0 ? -3 : dxfWeight(e.lineWeight))
   else if (e.lineWeight === -2) out += p(370, -2) // ByBlock
   if (e.transparency) out += p(440, 0x02000000 | Math.round((1 - Math.min(1, e.transparency)) * 255))
   return out
@@ -87,6 +89,22 @@ function ownColorWeight(codes: Rec['codes'], inBlock = false): Pick<DxfEntitySpe
 // --- Export ---
 
 const p = (code: number, val: string | number): string => `${code}\n${val}\n`
+
+/** Texto de un MTEXT: hasta 250 caracteres en el 1; si es más largo, tramos en grupos 3 y el final en el 1 (así lo pide el formato). */
+function mtextGroups(text: string): string {
+  const parts = ['']
+  let size = 0
+  for (const c of text) {
+    const cost = c > '\x7f' ? 7 * c.length : 1 // lo no ASCII sale como `\\U+XXXX`
+    if (size + cost > 250) {
+      parts.push('')
+      size = 0
+    }
+    parts[parts.length - 1] += c
+    size += cost
+  }
+  return parts.map((s, i) => p(i === parts.length - 1 ? 1 : 3, s)).join('')
+}
 
 function entityDxf(e: Entity, layerName: string): string | null {
   const h = p(8, layerName) + commonCodes(e)
@@ -130,8 +148,8 @@ function entityDxf(e: Entity, layerName: string): string | null {
         p(0, 'ARC') + h +
         p(10, c[0]) + p(20, c[1]) + p(30, c[2]) +
         p(40, radius) +
-        p(50, deg(startAngle)) + p(51, deg(endAngle)) +
-        p(210, normal[0]) + p(220, normal[1]) + p(230, normal[2])
+        p(210, normal[0]) + p(220, normal[1]) + p(230, normal[2]) +
+        p(50, deg(startAngle)) + p(51, deg(endAngle))
       )
     }
     case 'ELLIPSE': {
@@ -156,7 +174,7 @@ function entityDxf(e: Entity, layerName: string): string | null {
         const lead = (font ? `\\f${font}|b${bold ? 1 : 0}|i${italic ? 1 : 0}|c0|p34;` : '') + (wf && Math.abs(wf - 1) > 1e-6 ? `\\W${wf};` : '')
         const mt = lead + encodeTextCodes(text.replace(/[\\{}]/g, (c) => '\\' + c)).split('\n').join('\\P')
         const ins = p(10, position[0]) + p(20, position[1]) + p(30, position[2]) + p(40, th) + p(50, deg)
-        return p(0, 'MTEXT') + h + ins + p(71, justify === 'right' ? 3 : justify === 'center' ? 2 : 1) + p(1, mt) + extrusion(normal)
+        return p(0, 'MTEXT') + h + ins + p(71, justify === 'right' ? 3 : justify === 'center' ? 2 : 1) + mtextGroups(mt) + extrusion(normal)
       }
       // TEXT: punto de la línea base (el de los rótulos y dibujos anteriores va arriba: se baja una línea base),
       // inserción y rotación en el OCS de la extrusión. Centrado o a la derecha: el punto va en 11/21/31.
@@ -323,7 +341,7 @@ function polyfaceDxf(vertices: Vec3[], faces: number[][], layerName: string, com
     }
   }
   if (!records.length) return null
-  // Sin marcadores de subclase, como las demás entidades: con ellos acad-ts (DXF → DWG) toma los vértices por caras.
+  // Las marcas de subclase las pone `ownedRecords`; en el DXF que lee acad-ts (DXF → DWG) no van: tomaría los vértices por caras.
   const head = p(8, layerName) + common
   let out = ''
   // Si cabe, con los vértices tal cual (vuelve igual); si no, de a trozos que quepan, cada uno con los suyos.
@@ -402,6 +420,11 @@ export interface DxfLinetypeOptions {
   layouts?: LayoutDef[]
   /** Unidades del dibujo (`DocumentData.units`): la escala de un viewport pasa a milímetros de papel por unidad. */
   units?: string
+  /**
+   * El texto es para que acad-ts lo pase a DWG (`dxfTextToDwg`), no para guardarlo: va en UTF-8, sin versión y sin las
+   * marcas de subclase, como lo lee bien esa librería.
+   */
+  forDwg?: boolean
 }
 
 /**
@@ -488,14 +511,45 @@ function xrefOmissions(entities: Entity[], layers: Layer[], lt: DxfLinetypeOptio
   return { linked, dependent, skipLayers }
 }
 
+/** Programa que escribió el archivo (`$LASTSAVEDBY`): al reabrir uno de Cota, su vista y su estilo de texto de relleno no cuentan. */
+const WRITER = 'COTA'
+const INSUNITS: Record<string, number> = { in: 1, ft: 2, mm: 4, cm: 5, m: 6 }
+/** Lo que no entra en ASCII va con su código (`\\U+00ED`): un DXF anterior a 2007 no es UTF-8 y los acentos salían rotos. */
+// eslint-disable-next-line no-control-regex
+const toAscii = (s: string): string => s.replace(/[^\x00-\x7f]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
+
+/** Nombres válidos en un DXF y sin repetir (sin distinguir mayúsculas): los de Cota admiten cualquier carácter. */
+function dxfNames(names: string[], dependent: (name: string) => boolean = () => false): Map<string, string> {
+  const out = new Map<string, string>()
+  const used = new Set<string>()
+  // Primero los que ya son válidos: conservan su nombre.
+  // `ref|nombre` sólo existe si `ref` es una referencia externa del archivo; si su contenido viaja, como al enlazarla.
+  const clean = (n: string) => dxfName(dependent(n) ? n : n.replace(/\|/g, '$0$'))
+  for (const n of [...names].sort((a, b) => Number(clean(a) !== a) - Number(clean(b) !== b))) {
+    if (out.has(n)) continue
+    let x = clean(n)
+    for (let i = 1; used.has(x.toUpperCase()); i++) x = `${clean(n)}_${i}`
+    used.add(x.toUpperCase())
+    out.set(n, x)
+  }
+  return out
+}
+
 export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?: string, dimStyles?: DimStyleDef[], lt: DxfLinetypeOptions = {}): string {
+  const strict = !lt.forDwg
   const hs = new Handles()
   const xr = xrefOmissions(entities, allLayers, lt)
-  const layers = xr.skipLayers.size ? allLayers.filter((l) => !xr.skipLayers.has(l.id)) : allLayers
-  const nameById = new Map(allLayers.map((l) => [l.id, l.name]))
+  const layers = xr.skipLayers.size ? allLayers.filter((l) => !xr.skipLayers.has(l.id)) : [...allLayers]
+  // La capa 0 y los tipos de línea que se nombran tienen que existir.
+  if (strict && !layers.some((l) => l.name === '0')) layers.unshift({ id: '', name: '0', color: '#ffffff', lineWeight: 0.25, lineType: CONTINUOUS, visible: true, locked: false, printable: true })
+  const layerNames = dxfNames(['0', ...allLayers.map((l) => l.name)], (x) => lt.forDwg || xr.dependent(x))
+  const nameById = new Map(allLayers.map((l) => [l.id, layerNames.get(l.name)!]))
+  const blockNames = dxfNames((lt.blocks ?? []).map((b) => b.name), (x) => lt.forDwg || xr.dependent(x))
   const clayer = currentLayer ? nameById.get(currentLayer) : undefined
   const v = lt.vars ?? {}
-  let hv = clayer ? p(9, '$CLAYER') + p(8, clayer) : ''
+  let hv = strict ? p(9, '$ACADVER') + p(1, 'AC1018') + p(9, '$DWGCODEPAGE') + p(3, 'ANSI_1252') + p(9, '$LASTSAVEDBY') + p(1, WRITER) : ''
+  if (strict) hv += p(9, '$INSUNITS') + p(70, INSUNITS[lt.units ?? 'mm'] ?? 0) + p(9, '$MEASUREMENT') + p(70, lt.units === 'in' || lt.units === 'ft' ? 0 : 1)
+  if (clayer) hv += p(9, '$CLAYER') + p(8, clayer)
   if (v.LTSCALE !== undefined) hv += p(9, '$LTSCALE') + p(40, v.LTSCALE)
   if (v.CELTYPE !== undefined) hv += p(9, '$CELTYPE') + p(6, linetypeLabel(v.CELTYPE))
   if (v.CELTSCALE !== undefined) hv += p(9, '$CELTSCALE') + p(40, v.CELTSCALE)
@@ -504,39 +558,56 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
 
   // Tabla LTYPE: ByBlock, ByLayer, Continuous y los cargados, con su patrón.
   const loaded = (lt.linetypes ?? []).filter((d) => d.name !== CONTINUOUS)
+  if (strict) {
+    const have = new Set([...loaded.map((d) => d.name.toUpperCase()), CONTINUOUS, BYLAYER, BYBLOCK])
+    const used = [...layers.map((l) => l.lineType), v.CELTYPE, ...[entities, ...(lt.blocks ?? []).map((b) => b.entities), ...(lt.layouts ?? []).map((l) => l.entities)].flatMap((list) => list.map((e) => e.lineType))]
+    for (const name of used) {
+      const up = name?.toUpperCase()
+      if (!up || have.has(up) || up.startsWith(BYLAYER + ':')) continue
+      have.add(up)
+      loaded.push(libraryLinetype(up, lt.units) ?? { name: up, description: '', pattern: [] })
+    }
+  }
   const ltypeTable = hs.take()
   const ltype = (name: string, desc: string, pattern: number[]): string => {
-    let s = p(0, 'LTYPE') + p(5, hs.take()) + p(330, ltypeTable) + p(2, name) + p(70, 0) + p(3, desc) + p(72, 65) + p(73, pattern.length) + p(40, patternLength(pattern))
+    let s = recordHead('LTYPE', hs.take(), ltypeTable) + p(2, name) + p(70, 0) + p(3, desc) + p(72, 65) + p(73, pattern.length) + p(40, patternLength(pattern))
     for (const x of pattern) s += p(49, x) + p(74, 0)
     return s
   }
-  let tables = p(0, 'SECTION') + p(2, 'TABLES') + p(0, 'TABLE') + p(2, 'LTYPE') + p(5, ltypeTable) + p(330, 0) + p(70, loaded.length + 3)
-  tables += ltype('ByBlock', '', []) + ltype('ByLayer', '', []) + ltype('Continuous', 'Solid line', [])
-  for (const d of loaded) tables += ltype(d.name, d.description, d.pattern)
-  tables += p(0, 'ENDTAB')
+  let tables = p(0, 'SECTION') + p(2, 'TABLES')
+  if (strict) {
+    const t = hs.take()
+    tables += symbolTable('VPORT', t, [activeViewport(hs.take(), t, modelBox(entities, lt.blocks))])
+  }
+  tables += symbolTable('LTYPE', ltypeTable, [ltype('ByBlock', '', []), ltype('ByLayer', '', []), ltype('Continuous', 'Solid line', []), ...loaded.map((d) => ltype(d.name, d.description, d.pattern))])
   // Capas con handle: los viewports nombran por handle las capas congeladas en ellos (331).
   const layerTable = hs.take()
   const layerHandle = new Map(layers.map((l) => [l.id, hs.take()]))
-  tables += p(0, 'TABLE') + p(2, 'LAYER') + p(5, layerTable) + p(330, 0) + p(70, layers.length)
-  for (const l of layers) {
-    tables +=
-      p(0, 'LAYER') +
-      p(5, layerHandle.get(l.id)!) +
-      p(330, layerTable) +
-      p(2, l.name) +
+  const plotStyle = strict ? hs.take() : ''
+  const layerRecords = layers.map(
+    (l) =>
+      recordHead('LAYER', layerHandle.get(l.id)!, layerTable) +
+      p(2, layerNames.get(l.name)!) +
       p(70, (l.locked ? 4 : 0) | (l.frozen ? 1 : 0)) +
       p(62, l.visible ? hexToAci(l.color) : -hexToAci(l.color)) +
       p(420, hexToTruecolor(l.color)) +
       p(6, l.lineType.toUpperCase() === CONTINUOUS ? 'Continuous' : l.lineType) +
-      p(370, Math.round(l.lineWeight * 100)) +
-      p(290, l.printable ? 1 : 0) // plot flag: capa no imprimible
+      p(290, l.printable ? 1 : 0) + // plot flag: capa no imprimible
+      p(370, dxfWeight(l.lineWeight)) +
+      (strict ? p(390, plotStyle) : ''),
+  )
+  tables += symbolTable('LAYER', layerTable, layerRecords)
+  if (strict) {
+    const [style, view, ucs] = [hs.take(), hs.take(), hs.take()]
+    tables += symbolTable('STYLE', style, [recordHead('STYLE', hs.take(), style) + p(2, 'Standard') + p(70, 0) + p(40, 0) + p(41, 1) + p(50, 0) + p(71, 0) + p(42, 2.5) + p(3, 'arial.ttf') + p(4, '')])
+    tables += symbolTable('VIEW', view, []) + symbolTable('UCS', ucs, [])
   }
-  tables += p(0, 'ENDTAB')
 
   // Cotas nativas: DIMENSION + bloque *Dn + tabla DIMSTYLE.
-  const dims = new DxfDimWriter(dimStyles)
+  const dims = new DxfDimWriter(dimStyles, strict)
   // Imágenes: la entidad apunta (340) a su definición (IMAGEDEF, en OBJECTS) con el archivo; los píxeles no viajan.
-  const imageDefs = new Map<string, { handle: string; p: ImageProps }>()
+  const imageDefs = new Map<string, { handle: string; p: ImageProps; reactors: string[] }>()
+  const images = new Map<string, string>()
   // Bloques nativos: con las definiciones, cada inserción es un INSERT con sus ATTRIB.
   const defs = new Map((lt.blocks ?? []).map((b) => [b.name, b]))
   const insertDxf = (e: Extract<Entity, { type: 'INSERT' }>, layerName: string): string => {
@@ -556,7 +627,7 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
       const t = transformInsertEntity({ id: a.id, type: 'TEXT', layer: a.layer, props: attributeTextProps(a.props, value) } as Entity, e.props)
       attribs += attributeDxf('ATTRIB', t, a, nameById.get(a.layer) ?? '0')
     }
-    let s = p(0, 'INSERT') + p(8, layerName) + commonCodes(e) + (attribs ? p(66, 1) : '') + p(2, name)
+    let s = p(0, 'INSERT') + p(8, layerName) + commonCodes(e) + (attribs ? p(66, 1) : '') + p(2, blockNames.get(name)!)
     s += p(10, q[0]) + p(20, q[1]) + p(30, q[2]) + p(41, scale[0]) + p(42, scale[1]) + p(43, scale[2]) + p(50, deg) + extrusion(n)
     return attribs ? s + attribs + p(0, 'SEQEND') + p(8, layerName) : s
   }
@@ -569,9 +640,11 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
       const layerName = nameById.get(e.layer) ?? '0'
       if (e.type === 'IMAGE') {
         const key = `${e.props.file}|${e.props.size.join('x')}`
-        const def = imageDefs.get(key) ?? { handle: hs.take(), p: e.props }
+        const def = imageDefs.get(key) ?? { handle: hs.take(), p: e.props, reactors: [] }
         imageDefs.set(key, def)
-        out += imageDxf(e.props, p(8, layerName) + commonCodes(e), def.handle)
+        const reactor = strict ? hs.take() : ''
+        if (reactor) def.reactors.push(reactor)
+        out += imageDxf(e.props, p(8, layerName) + commonCodes(e), def.handle, reactor)
         continue
       }
       if (lt.blocks && e.type === 'INSERT') {
@@ -622,8 +695,8 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
     .filter((b) => !xr.dependent(b.name))
     .map((b) =>
       xr.linked.has(b.name)
-        ? { name: b.name, flags: 4 | (b.xref!.overlay ? 8 : 0), body: '', xrefPath: b.xref!.path }
-        : { name: b.name, flags: b.entities.some((x) => x.type === 'ATTDEF' && !x.props.constant) ? 2 : 0, body: body(b.entities) },
+        ? { name: blockNames.get(b.name)!, flags: 4 | (b.xref!.overlay ? 8 : 0), body: '', xrefPath: b.xref!.path }
+        : { name: blockNames.get(b.name)!, flags: b.entities.some((x) => x.type === 'ATTDEF' && !x.props.constant) ? 2 : 0, body: body(b.entities) },
     )
   // Los espacios con su LAYOUT: el modelo y cada hoja (la primera es `*Paper_Space`, en ENTITIES; las demás,
   // `*Paper_Space0…` en BLOCKS). Sin hojas, el papel lleva una vacía, como cualquier DWG.
@@ -644,19 +717,50 @@ export function exportDxf(entities: Entity[], allLayers: Layer[], currentLayer?:
     if (i === 0) activePaper = text
     spaces.push({ name: block, flags: 0, body: i === 0 ? '' : text, paper: true, layout: l.handle })
   })
-  const blocks: DxfBlockOut[] = [...spaces, ...own, ...dims.blocks]
+  const have = new Set(own.map((b) => b.name.toUpperCase()))
+  const blocks: DxfBlockOut[] = [...spaces, ...own, ...dims.blocks, ...(strict ? dims.arrowBlocks().filter((b) => !have.has(b.name)) : [])]
   const records = blockRecordHandles(blocks, hs)
-  tables += dims.appidTable(() => hs.take()) + dims.table() + blockRecordTable(blocks, records, hs) + p(0, 'ENDSEC')
-  const blocksText = blocksSection(blocks, records, hs)
-  const ents = p(0, 'SECTION') + p(2, 'ENTITIES') + ownedRecords(modelBody, records.get('*Model_Space')!, hs) + ownedRecords(activePaper, records.get('*Paper_Space')!, hs, { paper: true }) + p(0, 'ENDSEC')
-  let images = ''
-  for (const { handle, p: ip } of imageDefs.values()) {
-    images += p(0, 'IMAGEDEF') + p(5, handle) + p(100, 'AcDbRasterImageDef') + p(90, 0) + p(1, ip.file) + p(10, ip.size[0]) + p(20, ip.size[1])
-    images += p(11, Math.hypot(...ip.u)) + p(21, Math.hypot(...ip.v)) + p(280, 1) + p(281, 0)
+  const recordOf = new Map([...records].map(([n, h]) => [n.toUpperCase(), h]))
+  tables += dims.appidTable(() => hs.take(), strict) + (strict ? dims.strictTable(() => hs.take(), recordOf) : dims.table()) + blockRecordTable(blocks, records, hs) + p(0, 'ENDSEC')
+  const opts = { subclasses: strict, images }
+  const blocksText = blocksSection(blocks, records, hs, opts)
+  const ents = p(0, 'SECTION') + p(2, 'ENTITIES') + ownedRecords(modelBody, records.get('*Model_Space')!, hs, opts) + ownedRecords(activePaper, records.get('*Paper_Space')!, hs, { ...opts, paper: true }) + p(0, 'ENDSEC')
+  let imageText = ''
+  const imageDict = strict ? hs.take() : ''
+  for (const { handle, p: ip, reactors } of imageDefs.values()) {
+    const owner = strict ? p(102, '{ACAD_REACTORS') + p(330, imageDict) + reactors.map((r) => p(330, r)).join('') + p(102, '}') + p(330, imageDict) : ''
+    imageText += p(0, 'IMAGEDEF') + p(5, handle) + owner + p(100, 'AcDbRasterImageDef') + p(90, 0) + p(1, ip.file) + p(10, ip.size[0]) + p(20, ip.size[1])
+    imageText += p(11, Math.hypot(...ip.u)) + p(21, Math.hypot(...ip.v)) + p(280, 1) + p(281, 0)
+    for (const r of reactors) imageText += p(0, 'IMAGEDEF_REACTOR') + p(5, r) + p(330, images.get(r) ?? 0) + p(100, 'AcDbRasterImageDefReactor') + p(90, 2) + p(330, images.get(r) ?? 0)
   }
-  const objects = objectsSection(layouts, records, hs, images)
+  const files = dxfNames([...imageDefs.keys()])
+  const objects = objectsSection(layouts, records, hs, imageText, strict ? { plotStyle, imageDict, images: [...imageDefs].map(([k, d]) => ({ name: files.get(k)!, handle: d.handle })) } : undefined)
   const header = p(0, 'SECTION') + p(2, 'HEADER') + hv + p(9, '$HANDSEED') + p(5, hs.seed) + p(0, 'ENDSEC')
-  return header + tables + blocksText + ents + objects + p(0, 'EOF')
+  const rest = tables + blocksText + ents + objects + p(0, 'EOF')
+  return strict ? toAscii(header + classesSection(rest) + rest) : header + rest
+}
+
+/** Caja del modelo en planta, para que otro programa abra el archivo mostrando el dibujo. */
+function modelBox(entities: Entity[], blocks?: BlockDef[]): { min: number[]; max: number[] } | null {
+  const min = [Infinity, Infinity]
+  const max = [-Infinity, -Infinity]
+  for (const e of expandEntities(entities, blocks ?? [])) {
+    if (e.type === 'SOLID3D') continue // evaluarlo cuesta (y puede fallar) sólo para encuadrar
+    for (const line of entityOutline(e))
+      for (const q of line) {
+        if (!isFinite(q.x) || !isFinite(q.y)) continue
+        ;[min[0], min[1]] = [Math.min(min[0], q.x), Math.min(min[1], q.y)]
+        ;[max[0], max[1]] = [Math.max(max[0], q.x), Math.max(max[1], q.y)]
+      }
+  }
+  return isFinite(min[0]) ? { min, max } : null
+}
+
+/** Grosores que admite el formato (370, en centésimas de mm): cualquier otro invalida el archivo; va el más cercano. */
+const WEIGHTS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211]
+function dxfWeight(mm: number): number {
+  const w = Math.round(mm * 100)
+  return WEIGHTS.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a))
 }
 
 /** Máscara: WIPEOUT con su contorno como recorte de una "imagen" de 1 × 1 que cubre su caja. */
@@ -668,19 +772,19 @@ function wipeoutDxf(ring: Vec3[], head: string): string | null {
   const [w, hh] = [Math.max(...xs) - x0 || 1, Math.max(...ys) - y0 || 1]
   const z = ring[0][2]
   let s = p(0, 'WIPEOUT') + head + p(100, 'AcDbWipeout') + p(90, 0) + p(10, x0) + p(20, y0) + p(30, z) + p(11, w) + p(21, 0) + p(31, 0) + p(12, 0) + p(22, hh) + p(32, 0)
-  s += p(13, 1) + p(23, 1) + p(70, 7) + p(280, 1) + p(281, 50) + p(282, 50) + p(283, 0) + p(71, 2) + p(91, ring.length + 1)
+  s += p(13, 1) + p(23, 1) + p(340, 0) + p(70, 7) + p(280, 1) + p(281, 50) + p(282, 50) + p(283, 0) + p(71, 2) + p(91, ring.length + 1)
   for (const q of [...ring, ring[0]]) s += p(14, (q[0] - x0) / w - 0.5) + p(24, 0.5 - (q[1] - y0) / hh)
   return s
 }
 
-function imageDxf(ip: ImageProps, head: string, def: string): string {
+function imageDxf(ip: ImageProps, head: string, def: string, reactor = ''): string {
   const v3 = (c: number, v: Vec3) => p(c, v[0]) + p(c + 10, v[1]) + p(c + 20, v[2])
   let s = p(0, 'IMAGE') + head + p(100, 'AcDbRasterImage') + p(90, 0) + v3(10, ip.origin) + v3(11, ip.u) + v3(12, ip.v) + p(13, ip.size[0]) + p(23, ip.size[1]) + p(340, def)
-  s += p(70, ip.clip ? 7 : 3) + p(280, ip.clip ? 1 : 0) + p(281, 50) + p(282, 50) + p(283, ip.fade ?? 0)
+  s += p(70, ip.clip ? 7 : 3) + p(280, ip.clip ? 1 : 0) + p(281, 50) + p(282, 50) + p(283, ip.fade ?? 0) + (reactor ? p(360, reactor) : '')
   if (ip.clip) {
     s += p(71, ip.clip.length === 2 ? 1 : 2) + p(91, ip.clip.length)
     for (const [x, y] of ip.clip) s += p(14, x) + p(24, y)
-  }
+  } else if (reactor) s += p(71, 1) + p(91, 2) + p(14, -0.5) + p(24, -0.5) + p(14, ip.size[0] - 0.5) + p(24, ip.size[1] - 0.5) // la imagen entera
   return s
 }
 
@@ -1010,7 +1114,8 @@ function* dxfRecords(text: string): Generator<Rec> {
         ready = cur
       }
     } else if (cur) {
-      cur.codes.push([code, val])
+      // Los caracteres fuera de ASCII pueden venir con su código en cualquier texto (también el nombre de una capa).
+      cur.codes.push([code, val.includes('\\U+') ? val.replace(/\\U\+([0-9a-f]{4})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : val])
     }
   }
   if (ready) yield ready
@@ -1029,6 +1134,8 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
   let section = ''
   let table = ''
   let currentLayer: string | undefined
+  /** Lo escribió Cota. */
+  let own = false
   let view: DxfImportResult['view']
   const dimStyles: DimStyleDef[] = []
   const linetypes: LinetypeDefData[] = []
@@ -1251,6 +1358,7 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
           const i = rec.codes.findIndex((c) => c[0] === 9 && c[1].trim() === name)
           return i >= 0 ? rec.codes[i + 1] : undefined
         }
+        own = hv('$LASTSAVEDBY')?.[1].trim() === WRITER
         const v = hv('$CLAYER')
         if (v && v[0] === 8) currentLayer = v[1].trim()
         const lts = hv('$LTSCALE')
@@ -1289,6 +1397,7 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
       continue
     }
 
+    if (own && (table === 'VPORT' || table === 'STYLE')) continue // relleno de `exportDxf`: no dice nada del dibujo
     if (table === 'VPORT' && rec.type === 'VPORT') {
       // La vista activa del modelo (en planta o en 3D), sin giro: lo que se puede reproducir.
       const direction: Vec3 = [num(rec.codes, 16, 0), num(rec.codes, 26, 0), num(rec.codes, 36, 1)]
@@ -1765,8 +1874,11 @@ export function importDxf(text: string, opts: { light?: boolean; solids?: Import
   // Cota queda desarmado adentro; lo ByBlock queda ByBlock (lo resuelve cada inserción al dibujarse).
   const keepByBlock: ByBlockOwn = { color: BYBLOCK, lineWeight: -2, lineType: BYBLOCK }
   const blockSpecs: DxfBlockSpec[] = []
+  // Las flechas de cota que agrega `exportDxf` (`_DOT`, `_OPEN30`…) no son bloques del dibujo, salvo que alguien los inserte.
+  const inserted = new Set(own ? [...inserts, ...[...blocks.values()].flatMap((b) => b.items.flatMap((it) => it.insert ?? []))].map((r) => str(r.codes, 2)?.toUpperCase()) : [])
+  const arrow = (name: string) => own && (ARROW_TYPES as readonly string[]).includes(name) && !inserted.has(name)
   for (const def of blocks.values()) {
-    if (!keeps(def)) continue
+    if (!keeps(def) || arrow(def.name)) continue
     const toDef = [shift(def.base)]
     const list: DxfEntitySpec[] = []
     for (const it of def.items) {

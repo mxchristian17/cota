@@ -294,7 +294,7 @@ test.describe('Mobile view for the job site', () => {
     expect(await st<string[]>(page, 'return s.doc.entities.map((e) => e.type)')).toEqual(['CIRCLE', 'LINE'])
 
     await pick('plano.dwg', 'application/octet-stream', sampleDwg())
-    await expect(page.getByTestId('m-name')).toHaveText('plano.dwg')
+    await expect(page.getByTestId('m-name')).toHaveText('plano')
     await expect(page.getByTestId('m-toast')).toContainText('Opened "plano.dwg" from the device')
     expect((await st<string[]>(page, 'return s.doc.entities.map((e) => e.type)')).sort()).toEqual(['CIRCLE', 'LINE'])
     // Abre en la vista con que se guardó (el círculo), no en el origen ni en todo el dibujo.
@@ -307,7 +307,7 @@ test.describe('Mobile view for the job site', () => {
     // Otro tipo de archivo: no se abre y se avisa; el dibujo abierto sigue.
     await pick('foto.jpg', 'image/jpeg', Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
     await expect(page.getByTestId('m-toast')).toContainText('"foto.jpg" cannot be opened')
-    await expect(page.getByTestId('m-name')).toHaveText('plano.dwg')
+    await expect(page.getByTestId('m-name')).toHaveText('plano')
   })
 })
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store/store'
 import { PAGE_SIZES } from '../core/io/pdf'
 import { drawPdfPage } from '../core/io/pdfPreview'
+import { pageMm } from '../core/io/pdfSvg'
 import { PAPER_LABELS, type PlotAreaKind, type PlotSettings } from '../core/io/plotSettings'
 import { STANDARD_SCALES } from '../core/layout/scale'
 import type { PlotStyle } from '../core/document/types'
@@ -32,7 +33,7 @@ function fitting(fit: number | null): number {
 }
 
 /**
- * Diálogo *Plot* del CAD clásico (salida a PDF vectorial): papel, orientación, área (Extents, Display o una
+ * Diálogo *Plot* del CAD clásico (a la impresora o a un PDF vectorial): papel, orientación, área (Extents, Display o una
  * ventana), escala o ajuste al papel, centrado, estilo de ploteo y lineweights, con la vista previa de la hoja
  * tal como va a salir. En un layout manda su Page Setup: sólo se previsualiza y plotea.
  */
@@ -60,11 +61,12 @@ export function PlotDialog() {
   }, [r])
 
   if (!open || !r) return null
-  const done = (res: 'plot' | 'window' | 'cancel') => {
+  const done = (res: 'plot' | 'print' | 'window' | 'cancel') => {
     resolve(res, res === 'cancel' ? undefined : o)
     if (res !== 'window') focusCommandLine()
   }
   const isLayout = r.layout !== null
+  const paper = pageMm(r.page).map((v) => Math.round(v)).join(' × ') + ' mm paper'
   const area = o.area === 'display' && !r.displayAvailable ? 'extents' : o.area
   const scaleValue = o.scale === null ? '' : String(STANDARD_SCALES.findIndex((s) => Math.abs(s.value - o.scale!) <= o.scale! * 1e-6))
 
@@ -79,10 +81,6 @@ export function PlotDialog() {
         </div>
         <div className="plot-body">
           <div className="plot-options">
-            <label className="plot-row">
-              <span>Printer/plotter</span>
-              <input className="field" value="PDF (vector)" readOnly />
-            </label>
             {isLayout ? (
               <p className="plot-note muted" data-testid="plot-layout-note">
                 The sheet plots at 1:1 with the paper, plot style and lineweights of its page setup (PAGESETUP).
@@ -193,12 +191,18 @@ export function PlotDialog() {
             </span>
           </div>
         </div>
+        <p className="plot-note muted" data-testid="plot-print-note">
+          When you print, choose {paper} and “Actual size” (100%) to keep the scale.
+        </p>
         <div className="modal-actions">
           <button className="btn" onClick={() => done('cancel')} data-testid="plot-cancel">
             Cancel
           </button>
-          <button className="btn primary" onClick={() => done('plot')} disabled={r.empty && !isLayout} data-testid="plot-ok">
-            Plot
+          <button className="btn" onClick={() => done('plot')} disabled={r.empty && !isLayout} data-testid="plot-ok">
+            Save PDF
+          </button>
+          <button className="btn primary" onClick={() => done('print')} disabled={r.empty && !isLayout} data-testid="plot-print">
+            Print…
           </button>
         </div>
       </div>

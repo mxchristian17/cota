@@ -80,16 +80,23 @@ submenu, with the folder and when you last worked on each drawing.
 
 ## SAVE
 
-Saves the drawing: to the working folder, to your account, or as a downloaded `.cota` file.
+Saves the drawing: to the working folder, to your account, or as a downloaded `.cota` file. It also writes DXF and DWG
+copies.
 
 **Aliases** `QSAVE`, `SAVEAS` · **Menu** File
 
 **Steps**
 
-1. The first time (or with SAVEAS): `Save drawing as <drawing1>:` the name.
+1. `Save drawing as <drawing1>:` the name. With no working folder and no account, **Save Drawing As** opens instead: name
+   and file type (drawing, DXF or DWG).
+2. A name ending in `.dxf` or `.dwg` writes a copy in that format. If the file is already in the folder, Cota asks before
+   replacing it.
 
 **Notes**
 
+- The DXF or DWG is a **copy**: you keep working in the `.cota` file, which is the one that holds everything (solid
+  history, assemblies, animations, notes). Renaming a `.cota` file to `.dxf` does not convert it.
+- <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> always opens **Save Drawing As**.
 - In a working folder, `ISAVEBAK` (on by default) keeps the previous version as `name.bak`, and every `SAVETIME`
   minutes (10 by default) Cota writes a recovery copy `name.sv$` if the drawing changed.
 
@@ -229,13 +236,18 @@ Page setup of the current layout: paper size, orientation, margins and plot styl
 
 ## PLOT
 
-Plots to a vector PDF from a dialog with a preview: paper, orientation, area (Extents, Display or Window), scale and
-plot style. A layout plots at 1:1 with its page setup.
+Prints the drawing, or saves it as a vector PDF, from a dialog with a preview: paper, orientation, area (Extents, Display
+or Window), scale and plot style. A layout plots at 1:1 with its page setup.
 
 **Aliases** `PRINT` · **Menu** File › Print
 
 **Notes**
 
+- **Print…** opens the print dialog of your system with the sheet alone, at its real size. Choose the same paper and
+  "Actual size" (100%) there: "Fit to page" changes the scale. If your browser ignores the paper size, use **Save PDF** and
+  print the file.
+- <kbd>Ctrl</kbd>+<kbd>P</kbd> (<kbd>Cmd</kbd>+<kbd>P</kbd>) opens it, and so does *Plot…* in the right-click menu of the
+  Model tab and of each layout. Printing from the browser menu prints the current tab with the last PLOT settings.
 - Lineweights are plotted; frozen layers and layers set to not plot are left out.
 - `-PLOT` plots right away with the last PLOT settings, without the dialog.
 

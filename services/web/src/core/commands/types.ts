@@ -198,6 +198,10 @@ export interface AppHooks {
   openDialog(): void
   /** Guarda el dibujo; si se pasa `name`, lo renombra antes de guardar. */
   save(name?: string): void
+  /** Abre el diálogo Save As; false si no corresponde (un script escribe el nombre en la línea de comandos). */
+  saveAsDialog?(): boolean
+  /** Escribe una copia en DXF o DWG; el dibujo sigue en su archivo. 'exists': ya hay uno con ese nombre. */
+  saveCopy?(path: string, format: 'DXF' | 'DWG', replace?: boolean): Promise<'saved' | 'exists' | 'failed'>
   /** Nombre actual del dibujo (para prompt de SAVE). */
   docName(): string
   loginDialog(): void
@@ -298,7 +302,7 @@ export interface AppHooks {
    */
   ensureExact?(ids: string[] | null, purpose: 'view' | 'mass'): Promise<number>
   /** PLOT: diálogo con vista previa; 'window' = el usuario pidió marcar una ventana (se vuelve a abrir con ella). */
-  plotDialog?(window?: import('../io/pdf').PlotArea | null): Promise<'plot' | 'window' | 'cancel'>
+  plotDialog?(window?: import('../io/pdf').PlotArea | null): Promise<'plot' | 'print' | 'window' | 'cancel'>
   /** PUBLISH: un PDF multipágina con los layouts indicados. */
   publish(layoutIds: string[]): void
   /**

@@ -116,13 +116,13 @@ Dimension them all at once:
 AUTODIM
 ```
 
-Accept the defaults with <kbd>Enter</kbd>. Export the sheet to PDF with `PLOT`.
+Accept the defaults with <kbd>Enter</kbd>. Print the sheet or save it as PDF with `PLOT` (<kbd>Ctrl</kbd>+<kbd>P</kbd>).
 
 ## 7. Save and open
 
 | Where | How |
 | --- | --- |
-| **A file you download** | `SAVE`, then <kbd>Enter</kbd> to keep the name: with no folder chosen it downloads `name.cota`. `OPEN` opens the file picker to bring it back. |
+| **A file you download** | `SAVE`, then a name and <kbd>Enter</kbd>: with no folder chosen it downloads `name.cota` (or a DXF or DWG copy, if you pick that type). `OPEN` opens the file picker to bring it back. |
 | **A folder on your disk** | `OPENFOLDER` (Chromium browsers) and pick a folder. `SAVE` writes there, `OPEN` lists its drawings and **Autosave** keeps them up to date. |
 | **Your account** | Only when the optional server is running: `LOGIN`, then `SAVE` and `OPEN` use the server. See [self-hosting](self-hosting.md). |
 

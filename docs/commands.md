@@ -10,14 +10,14 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`OPEN`](reference/file.md#open) | — | Open a drawing: from the working folder / cloud list, or from the device (.cota, .dxf, .dwg, .stl, .obj, .step, .iges); asks to save the changes first |
 | [`OPENRECENT`](reference/file.md#openrecent) | — | Open one of the last drawings opened or saved (newest first), or clear the list |
 | [`OPENFOLDER`](reference/file.md#openfolder) | `FOLDER`, `WORKSPACE` | Choose a system folder to open and save drawings as files |
-| [`SAVE`](reference/file.md#save) | `QSAVE`, `SAVEAS` | Save the current drawing: working folder, your account, or a downloaded .cota file |
+| [`SAVE`](reference/file.md#save) | `QSAVE`, `SAVEAS` | Save the current drawing: working folder, your account, or a downloaded .cota file (a name ending in .dxf or .dwg writes a copy in that format) |
 | [`VERSIONS`](reference/file.md#versions) | — | List the versions kept on each save (VERSIONING) and open one; SAVE makes it the current drawing |
 | [`VERSIONING`](reference/file.md#versioning) | `AUTOVERSION` | Keep a version of the drawing on every save [On/Off] |
 | [`CLOUD`](reference/file.md#cloud) | `CLOUDSTORAGE` | Store drawings in your account again (detach the local folder) |
 | [`IMPORT`](reference/file.md#import) | `IMP` | Import geometry from a DXF, DWG, OBJ, STL, STEP or IGES file |
 | [`EXPORT`](reference/file.md#export) | `EXP` | Export the drawing to OBJ (3D mesh), DXF or DWG (3D solids as ACIS solids, see SOLIDEXPORT) or STEP (exact 3D solids) |
 | [`PAGESETUP`](reference/file.md#pagesetup) | — | Page setup of the current layout (paper, orientation, margins, plot style) |
-| [`PLOT`](reference/file.md#plot) | `PRINT` | Plot to a vector PDF from a dialog with preview: paper, orientation, area (Extents/Display/Window), scale, plot style; a layout plots 1:1 with its page setup |
+| [`PLOT`](reference/file.md#plot) | `PRINT` | Print or save a vector PDF from a dialog with preview: paper, orientation, area (Extents/Display/Window), scale, plot style; a layout plots 1:1 with its page setup |
 | [`PUBLISH`](reference/file.md#publish) | — | Publish layouts to a multi-page PDF [All/Current or layout names] |
 | [`DWGPROPS`](reference/file.md#dwgprops) | — | Drawing properties: title, subject, author, keywords and custom properties (used by fields) |
 | [`UNITS`](reference/file.md#units) | `UN` | Set the drawing units: millimeters, centimeters, meters, inches or feet |

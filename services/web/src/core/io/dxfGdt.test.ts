@@ -68,9 +68,9 @@ describe('DXF: TOLERANCE y DATUM', () => {
     expectSame(gdt(r))
   })
 
-  it('sin estos objetos no se escribe la tabla APPID ni XDATA (dibujos de siempre, igual que antes)', () => {
+  it('sin estos objetos no se escribe la aplicación COTA ni XDATA (dibujos de siempre, igual que antes)', () => {
     const plain = exportDxf([mk('lin', { dimType: 'LINEAR', points: [[0, 0, 0], [10, 0, 0]], textPos: [5, -5, 0] })], layers, undefined, styles)
-    expect(plain).not.toContain('APPID')
+    expect(plain).not.toContain('\n2\nCOTA\n')
     expect(plain).not.toContain('1001\nCOTA')
   })
 
