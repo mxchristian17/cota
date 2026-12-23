@@ -8,7 +8,7 @@ test.describe('Cota OPTIONS', () => {
     await input.fill('OPTIONS')
     await input.press('Enter')
     for (const t of ['display', 'files', 'drafting', 'editing', 'user']) await expect(page.getByTestId(`options-tab-${t}`)).toBeVisible()
-    await expect(page.getByTestId('theme-dark')).toBeVisible() // Display por defecto
+    await expect(page.getByTestId('theme-pick-cota')).toBeVisible() // Display por defecto
     await page.getByTestId('sysvar-ZOOMFACTOR').fill('35')
     await page.getByTestId('options-tab-editing').click()
     await page.getByTestId('sysvar-PROJMODE').selectOption('View')

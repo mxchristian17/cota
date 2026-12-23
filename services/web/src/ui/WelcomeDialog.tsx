@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../store/store'
 import { focusCommandLine } from './focus'
+import { ThemeCards } from './ThemePicker'
 import { UiIcon } from './uiIcons'
 import { exampleUrl, FIRST_COMMANDS, markWelcomeSeen, WELCOME_BRAND, welcomeExamples, type WelcomeExample } from './welcome'
 
@@ -96,6 +97,11 @@ function WelcomeBody() {
             </div>
           </section>
         )}
+
+        <section className="welcome-section" aria-labelledby="welcome-theme">
+          <h3 id="welcome-theme" className="welcome-label">Choose a theme</h3>
+          <ThemeCards />
+        </section>
 
         <div className="welcome-paths">
           <section className="welcome-path" aria-labelledby="welcome-file">

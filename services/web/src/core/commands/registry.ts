@@ -89,7 +89,7 @@ import { draworderCommand, texttofrontCommand } from './impl/draworder'
 import { areaCommand, idCommand, listCommand, masspropCommand, polarAngCommand } from './impl/inquiry'
 import { exportCommand, importCommand } from './impl/io'
 import { imageCmdlineCommand, imageCommand } from './impl/image'
-import { optionsCommand } from './impl/options'
+import { optionsCommand, themeCommand } from './impl/options'
 import { osnapCommand } from './impl/osnap'
 import { shademodeCommand, vscurrentCommand } from './impl/vstyle'
 import { redrawCommand } from './impl/redraw'
@@ -333,6 +333,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   engine.register(imageCommand)
   engine.register(imageCmdlineCommand)
   engine.register(optionsCommand)
+  engine.register(themeCommand)
   engine.register(osnapCommand)
   // Ayuda
   engine.register(makeHelpCommand(() => engine.getCommands()))

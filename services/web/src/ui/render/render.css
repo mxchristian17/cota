@@ -412,13 +412,13 @@
   padding: 0;
   border: 0;
   border-radius: var(--r-1);
-  background: rgba(20, 22, 25, 0.75);
-  color: #dfe2e6;
+  background: color-mix(in srgb, var(--c-sunken) 75%, transparent);
+  color: var(--c-text);
   opacity: 0;
   cursor: pointer;
 }
 .rv-card-act.is-on {
-  color: #ffc861;
+  color: var(--c-warn);
 }
 .rv-card-act.is-on polygon,
 .rv-card-act.is-on path {
@@ -554,7 +554,7 @@
   min-height: 36px;
   padding: 4px 4px 4px 12px;
   border-radius: var(--r-2);
-  background: rgba(20, 22, 25, 0.88);
+  background: color-mix(in srgb, var(--c-sunken) 88%, transparent);
   color: var(--c-text-2);
   pointer-events: auto;
 }
@@ -605,7 +605,7 @@
   min-height: 36px;
   padding: 4px 6px 4px 14px;
   border-radius: var(--r-2);
-  background: rgba(20, 22, 25, 0.9);
+  background: color-mix(in srgb, var(--c-sunken) 90%, transparent);
 }
 .rv-frame-in {
   background: var(--c-ground);
@@ -1658,7 +1658,7 @@
     padding: 0 0 0 10px;
     min-height: 32px;
     border-radius: 16px;
-    background: rgba(20, 22, 25, 0.85);
+    background: color-mix(in srgb, var(--c-sunken) 85%, transparent);
     font-size: 12px;
     gap: 6px;
   }

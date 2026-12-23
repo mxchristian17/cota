@@ -31,7 +31,8 @@ account and follow you to other computers (the most recent copy wins).
 
 ## Settings and system variables
 
-`OPTIONS` sets the theme and the colors of the background, grid and crosshair. `LIMITS` sets the drawing
+`OPTIONS` sets the **theme** of the interface and the drawing area: Cota, Light, Classic, High contrast or your own,
+which you can share as a file. You can also choose it in the welcome screen (`WELCOME`) or with `THEME`. `LIMITS` sets the drawing
 limits. Type the name of a system variable to see or change it, for example `ZOOMFACTOR`, `ZOOMWHEEL`,
 `OFFSETGAPTYPE`, `DIMASSOC` or any `DIM*` variable. The full list is in the
 [command reference](../commands.md#system-variables).
