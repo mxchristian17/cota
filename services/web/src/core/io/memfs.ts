@@ -21,8 +21,8 @@ export class MemFile implements FsFileHandle {
 
   async createWritable() {
     return {
-      write: async (data: string) => {
-        this.contents = data
+      write: async (data: string | Blob) => {
+        this.contents = typeof data === 'string' ? data : await data.text()
       },
       close: async () => {
         this.lastModified = Date.now()

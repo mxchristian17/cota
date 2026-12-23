@@ -135,13 +135,26 @@ export const versioningCommand: Command = {
 export const saveCommand: Command = {
   name: 'SAVE',
   aliases: ['QSAVE', 'SAVEAS'],
-  description: 'Save the current drawing: working folder, your account, or a downloaded .cota file',
+  description: 'Save the current drawing: working folder, your account, or a downloaded .cota file (a name ending in .dxf or .dwg writes a copy in that format)',
   async run(ctx) {
-    // Sin carpeta de trabajo ni cuenta, el dibujo se descarga como archivo .cota.
+    // Sin carpeta de trabajo ni cuenta, el diálogo pide nombre y tipo, y el archivo se descarga. Un script sigue por la
+    // línea de comandos.
+    if (!ctx.app.workspaceName() && !ctx.app.isAuthenticated() && ctx.app.saveAsDialog?.()) return
     const current = ctx.app.docName()
     const name = await ctx.getString(`Save drawing as <${current}>: `, { default: current })
     if (name === null) {
       ctx.print('Save cancelled.')
+      return
+    }
+    // `SAVE plano.dxf` escribe un DXF de verdad (antes sacaba la extensión y guardaba el dibujo). El nombre actual, que en
+    // un dibujo viejo puede terminar en `.dwg`, es guardar el dibujo.
+    const copy = /^(.+)\.(dxf|dwg)$/i.exec(name.trim())
+    if (copy && name.trim() !== current && ctx.app.saveCopy) {
+      const format = copy[2].toUpperCase() as 'DXF' | 'DWG'
+      if ((await ctx.app.saveCopy(copy[1], format)) !== 'exists') return
+      const r = await ctx.getPoint(`"${name.trim()}" already exists. Replace it? [Yes/No] <No>: `, { keywords: ['Yes', 'No'], enterKeyword: 'No', base: null })
+      if (r.kind === 'keyword' && r.keyword === 'Yes') await ctx.app.saveCopy(copy[1], format, true)
+      else ctx.print('Save cancelled.')
       return
     }
     ctx.app.save(name)

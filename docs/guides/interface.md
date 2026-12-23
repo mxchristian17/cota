@@ -81,7 +81,8 @@ published. If you turned full screen on, it comes back with your first click aft
 | Right click | Enter (during a command) |
 | Middle drag | Pan |
 | Middle double-click | Zoom extents |
-| Ctrl+S / Ctrl+Shift+S | Save / save with another name |
+| Ctrl+S / Ctrl+Shift+S | Save / save with another name or format |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Print or save a PDF (PLOT) |
 | Right drag / <kbd>Shift</kbd> + middle drag | Orbit (in the model) |
 | Wheel | Zoom at the cursor |
 

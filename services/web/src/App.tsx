@@ -10,6 +10,7 @@ import { FloatingToolbars, ToolbarDialog, ToolbarDock } from './ui/Toolbar'
 import { canInstall, enterFullscreen, isPhone, isStandalone, mobileActive, onInstallChange, promptInstall } from './ui/appWindow'
 import { FlatshotDialog } from './ui/FlatshotDialog'
 import { SolidHistoryPanel } from './ui/SolidHistoryPanel'
+import { watchBrowserPrint } from './core/io/printSheet'
 import { PlotDialog } from './ui/PlotDialog'
 import { QSelectDialog } from './ui/QSelectDialog'
 import { AssemblyDialog } from './ui/AssemblyDialog'
@@ -45,6 +46,7 @@ import { XattachDialog } from './ui/XattachDialog'
 import { XrefManager, XrefNoticeBar } from './ui/XrefManager'
 import { AttEditDialog } from './ui/AttEditDialog'
 import { PageSetupDialog } from './ui/PageSetupDialog'
+import { SaveAsDialog } from './ui/SaveAsDialog'
 import { TemplateDialog } from './ui/TemplateDialog'
 import { WelcomeDialog } from './ui/WelcomeDialog'
 import { shouldShowWelcome, welcomeSeen } from './ui/welcome'
@@ -175,6 +177,9 @@ export default function App() {
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
+
+  // Imprimir desde el menú del navegador: la hoja de la pestaña actual, no la interfaz.
+  useEffect(() => watchBrowserPrint(() => useStore.getState().printPage()), [])
 
   // Autoguardado cada 2 min, si el documento cambió desde el último guardado. Guarda en la cuenta
   // (si hay sesión) o sobre el archivo abierto de la carpeta local; un dibujo local que
@@ -378,8 +383,13 @@ export default function App() {
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
         // Ctrl+S guarda sin preguntar; Ctrl+Shift+S pide el nombre (guardar como). Nunca "guardar página" del navegador.
         e.preventDefault()
-        if (e.shiftKey) useStore.getState().submitCommand('SAVE')
-        else void useStore.getState().saveDocument()
+        const s = useStore.getState()
+        if (e.shiftKey || !s.hasSaveTarget()) s.openSaveAs()
+        else void s.saveDocument()
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'p' || e.key === 'P')) {
+        // Ctrl+P abre PLOT: el navegador imprimiría su ventana. Con otro diálogo abierto no hace nada.
+        e.preventDefault()
+        if (!document.querySelector('.modal-backdrop')) useStore.getState().runMacro(['PLOT'])
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 'r' || e.key === 'R') && !e.shiftKey) {
         // Ctrl+R = siguiente viewport (CAD clásico); se evita la recarga del navegador.
         e.preventDefault()
@@ -533,6 +543,7 @@ export default function App() {
       <AttEditDialog />
       <PageSetupDialog />
       <TemplateDialog />
+      <SaveAsDialog />
       <WelcomeDialog />
       <LayerDialog />
       <LinetypeDialog />

@@ -97,13 +97,13 @@ test.describe('Cota auth + persistence', () => {
     await expect(page.getByTestId('open-dialog')).toContainText('drawing1')
   })
 
-  test('SAVE without an account or folder downloads the .cota file', async ({ page }) => {
+  test('SAVE without an account or folder asks for a name and downloads the .cota file', async ({ page }) => {
     const input = page.getByTestId('command-input')
     await input.fill('SAVE')
     await input.press('Enter')
     const download = page.waitForEvent('download')
-    await input.fill('mi-plano')
-    await input.press('Enter')
+    await page.getByTestId('saveas-name').fill('mi-plano')
+    await page.getByTestId('saveas-name').press('Enter')
     expect((await download).suggestedFilename()).toBe('mi-plano.cota')
   })
 })

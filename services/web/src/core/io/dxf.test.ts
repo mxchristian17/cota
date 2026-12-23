@@ -102,7 +102,7 @@ describe('DXF import (round-trip)', () => {
   it('conserva on/lock/plot de las capas y la capa actual ($CLAYER)', () => {
     const states: Layer[] = [layers[0], { ...layers[1], visible: false, locked: true, printable: false }]
     const dxf = exportDxf(entities, states, 'l1')
-    expect(dxf.startsWith('0\nSECTION\n2\nHEADER\n9\n$CLAYER\n8\nWALLS\n')).toBe(true)
+    expect(dxf).toContain('\n9\n$CLAYER\n8\nWALLS\n')
     const back = importDxf(dxf)
     expect(back.currentLayer).toBe('WALLS')
     expect(back.layers.find((l) => l.name === 'WALLS')).toMatchObject({ visible: false, locked: true, printable: false })
@@ -184,8 +184,8 @@ describe('DXF: cotas nativas ida y vuelta', () => {
       expect(formatDim(back[i])).toBe(formatDim(a))
     })
     expect(back[1].textOverride).toBe('<> TYP')
-    expect(back.map((d) => d.styleName)).toEqual(['ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'IRAM_4511'])
-    const iram = r.dimStyles.find((s) => s.name === 'IRAM_4511')!
+    expect(back.map((d) => d.styleName)).toEqual(['ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'ISO-25', 'IRAM 4511'])
+    const iram = r.dimStyles.find((s) => s.name === 'IRAM 4511')!
     expect(iram.vars.DIMBLK1).toBe('_OBLIQUE')
     expect(iram.vars.DIMTXT).toBe(BUILTIN_DIM_VARS['IRAM 4511'].DIMTXT)
     expect(iram.vars.DIMDSEP).toBe(BUILTIN_DIM_VARS['IRAM 4511'].DIMDSEP)

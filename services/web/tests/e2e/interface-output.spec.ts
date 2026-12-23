@@ -66,7 +66,10 @@ test.describe('Export from a sheet', () => {
   test('the shaded view is saved compact: shared vertices, 7 digits (B24)', async ({ page }) => {
     await ready(page)
     await partWithSheet(page)
-    const saved = await download(page, 'SAVEAS', 'pieza')
+    await cmd(page, 'SAVEAS')
+    await page.getByTestId('saveas-name').fill('pieza')
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('saveas-ok').click()])
+    const saved = { name: file.suggestedFilename(), text: readFileSync((await file.path())!, 'utf8') }
     expect(saved.name).toBe('pieza.cota')
     const data = JSON.parse(saved.text)
     const shade = data.blocks.flatMap((b: { entities: Array<{ type: string; props: { tris: number[]; index?: number[]; colors: number[] } }> }) => b.entities).find((e: { type: string }) => e.type === 'SHADE')

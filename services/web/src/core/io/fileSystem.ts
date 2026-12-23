@@ -14,7 +14,7 @@ export interface FsFileHandle {
   kind: 'file'
   name: string
   getFile(): Promise<{ text(): Promise<string>; arrayBuffer?(): Promise<ArrayBuffer>; lastModified: number }>
-  createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>
+  createWritable(): Promise<{ write(data: string | Blob): Promise<void>; close(): Promise<void> }>
   queryPermission?(opts?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
   requestPermission?(opts?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
 }
@@ -204,11 +204,14 @@ export async function readTextFile(handle: FsFileHandle): Promise<string> {
   return file.text()
 }
 
-export async function writeTextFile(handle: FsFileHandle, text: string): Promise<void> {
+/** Escribe el archivo entero (texto o bytes, p. ej. un DWG). */
+export async function writeFile(handle: FsFileHandle, content: string | Blob): Promise<void> {
   const writable = await handle.createWritable()
-  await writable.write(text)
+  await writable.write(content)
   await writable.close()
 }
+
+export const writeTextFile = (handle: FsFileHandle, text: string): Promise<void> => writeFile(handle, text)
 
 /** Crea (o sobrescribe) `folder/name.cota` y devuelve su handle. */
 export async function writeDrawing(

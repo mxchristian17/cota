@@ -55,7 +55,7 @@ describe('sólidos ACIS en archivos', () => {
     const s = holed()
     const model = brepToAcis(k.toBREP(s))
     const e = solidEntity({ op: 'BOX' })
-    const dxf = exportDxf([e], layers, 'l0', undefined, { acis: new Map([[e, { kind: model.kind, sat: 'cota-solid 0\n' }]]) })
+    const dxf = exportDxf([e], layers, 'l0', undefined, { forDwg: true, acis: new Map([[e, { kind: model.kind, sat: 'cota-solid 0\n' }]]) })
     const dwg = await dxfTextToDwg(dxf, new Map([['0', writeSab(model.recs)]]))
     const [back] = solidsOf(readCad('dwg', dwg))
     expect(back.fmt).toBe('sab')
@@ -68,7 +68,7 @@ describe('sólidos ACIS en archivos', () => {
     const es = colors.map((c, i) => ({ ...solidEntity({ op: 'BOX' }), id: `s${i}`, ...(c ? { color: c } : {}) }) as Entity)
     const marks = new Map(es.map((e, i) => [e, { kind: model.kind, sat: `cota-solid ${i}\n` }]))
     const sab = new Map(es.map((_, i) => [String(i), writeSab(model.recs)]))
-    const back = readCad('dwg', await dxfTextToDwg(exportDxf(es, layers, 'l0', undefined, { acis: marks }), sab)).entities
+    const back = readCad('dwg', await dxfTextToDwg(exportDxf(es, layers, 'l0', undefined, { forDwg: true, acis: marks }), sab)).entities
     expect(back.map((e) => [e.type, e.color])).toEqual([
       ['SOLID3D', '#b81c1c'],
       ['SOLID3D', '#ff0000'],
@@ -88,7 +88,7 @@ describe('sólidos ACIS en archivos', () => {
     expect(sab.kind).toBe('solid')
     const e = solidEntity(moved)
     const dwg = await dxfTextToDwg(
-      exportDxf([e], layers, 'l0', undefined, { acis: new Map([[e, { kind: 'solid', sat: 'cota-solid 0\n' }]]) }),
+      exportDxf([e], layers, 'l0', undefined, { forDwg: true, acis: new Map([[e, { kind: 'solid', sat: 'cota-solid 0\n' }]]) }),
       new Map([['0', sab.data as Uint8Array]]),
     )
     const [back] = solidsOf(readCad('dwg', dwg))

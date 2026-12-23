@@ -84,9 +84,9 @@ describe('DXF: SURFACE, WELD y EDGE', () => {
     expect(p.hdir).toBeCloseTo(90, 9)
   })
 
-  it('sin estos símbolos el DXF no cambia (sin APPID, XDATA ni bloques *U)', () => {
+  it('sin estos símbolos el DXF no cambia (sin la aplicación COTA, XDATA ni bloques *U)', () => {
     const plain = exportDxf([mk('lin', { dimType: 'LINEAR', points: [[0, 0, 0], [10, 0, 0]], textPos: [5, -5, 0] })], layers, undefined, styles)
-    expect(plain).not.toContain('APPID')
+    expect(plain).not.toContain('\n2\nCOTA\n')
     expect(plain).not.toContain('1001\nCOTA')
     expect(plain).not.toMatch(/\n\*U\d/)
   })

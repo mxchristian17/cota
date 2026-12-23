@@ -4,7 +4,7 @@ import type { PlotArea } from '../../io/pdf'
 export const plotCommand: Command = {
   name: 'PLOT',
   aliases: ['PRINT'],
-  description: 'Plot to a vector PDF from a dialog with preview: paper, orientation, area (Extents/Display/Window), scale, plot style; a layout plots 1:1 with its page setup',
+  description: 'Print or save a vector PDF from a dialog with preview: paper, orientation, area (Extents/Display/Window), scale, plot style; a layout plots 1:1 with its page setup',
   async run(ctx) {
     if (!ctx.app.plotDialog) return ctx.app.exportPdf()
     let window: PlotArea | null = null

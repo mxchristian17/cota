@@ -71,6 +71,8 @@ import {
 } from '../core/layout/template'
 import { layoutViews, mergeSegments, orthoProject, projectHidden, segmentsBounds, snapToHints, solidCircleHints, viewHints, viewOffsets, type CircleHint, type Mesh, type ProjBasis, type ProjItem } from '../core/projection/orthographic'
 import { fromVec3, toVec3 } from '../core/math'
+import { pageMm } from '../core/io/pdfSvg'
+import { printSheet } from '../core/io/printSheet'
 import { MM_TO_PT, modelPlotPage, pdfDocument, PlotRasters, type PdfPage, type PdfRaster, type PlotArea } from '../core/io/pdf'
 import { decodeRaster } from '../core/io/rasterDecode'
 import { layoutPage, plotLayouts, plotsHidden } from '../core/io/layoutPlot'
@@ -95,6 +97,7 @@ import type { RenderSetup } from '../core/render/setup'
 import type { AnimFrame } from '../core/animation/timeline'
 import { ANIM_IDLE, createAnimationController, type AnimExportOptions, type AnimUiState } from './animation'
 import { gifSink, webmMime, webmSink } from '../core/animation/video'
+import { fileHead, readAs } from '../core/io/sniff'
 import { cadReadsInFlight, dwgErrorMessage, dwgVersion, dxfTextToDwg, importCadInWorker } from '../core/io/dwg'
 import {
   ensurePermission,
@@ -107,6 +110,7 @@ import {
   permissionState,
   pickWorkspace,
   readTextFile,
+  writeFile,
   writeDrawing,
   writeTextFile,
   type FsDirHandle,
@@ -623,7 +627,11 @@ export interface AppState {
   /** Página que saldría con esas opciones (para la vista previa), y si se puede usar Display (vista en planta). */
   plotPreview: (s: PlotSettings) => { page: PdfPage; empty: boolean; layout: string | null; displayAvailable: boolean; scale: number | null; rasters?: PlotRasters }
   /** Cierra el diálogo de PLOT: 'plot' descarga el PDF con esas opciones. */
-  resolvePlot: (r: 'plot' | 'window' | 'cancel', s?: PlotSettings) => void
+  resolvePlot: (r: 'plot' | 'print' | 'window' | 'cancel', s?: PlotSettings) => void
+  /** PLOT ▸ Print: la misma hoja que el PDF, al diálogo de impresión del sistema. */
+  printPlot: () => Promise<void>
+  /** La hoja de la pestaña actual con las últimas opciones de PLOT (imprimir desde el menú del navegador). */
+  printPage: () => PdfPage
   /** PUBLISH: un PDF con una página por layout (en el orden de las pestañas). */
   publishLayouts: (ids: string[]) => void
   importFile: () => Promise<ImportedModel | null>
@@ -637,7 +645,8 @@ export interface AppState {
   attachImages: () => void
   /** Carga los píxeles de las imágenes del dibujo desde esos archivos, asociados por el nombre; devuelve cuántas. */
   attachImageFiles: (files: File[]) => Promise<number>
-  exportModel: (format: 'OBJ' | 'DXF' | 'DWG' | 'STEP') => void
+  /** Con `to`, el archivo se guarda con ese nombre (en la carpeta de trabajo, si hay): SAVE como DXF/DWG. */
+  exportModel: (format: 'OBJ' | 'DXF' | 'DWG' | 'STEP', to?: { folder: string; name: string }) => void
   computePreview: (cursor: Pt) => PreviewShape[]
   listCommands: () => Command[]
   clearSelection: () => void
@@ -665,6 +674,17 @@ export interface AppState {
   /** Guarda el dibujo (carpeta, cuenta o descarga); true si quedó guardado. */
   /** `auto`: el autoguardado (no deja versión ni pregunta por el autoversionado). */
   saveDocument: (opts?: { auto?: boolean }) => Promise<boolean>
+  /** ¿Hay dónde guardar el dibujo (carpeta de trabajo o cuenta), o ya se descargó con este nombre? */
+  hasSaveTarget: () => boolean
+  /** Diálogo Save As: nombre y tipo. */
+  saveAsOpen: boolean
+  openSaveAs: () => void
+  closeSaveAs: () => void
+  /**
+   * Guarda con ese nombre (`carpeta/nombre`, sin extensión) y tipo. El DXF y el DWG son una copia: el dibujo sigue en su
+   * archivo, con sus cambios sin guardar. 'exists': hay un archivo con ese nombre y falta `replace`.
+   */
+  saveAs: (path: string, type: SaveType, replace?: boolean) => Promise<'saved' | 'exists' | 'failed'>
   /** Copia de recuperación `.sv$` del dibujo en la carpeta local (SAVETIME); no cuenta como guardado. */
   writeRecovery: () => Promise<void>
   /** ¿Hay cambios desde que se abrió, se creó o se guardó el dibujo? */
@@ -699,6 +719,9 @@ export interface AppState {
   /** Fija carpeta + nombre desde una ruta "carpeta/sub/nombre" (para el campo editable / SAVE). */
   setDocPath: (path: string) => void
 }
+
+/** Con qué formato guarda SAVE: el dibujo, o una copia para otros programas. */
+export type SaveType = 'drawing' | 'DXF' | 'DWG'
 
 /** Al exportar a DXF/DWG, los sólidos de Cota salen como la malla de sus caras: la pieza se conserva tal como se ve. */
 const solidsAsMeshes = (list: Entity[]): Entity[] => list.map((e) => (e.type === 'SOLID3D' ? ({ ...e, type: 'MESH3D', props: solidMesh(e.props) } as Entity) : e))
@@ -832,6 +855,8 @@ export const useStore = create<AppState>((set, get) => {
 
   // Handles de la File System Access API: viven fuera del estado de React (no son serializables).
   let workspaceDir: FsDirHandle | null = null
+  /** Nombre con el que ya se descargó este dibujo: Ctrl+S lo vuelve a descargar sin preguntar el tipo. */
+  let downloadedAs: string | null = null
   let currentFile: FsFileHandle | null = null
   /** Revisión del dibujo la última vez que se abrió, creó o guardó (para avisar de cambios sin guardar). */
   let savedRev = doc.revision
@@ -856,7 +881,7 @@ export const useStore = create<AppState>((set, get) => {
    */
   /** DWG o DXF de un archivo, en el hilo aparte. */
   const readCadFile = async (name: string, data: ArrayBuffer): Promise<DxfImportResult> =>
-    name.toLowerCase().endsWith('.dwg') ? readDwg(data) : importCadInWorker('dxf', data, { light: isPhone() })
+    readAs(name, new Uint8Array(data)).ext === '.dwg' ? readDwg(data) : importCadInWorker('dxf', data, { light: isPhone() })
   /** Lo leído de cada referencia externa mientras el diálogo está abierto, y cómo seguir al cerrarlo. */
   let xrefPending: { results: Map<string, XrefRead>; done: () => void } | null = null
   /**
@@ -1303,7 +1328,9 @@ export const useStore = create<AppState>((set, get) => {
 
   /** Contenido de la fuente de una referencia externa, con los lectores de OPEN/IMPORT. */
   const readXrefSource = async (f: { name: string; text(): Promise<string>; bytes(): Promise<ArrayBuffer> }): Promise<XrefContent> => {
-    const lower = f.name.toLowerCase()
+    const { ext, note } = readAs(f.name, await fileHead(f))
+    if (note) print(note)
+    const lower = note ? `x${ext}` : f.name.toLowerCase()
     if (lower.endsWith(DRAWING_EXT)) return contentOfDrawing(JSON.parse(await f.text()) as DocumentData)
     if (lower.endsWith('.dwg')) return contentOfImport(await readDwg(await f.bytes()), 'dwg')
     if (lower.endsWith('.dxf')) return contentOfImport(await importCadInWorker('dxf', await f.bytes(), { light: isPhone() }), 'dxf')
@@ -1533,7 +1560,7 @@ export const useStore = create<AppState>((set, get) => {
   }
   /** Resolución pendiente del diálogo de FLATSHOT (fuera del estado: no es serializable). */
   let flatshotResolve: ((o: FlatshotOptions | null) => void) | null = null
-  let plotResolve: ((r: 'plot' | 'window' | 'cancel') => void) | null = null
+  let plotResolve: ((r: 'plot' | 'print' | 'window' | 'cancel') => void) | null = null
   const recordViewUndo = (vp: Viewport, cam: CameraState, ucs: Ucs) => {
     if (restoringView) return
     const top = undoStack[undoStack.length - 1]
@@ -1814,6 +1841,16 @@ export const useStore = create<AppState>((set, get) => {
       rasters,
     }
   }
+  /** La hoja que se plotea: el layout activo 1:1 con su Page Setup, o el modelo con las opciones del diálogo. */
+  const finalPlot = async () => {
+    if (doc.activeLayout && plotsWithHidden([doc.activeLayout])) await ensureExact(null, 'view')
+    await ensureRasters()
+    doc.meta.plotted = new Date().toISOString() // campo PlotDate
+    const r = get().plotPreview(get().plotSettings)
+    if (!r.empty || r.layout) return r
+    print('Nothing to plot (no printable/visible geometry).')
+    return null
+  }
   const downloadBytes = (bytes: Uint8Array, name: string) => {
     const url = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }))
     const a = document.createElement('a')
@@ -1855,6 +1892,12 @@ export const useStore = create<AppState>((set, get) => {
       }
       void get().saveDocument()
     },
+    saveAsDialog: () => {
+      if (scriptDepth > 0) return false // un script o un agente escribe el nombre en la línea de comandos
+      get().openSaveAs()
+      return true
+    },
+    saveCopy: (path, format, replace) => get().saveAs(path, format, replace),
     docName: () => get().docName,
     loginDialog: () => get().openLoginDialog(),
     isAuthenticated: () => get().token !== null,
@@ -2027,7 +2070,7 @@ export const useStore = create<AppState>((set, get) => {
     ensureLayer: (name, lineType, color) => ensureLayerId(name, lineType, color),
     updateDrawingViews: (ids, force) => updateDrawingViews(ids, force),
     downloadDxf: (entities, base) => {
-      const dxf = exportDxf(solidsAsMeshes(entities), doc.layers, get().currentLayerId, doc.dimStyles, { linetypes: doc.linetypes, vars: doc.toJSON().vars })
+      const dxf = exportDxf(solidsAsMeshes(entities), doc.layers, get().currentLayerId, doc.dimStyles, { linetypes: doc.linetypes, vars: doc.toJSON().vars, units: doc.units })
       const blob = new Blob([dxf], { type: 'application/dxf' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -3897,19 +3940,24 @@ export const useStore = create<AppState>((set, get) => {
       print(`<Published ${layouts.length} sheet(s) to "${base}.pdf">`)
     },
     exportPdf: async () => {
-      // -PLOT y PLOT ▸ Plot: el layout activo 1:1 con su Page Setup, o el modelo con las opciones del diálogo.
+      // -PLOT y PLOT ▸ Save PDF.
       const base = get().docName || 'drawing'
-      if (doc.activeLayout && plotsWithHidden([doc.activeLayout])) await ensureExact(null, 'view')
-      await ensureRasters()
-      const r = get().plotPreview(get().plotSettings)
-      if (r.empty && !r.layout) {
-        print('Nothing to plot (no printable/visible geometry).')
-        return
-      }
-      doc.meta.plotted = new Date().toISOString() // campo PlotDate
+      const r = await finalPlot()
+      if (!r) return
       const name = r.layout ? `${base}-${r.layout}.pdf` : `${base}.pdf`
       downloadBytes(pdfDocument([r.page], r.rasters), name)
       print(`<Plotted "${name}">`)
+    },
+    printPlot: async () => {
+      const r = await finalPlot()
+      if (!r) return
+      const [w, h] = pageMm(r.page).map((v) => Math.round(v))
+      print(`<Printing ${w} × ${h} mm: choose that paper and "Actual size" (100%) to keep the scale>`)
+      await printSheet(r.page)
+    },
+    printPage: () => {
+      doc.meta.plotted = new Date().toISOString()
+      return get().plotPreview(get().plotSettings).page
     },
     plotPreview: (st) => {
       const base = get().docName || 'drawing'
@@ -3947,12 +3995,15 @@ export const useStore = create<AppState>((set, get) => {
       plotResolve = null
       set(st ? { plotOpen: false, plotSettings: st } : { plotOpen: false })
       if (r === 'plot') get().exportPdf()
+      else if (r === 'print') void get().printPlot()
       res?.(r)
     },
     importFile: async () => {
       const file = await chooseFile(fileAccept(`.dxf,.dwg,${MODEL_EXTS.join(',')},${DRAWING_EXTS.join(',')}`))
       if (!file) return null
-      const name = file.name.toLowerCase()
+      const { ext, note } = readAs(file.name, await fileHead(file))
+      const name = note ? `x${ext}` : file.name.toLowerCase()
+      if (note && ext !== DRAWING_EXT) print(note) // un dibujo lo avisa `openDeviceFile`
       // Un .cota no se "importa" sobre el dibujo actual: se abre como dibujo.
       if (isDrawingFile(name)) {
         void get().openDeviceFile(file)
@@ -4068,12 +4119,15 @@ export const useStore = create<AppState>((set, get) => {
       return plan.length
     },
     openDeviceFile: async (file) => {
-      const lower = file.name.toLowerCase()
-      const name = splitDrawingPath(file.name).name || 'drawing1'
+      // Por su contenido, no sólo por la extensión: un dibujo bajado como `.dxf` abre como dibujo.
+      const { ext, note } = readAs(file.name, await fileHead(file))
+      const lower = note ? `x${ext}` : file.name.toLowerCase()
+      const name = splitDrawingPath(note || ext === '.dwg' ? file.name.replace(/\.[^.]+$/, '') : file.name).name || 'drawing1'
       // Sin ruta: el próximo SAVE crea un archivo nuevo (carpeta de trabajo) o un documento en la nube.
       const detached = { docId: null, docName: name, docFolder: '', fsFilePath: null, openOpen: false, selection: [] }
       const supported = isDrawingFile(lower) || MODEL_EXTS.some((x) => lower.endsWith(x)) || lower.endsWith('.dxf') || lower.endsWith('.dwg')
       if (supported && !(await askSaveChanges())) return
+      if (note) print(note)
       try {
         // Un STEP, con el núcleo exacto si se puede (si no, como mallas, más abajo).
         let step: StepReadResult | null = null
@@ -4146,16 +4200,29 @@ export const useStore = create<AppState>((set, get) => {
         else print(`"${file.name}" could not be read (${err instanceof Error && err.message ? err.message : 'invalid file?'}).`)
       }
     },
-    exportModel: (format) => {
-      const docName = get().docName || 'drawing'
+    exportModel: (format, to) => {
+      const docName = to?.name || get().docName || 'drawing'
       // Desde una hoja, el DXF/DWG es esa hoja aplanada: lleva su nombre, así exportar la siguiente no pisa el archivo.
       // Con bloques nativos (BLOCKEXPORT 0) va el dibujo entero, con todas sus hojas, sin importar la pestaña.
       const sheet = format !== 'OBJ' && format !== 'STEP' && sysvars.BLOCKEXPORT === 1 && !doc.editingBlock ? doc.activeLayout : undefined
-      const base = sheet ? `${docName}-${sanitizeSegment(sheet.name) || 'layout'}` : docName
+      const base = sheet && !to ? `${docName}-${sanitizeSegment(sheet.name) || 'layout'}` : docName
       const download = (content: BlobPart, ext: string, mime: string) => {
         // Un dibujo abierto de un archivo de ese formato (un STEP) ya lleva la extensión en el nombre.
         const name = base.toLowerCase().endsWith(`.${ext}`) ? base : `${base}.${ext}`
+        const saved = to ? ` Still editing "${drawingFileName(get().docName, DRAWING_EXT)}": SAVE keeps everything there.` : ''
         const blob = new Blob([content], { type: mime })
+        // SAVE como DXF/DWG con carpeta de trabajo: el archivo va ahí, no a las descargas.
+        if (to && workspaceDir) {
+          const path = joinPath(to.folder, name)
+          void fileHandleAt(workspaceDir, to.folder, name, { create: true })
+            .then(async (h) => {
+              if (!h) throw new Error('no file')
+              await writeFile(h, typeof content === 'string' ? content : blob)
+              print(`<Saved a ${format} copy: "${path}">${saved}`)
+            })
+            .catch(() => print(`Could not write "${path}" in the working folder.`))
+          return
+        }
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
@@ -4164,7 +4231,7 @@ export const useStore = create<AppState>((set, get) => {
         a.click()
         a.remove()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
-        print(`<Exported "${name}">`)
+        print(to ? `<Saved a ${format} copy: "${name}" to your downloads>${saved}` : `<Exported "${name}">`)
       }
       // Las uniones del ensamble no viajan en ningún formato de exportación: sí las posiciones de los componentes.
       const joints = doc.joints.length
@@ -4233,12 +4300,14 @@ export const useStore = create<AppState>((set, get) => {
       const entities = native ? doc.modelEntities : expandEntities(doc.entities, doc.blocks, { attdisp: doc.attdisp, frozenInto: frozenLayerIds(doc.layers) })
       const blocks = native ? doc.blocks : []
       const layouts = native ? doc.layouts : []
-      const dxfOf = (list: Entity[], acis?: DxfLinetypeOptions['acis'], defs: BlockDef[] = blocks, sheets: LayoutDef[] = layouts) =>
+      const dxfOf = (list: Entity[], acis?: DxfLinetypeOptions['acis'], defs: BlockDef[] = blocks, sheets: LayoutDef[] = layouts, forDwg = false) =>
         exportDxf(list, doc.layers, get().currentLayerId, doc.dimStyles, {
           linetypes: doc.linetypes,
           vars: doc.toJSON().vars,
           ...(acis ? { acis } : {}),
-          ...(native ? { blocks: defs, layouts: sheets, units: doc.units } : {}),
+          units: doc.units,
+          forDwg,
+          ...(native ? { blocks: defs, layouts: sheets } : {}),
         })
       // Los sólidos de cada definición se escriben una vez (no por inserción); los del papel, como sus caras.
       // Las referencias a un DWG/DXF se escriben como referencias externas (sin su contenido); las de un dibujo o un STEP,
@@ -4285,7 +4354,7 @@ export const useStore = create<AppState>((set, get) => {
         // servidor, el mensaje es el del navegador (el del servidor, "Request failed", no explica nada).
         const sab = new Map<string, Uint8Array>()
         const marks = new Map([...acis].map(([e, a], i) => (sab.set(String(i), a.data as Uint8Array), [e, { kind: a.kind, sat: `cota-solid ${i}\n` }])))
-        const dxf = dxfOf(list, marks, defs, sheets)
+        const dxf = dxfOf(list, marks, defs, sheets, true)
         dxfTextToDwg(dxf, sab)
           .catch(async (local) => {
             try {
@@ -4482,6 +4551,7 @@ export const useStore = create<AppState>((set, get) => {
       xrefs.reset()
       restoreModelUcs()
       currentFile = null // el próximo SAVE crea un archivo nuevo en la carpeta local
+      downloadedAs = null
       set({
         docId: null,
         docName: 'drawing1',
@@ -4505,6 +4575,35 @@ export const useStore = create<AppState>((set, get) => {
       const trimmed = path.replace(/^\/+|\/+$/g, '')
       const i = trimmed.lastIndexOf('/')
       set({ docFolder: i >= 0 ? trimmed.slice(0, i) : '', docName: i >= 0 ? trimmed.slice(i + 1) : trimmed })
+    },
+    hasSaveTarget: () => !!workspaceDir || get().fsPending || get().token !== null || downloadedAs === get().docName,
+    saveAsOpen: false,
+    openSaveAs: () => set({ saveAsOpen: true }),
+    closeSaveAs: () => set({ saveAsOpen: false }),
+    saveAs: async (path, type, replace) => {
+      if (!workspaceDir && get().fsPending) await get().reconnectWorkspace()
+      const full = splitDrawingPath(path)
+      const to = { folder: path.includes('/') ? full.folder : get().docFolder, name: full.name }
+      if (!to.name) return 'failed'
+      const own = get().fsFilePath?.toLowerCase() === joinPath(to.folder, drawingFileName(to.name, DRAWING_EXT)).toLowerCase()
+      if (workspaceDir && !replace && !(type === 'drawing' && own)) {
+        if (!(await ensurePermission(workspaceDir))) {
+          print('Permission to write in the folder was denied.')
+          return 'failed'
+        }
+        const fileName = drawingFileName(to.name, type === 'drawing' ? DRAWING_EXT : `.${type.toLowerCase()}`)
+        if (await fileHandleAt(workspaceDir, to.folder, fileName)) return 'exists'
+      }
+      if (type !== 'drawing') {
+        get().exportModel(type, to)
+        return 'saved'
+      }
+      // Otro nombre es otro archivo: el que estaba abierto queda como estaba.
+      if (to.name !== get().docName || to.folder !== get().docFolder) {
+        currentFile = null
+        set({ docId: null, fsFilePath: null, docName: to.name, docFolder: to.folder })
+      }
+      return (await get().saveDocument()) ? 'saved' : 'failed'
     },
     saveDocument: async (opts) => {
       const auto = !!opts?.auto
@@ -4530,6 +4629,7 @@ export const useStore = create<AppState>((set, get) => {
         a.remove()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
         print(`<Saved "${file}" to your downloads>`)
+        downloadedAs = docName
         markSaved()
         return true
       }
@@ -4694,10 +4794,14 @@ export const useStore = create<AppState>((set, get) => {
       if (get().isDirty()) set({ openOpen: false })
       if (!(await askSaveChanges())) return
       try {
-        if (fileName.toLowerCase().endsWith('.dxf')) {
+        // Por su contenido, no sólo por la extensión.
+        const { ext, note } = readAs(fileName, await fileHead((await handle.getFile()) as File))
+        if (note) print(note)
+        if (ext === '.dxf' || ext === '.dwg') {
           // En el hilo aparte, como al abrir del equipo (también el DXF binario).
           const f = await handle.getFile()
-          const r = await importCadInWorker('dxf', f.arrayBuffer ? await f.arrayBuffer() : (new TextEncoder().encode(await f.text()).buffer as ArrayBuffer), { light: isPhone() })
+          const data = f.arrayBuffer ? await f.arrayBuffer() : (new TextEncoder().encode(await f.text()).buffer as ArrayBuffer)
+          const r = ext === '.dwg' ? await readDwg(data) : await importCadInWorker('dxf', data, { light: isPhone() })
           const known = await resolveXrefs(r, folder)
           pushSnapshot('open')
           doc.reset()
@@ -4710,13 +4814,14 @@ export const useStore = create<AppState>((set, get) => {
           markSaved()
           frameOpenedDrawing()
         } else {
-          const text = await readTextFile(handle)
+          const data = JSON.parse(await readTextFile(handle)) as DocumentData
           pushSnapshot('open')
-          doc.adopt(JSON.parse(text) as DocumentData) // recién leído: sin copiarlo
+          doc.adopt(data) // recién leído: sin copiarlo
           restoreModelUcs()
           applyViews()
           // Una copia `.bak`/`.sv$` se abre como el dibujo sin guardar: SAVE la escribe como `nombre.cota`.
-          const backupCopy = isBackupFile(fileName)
+          // Lo mismo un dibujo con la extensión cambiada: ese archivo no se pisa.
+          const backupCopy = isBackupFile(fileName) || !!note
           currentFile = backupCopy ? null : handle
           set({
             docId: null,
@@ -4737,8 +4842,8 @@ export const useStore = create<AppState>((set, get) => {
           if (!backupCopy) markSaved()
         }
         bump()
-      } catch {
-        print(`"${path}" could not be read (invalid file?).`)
+      } catch (err) {
+        print(`"${path}" could not be read (${err instanceof Error && err.message ? err.message : 'invalid file?'}).`)
       }
     },
     loadDocument: async (id) => {

@@ -19,7 +19,7 @@ A **layout** is a drawing sheet. Click the **Layout1** tab (or **+** to add one;
   `VIEWUPDATE` regenerates views after the model changes.
   Views are projected from the exact result of each solid: if the kernel is still computing it (a drawing just
   opened or a solid just made), the command waits for it, with a progress message if it takes a while.
-- **Plot:** `PLOT` opens the plot dialog with a **preview** of the sheet and exports a **vector PDF** with
+- **Plot:** `PLOT` opens the plot dialog (also <kbd>Ctrl</kbd>+<kbd>P</kbd>) with a **preview** of the sheet, and **prints** it or saves a **vector PDF** with
   lineweights, linetypes, hatches and shading. For the model choose paper size, orientation, plot area (Extents,
   Display or a Window you pick), scale (fit to paper or 1:n), centering, plot style (color, monochrome, grayscale)
   and lineweights; a layout plots at 1:1 with its page setup. `-PLOT` plots right away with the last settings, and

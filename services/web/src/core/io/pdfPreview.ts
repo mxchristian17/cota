@@ -5,9 +5,9 @@ import type { PdfPage, PdfRaster } from './pdf'
  * recortes y textos) sobre un canvas, sin pasar por el visor de PDF del navegador (que en algunos, como el de los
  * teléfonos, descargaría el archivo). Sólo entiende los operadores que escribe `pdf.ts`.
  */
-type Tok = number | string | { name: string } | { str: string } | { arr: Tok[] }
+export type Tok = number | string | { name: string } | { str: string } | { arr: Tok[] }
 
-function tokenize(src: string): Tok[] {
+export function tokenize(src: string): Tok[] {
   const out: Tok[] = []
   const stack: Tok[][] = [out]
   let i = 0
@@ -62,7 +62,7 @@ function tokenize(src: string): Tok[] {
 
 /** Lienzo con los píxeles de una imagen del PDF (uno por imagen, se reusa). */
 const canvases = new WeakMap<PdfRaster, HTMLCanvasElement>()
-function rasterCanvas(r: PdfRaster): HTMLCanvasElement | null {
+export function rasterCanvas(r: PdfRaster): HTMLCanvasElement | null {
   let c = canvases.get(r)
   if (c) return c
   c = document.createElement('canvas')
@@ -122,6 +122,9 @@ export function drawPdfPage(canvas: HTMLCanvasElement, page: PdfPage, width: num
   let font = 'F1'
   let tm = new DOMMatrix()
   let pendingClip = false
+  /** Texto invisible (`3 Tr`: el que se busca y se copia en el PDF, sobre las letras trazadas). Va y vuelve con `q`/`Q`. */
+  let hidden = false
+  const hiddenStack: boolean[] = []
   const ops: Tok[] = []
   const nums = () => ops.filter((t): t is number => typeof t === 'number')
   for (const t of tokenize(page.content)) {
@@ -133,9 +136,14 @@ export function drawPdfPage(canvas: HTMLCanvasElement, page: PdfPage, width: num
     switch (t) {
       case 'q':
         g.save()
+        hiddenStack.push(hidden)
         break
       case 'Q':
         g.restore()
+        hidden = hiddenStack.pop() ?? false
+        break
+      case 'Tr':
+        hidden = a[0] === 3
         break
       case 'm':
         path.moveTo(a[0], a[1])
@@ -234,7 +242,7 @@ export function drawPdfPage(canvas: HTMLCanvasElement, page: PdfPage, width: num
         break
       case 'Tj': {
         const s = ops.find((o): o is { str: string } => typeof o === 'object' && 'str' in o)
-        if (!s) break
+        if (!s || hidden) break
         g.save()
         // Texto: la matriz del texto con la y otra vez hacia abajo (si no, las letras saldrían espejadas).
         // Se dibuja con un cuerpo de 100 px escalado: con 1 px algunos navegadores redondean mal las letras.

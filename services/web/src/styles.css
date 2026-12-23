@@ -764,9 +764,23 @@ textarea {
   font-size: 11px;
 }
 .statusbar [data-testid='coords'] {
-  min-width: 25ch;
+  /* Ancho fijo: con el texto largo la caja crecía y los botones se corrían con el puntero. */
+  display: flex;
+  gap: 1ch;
+  box-sizing: content-box;
+  /* Sin lugar para toda la barra se achica (no con el texto: con la ventana), y los números pierden decimales. */
+  flex: 0 1 43ch;
+  min-width: 34ch;
+  overflow: hidden;
   color: var(--c-text-2);
   font-size: var(--fs-sm);
+}
+.coord {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  white-space: pre;
 }
 .layer-indicator {
   display: flex;
@@ -943,7 +957,7 @@ textarea {
 /* Con muchas hojas (o el panel del agente abierto) las pestañas se achican y se desplazan dentro de su franja: el resto
    de la barra de estado (LWT, UCS, la escala) queda siempre a la vista. Model y una hoja entran siempre. */
 .statusbar > .layout-tabs {
-  flex: 0 1 auto;
+  flex: 0 1000 auto; /* cede el lugar antes que las coordenadas y la capa */
   min-width: 9rem;
 }
 .layout-tab {
@@ -1522,6 +1536,15 @@ select.prop-value {
 .layer-select {
   padding: 1px 4px;
   max-width: 180px;
+}
+/* En la barra de estado, ancho fijo: con el nombre de cada capa se corrían los botones. */
+.statusbar > .layer-indicator {
+  flex: 0 1 auto;
+  min-width: 90px;
+}
+.statusbar .layer-select {
+  width: 150px;
+  min-width: 0;
 }
 .modal-actions {
   display: flex;
@@ -4300,3 +4323,13 @@ div.lt-row {
 .anim-unit { color: var(--c-text-3); font-size: var(--fs-micro); }
 .anim-msg { color: var(--c-text-2); font-size: var(--fs-micro); margin: var(--sp-1) 0; }
 .anim-bad { border-color: var(--c-danger); }
+
+/* Impresión: al imprimir sólo existe la hoja del ploteo, en un papel de su tamaño (`@page` la pone
+   `printSheet.ts`) y sin que el navegador le cambie los colores. En pantalla no se ve. */
+#print-sheet { display: none; }
+@media print {
+  html, body { height: auto; overflow: visible; background: #fff; }
+  body > *:not(#print-sheet) { display: none !important; }
+  #print-sheet { display: block; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #print-sheet svg { display: block; }
+}

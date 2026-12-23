@@ -24,7 +24,7 @@ export function LayoutTabs() {
   const moveLayout = useStore((s) => s.moveLayout)
   const openTemplateDialog = useStore((s) => s.openTemplateDialog)
   const openPageSetup = useStore((s) => s.openPageSetup)
-  const exportPdf = useStore((s) => s.exportPdf)
+  const runMacro = useStore((s) => s.runMacro)
   const publishLayouts = useStore((s) => s.publishLayouts)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
@@ -139,6 +139,17 @@ export function LayoutTabs() {
           <button onClick={run(() => publishLayouts(layouts.map((l) => l.id)))} data-testid="layout-publish">
             Publish all layouts…
           </button>
+          {!target && (
+            <button
+              onClick={run(() => {
+                setActiveTab(MODEL_TAB)
+                runMacro(['PLOT'])
+              })}
+              data-testid="model-plot"
+            >
+              Plot…
+            </button>
+          )}
           {target && (
             <>
               <hr />
@@ -164,9 +175,10 @@ export function LayoutTabs() {
                 Page setup…
               </button>
               <button
+                data-testid="layout-plot"
                 onClick={run(() => {
                   setActiveTab(target.id)
-                  exportPdf()
+                  runMacro(['PLOT'])
                 })}
               >
                 Plot…

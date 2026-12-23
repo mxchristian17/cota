@@ -3,6 +3,8 @@ import type { DimensionEntity, DimensionProps } from '../document/types'
 import { angularSector, dimDisplay, dimScaleFactor, gdtParts, linearDir, planeAxes } from '../dimension/dimGeometry'
 import { ARROW_TYPES, BUILTIN_DIM_VARS, DIM_VAR_INFO, resolveDimVars, type ArrowType, type DimStyleDef, type DimVars } from '../dimension/style'
 import { aciToHex, hexToAci } from './dxfColor'
+import { arrowGeometry } from '../dimension/arrows'
+import { dxfName, recordHead, symbolTable } from './dxfStructure'
 
 /**
  * Cotas nativas en DXF: `DIMENSION` con su bloque anónimo `*Dn` (la geometría exacta que
@@ -101,8 +103,19 @@ export class DxfDimWriter {
   readonly blocks: Array<{ name: string; flags: number; body: string }> = []
   private n = 0
 
-  constructor(defs: DimStyleDef[] = []) {
-    for (const d of defs) this.styles.set(`${d.name}|`, { name: symbolName(d.name), vars: resolveDimVars(d.vars) })
+  private readonly nameOf: (s: string) => string
+
+  constructor(defs: DimStyleDef[] = [], strict = false) {
+    this.nameOf = strict ? (s) => dxfName(s.replace(/\|/g, '_')) : symbolName
+    for (const d of defs) this.styles.set(`${d.name}|`, { name: this.free(d.name), vars: resolveDimVars(d.vars) })
+  }
+
+  /** Nombre DXF sin usar (no distingue mayúsculas). */
+  private free(base: string): string {
+    const used = new Set([...this.styles.values()].map((x) => x.name.toUpperCase()))
+    let name = this.nameOf(base)
+    for (let i = 1; used.has(name.toUpperCase()); i++) name = this.nameOf(`${base}${i}`)
+    return name
   }
 
   /** Estilo DXF de una cota: el suyo o, si tiene overrides, uno derivado con ellos. */
@@ -111,10 +124,7 @@ export class DxfDimWriter {
     const key = `${base}|${pr.overrides ? JSON.stringify(pr.overrides) : ''}`
     let st = this.styles.get(key)
     if (!st) {
-      const used = new Set([...this.styles.values()].map((x) => x.name))
-      let name = symbolName(pr.overrides ? `${base}_ov` : base)
-      for (let i = 1; used.has(name); i++) name = symbolName(`${base}_ov${i}`)
-      st = { name, vars: pr.style }
+      st = { name: this.free(pr.overrides ? `${base}_ov` : base), vars: pr.style }
       this.styles.set(key, st)
     }
     return st.name
@@ -221,12 +231,42 @@ export class DxfDimWriter {
     return out
   }
 
-  /** Tabla APPID con `ACAD` y `COTA` (sólo si hubo XDATA de Cota): sin ella el lector de DWG descarta el XDATA. */
-  appidTable(take: () => string): string {
-    if (!this.xdata) return ''
+  /** Tabla APPID con `ACAD` y `COTA` (si hubo XDATA de Cota: sin ella el lector de DWG lo descarta); `always`: aunque no haya. */
+  appidTable(take: () => string, always = false): string {
+    if (!this.xdata && !always) return ''
     const t = take()
     const rec = (name: string) => p(0, 'APPID') + p(5, take()) + p(330, t) + p(100, 'AcDbSymbolTableRecord') + p(100, 'AcDbRegAppTableRecord') + p(2, name) + p(70, 0)
-    return p(0, 'TABLE') + p(2, 'APPID') + p(5, t) + p(330, 0) + p(100, 'AcDbSymbolTable') + p(70, 2) + rec('ACAD') + rec(COTA_APP) + p(0, 'ENDTAB')
+    return p(0, 'TABLE') + p(2, 'APPID') + p(5, t) + p(330, 0) + p(100, 'AcDbSymbolTable') + p(70, this.xdata ? 2 : 1) + rec('ACAD') + (this.xdata ? rec(COTA_APP) : '') + p(0, 'ENDTAB')
+  }
+
+  /** Flechas por bloque que usan los estilos (la rellena por defecto no lleva bloque), como `_DOT` o `_OPEN30`. */
+  private arrows(v: DimVars): ArrowType[] {
+    return [v.DIMBLK1, v.DIMBLK2, v.DIMLDRBLK].map((a) => (arrowName(a) as ArrowType) || '')
+  }
+
+  /** Sus bloques: la flecha de tamaño 1 con la punta en el origen, apuntando a +X. */
+  arrowBlocks(): Array<{ name: string; flags: number; body: string }> {
+    if (!this.styles.size) this.styleOf({ style: BUILTIN_DIM_VARS['ISO-25'] } as unknown as DimensionProps)
+    const kinds = new Set([...this.styles.values()].flatMap((s) => this.arrows(s.vars)).filter((a) => a !== ''))
+    const head = p(8, '0') + p(62, 0)
+    return [...kinds].map((k) => {
+      const g = arrowGeometry(k, [0, 0, 0], [1, 0, 0], [0, 0, 1], 1)
+      return { name: k, flags: 0, body: g.lines.map(([a, b]) => p(0, 'LINE') + head + pt(10, a) + pt(11, b)).join('') + g.fills.map((f) => solids(f, head)).join('') }
+    })
+  }
+
+  /** Tabla DIMSTYLE con handles y subclases; las flechas, por el handle de su bloque. */
+  strictTable(take: () => string, blockHandle: Map<string, string>): string {
+    const t = take()
+    const recs = [...this.styles.values()].map(({ name, vars }) => {
+      const [a1, a2, ldr] = this.arrows(vars).map((a) => blockHandle.get(a) ?? '')
+      const ticks = TICKS.has(vars.DIMBLK1) && TICKS.has(vars.DIMBLK2)
+      // La forma R12 sin su encabezado ni sus flechas por nombre (5, 6 y 7), que acá son handles.
+      const body = dimStyleRecord(name, vars, dimScaleFactor(vars)).slice(p(0, 'DIMSTYLE').length).replace(/(^|\n)142\n[\s\S]*$/, '$1')
+      const arrows = p(142, ticks ? vars.DIMASZ : 0) + p(173, !ticks && a1 !== a2 ? 1 : 0) + (ldr ? p(341, ldr) : '') + (ticks || a1 !== a2 || !a1 ? '' : p(342, a1)) + (ticks || a1 === a2 ? '' : (a1 ? p(343, a1) : '') + (a2 ? p(344, a2) : ''))
+      return recordHead('DIMSTYLE', take(), t) + body + arrows
+    })
+    return symbolTable('DIMSTYLE', t, recs)
   }
 
   /** Tabla DIMSTYLE (vacía si no hay estilos). */

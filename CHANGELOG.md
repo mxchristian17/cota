@@ -4,6 +4,29 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.83.0] — 2026-12-23
+
+### Added
+- **Save as DXF or DWG.** `SAVE plan.dxf` (or `.dwg`) writes a real copy in that format, in your working folder or as a
+  download. Your drawing stays in its `.cota` file.
+- **Save Drawing As**, with a name and a file type: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, or the first
+  <kbd>Ctrl</kbd>+<kbd>S</kbd> when there is no working folder or account. It works the same in every browser.
+- **Print** from `PLOT`, besides saving the PDF: the model or a layout, with its paper, orientation and scale. The dialog
+  reminds you to print at actual size.
+- *Plot…* in the right-click menu of the Model tab.
+
+### Changed
+- <kbd>Ctrl</kbd>+<kbd>P</kbd> opens `PLOT`, and printing from the browser menu prints the current tab, not the interface.
+- **Exported DXF files follow the format strictly** (2004 version): complete tables, units, handles and object classes.
+  Other programs that check the file before opening it can now read it, with accents in layers, blocks and texts.
+- Dimension style names keep their spaces and accents, and styles keep their leader arrow, when they go through DXF.
+
+### Fixed
+- A Cota drawing renamed to `.dxf` or `.dwg` opened blank. Files are now recognized by what they contain, wherever you
+  open them, and a `.dxf` that is not a DXF says so and leaves your drawing alone.
+- The status bar buttons no longer move when the coordinates change.
+- The `PLOT` preview drew some stroke texts twice, with solid letters over them.
+
 ## [2.82.0] — 2026-12-23
 
 ### Added
