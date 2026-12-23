@@ -1,9 +1,12 @@
 import * as THREE from 'three'
-import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
+import { MeshBVH, acceleratedRaycast, type MeshBVHOptions } from 'three-mesh-bvh'
 import { paramOf } from '../../core/materials/material'
 import { fitOrbit, orbitPosition, type Orbit, type P3 } from './camera'
 import { attachOrbit } from './orbitControls'
-import type { RawShape, RenderScene } from './types'
+import type { RenderScene, Shape } from './types'
+
+/** Con más triángulos que esto, sin las aristas de cada pieza: pesan tanto como el modelo. */
+const MAX_OUTLINED = 300_000
 
 export interface PickHost {
   /** Clic: suma (o con Shift quita) la pieza; null = clic en el vacío. */
@@ -76,14 +79,16 @@ export class PickView {
   setScene(s: RenderScene): void {
     this.clear()
     // Sin filos ni texturas, y las piezas iguales comparten geometría.
-    const made = new Map<RawShape, { g: THREE.BufferGeometry; e: THREE.BufferGeometry }>()
+    const many = s.parts.reduce((n, p) => n + p.shape.index.length / 3, 0) > MAX_OUTLINED
+    const made = new Map<Shape, { g: THREE.BufferGeometry; e: THREE.BufferGeometry }>()
     for (const p of s.parts) {
-      let shared = made.get(p.raw)
+      let shared = made.get(p.shape)
       if (!shared) {
         const g = new THREE.BufferGeometry()
-        g.setAttribute('position', new THREE.BufferAttribute(p.raw.position as Float32Array<ArrayBuffer>, 3))
-        g.setAttribute('normal', new THREE.BufferAttribute(p.raw.normal as Float32Array<ArrayBuffer>, 3))
-        made.set(p.raw, (shared = { g, e: new THREE.EdgesGeometry(g, 28) }))
+        g.setAttribute('position', new THREE.BufferAttribute(p.shape.position as Float32Array<ArrayBuffer>, 3))
+        g.setAttribute('normal', new THREE.BufferAttribute(p.shape.normal as Float32Array<ArrayBuffer>, 3))
+        g.setIndex(new THREE.BufferAttribute(p.shape.index as Uint32Array<ArrayBuffer>, 1))
+        made.set(p.shape, (shared = { g, e: many ? new THREE.BufferGeometry() : new THREE.EdgesGeometry(g, 28) }))
       }
       const mesh = new THREE.Mesh(shared.g, new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }))
       mesh.raycast = acceleratedRaycast
@@ -160,7 +165,8 @@ export class PickView {
 
   private hit(): { id: string; point: P3 } | null {
     this.ray.firstHitOnly = true
-    for (const p of this.pieces) p.mesh.geometry.boundsTree ??= new MeshBVH(p.mesh.geometry)
+    // `indirect`: el índice es el de la escena, que también usa el motor; reordenarlo le rompería el suyo.
+    for (const p of this.pieces) p.mesh.geometry.boundsTree ??= new MeshBVH(p.mesh.geometry, { indirect: true } as MeshBVHOptions)
     const h = this.ray.intersectObjects(this.pieces.map((p) => p.mesh), false)[0]
     return h ? { id: h.object.userData.id as string, point: [h.point.x, h.point.y, h.point.z] } : null
   }

@@ -31,8 +31,8 @@ function fill(width: number, height: number, f: (d: Dir) => Rgb): Environment {
   return { width, height, data }
 }
 
-/** Una caja de luz de estudio: hacia dónde está, su tamaño en grados y su brillo. */
-interface Softbox {
+/** Un objeto del estudio visto desde el centro: hacia dónde está, su tamaño en grados y su brillo. */
+interface Panel {
   az: number
   el: number
   w: number
@@ -40,59 +40,165 @@ interface Softbox {
   color: Rgb
   /** Cuánto se apaga la luz de una punta a la otra: ese degradado es el que modela el metal. */
   fade: number
+  /** Giro sobre sí mismo, en grados. */
+  roll?: number
+  /** Dónde empieza a esfumarse el borde: cerca de 1, borde neto. */
+  soft?: number
+  /** Marco oscuro de la caja, en partes de su ancho. */
+  frame?: number
+  /** Varillas que lo dividen, como en una ventana: columnas y filas. */
+  grid?: [number, number]
+  /** Tapa lo que tiene detrás en vez de sumar luz. */
+  solid?: boolean
 }
 
-/** Vista desde el frente del mueble (+Z), una luz principal arriba a la izquierda, relleno a la derecha y contraluz. */
-const RIGS: Record<'studio' | 'softbox', { base: Rgb; boxes: Softbox[] }> = {
+interface Rig {
+  /** Color de la pared, del techo y del piso, y cuánto varía la pared de un lado al otro. */
+  wall: Rgb
+  ceiling: Rgb
+  floor: Rgb
+  /** Cuarto con zócalo, vigas y piso de tablas. */
+  room: boolean
+  panels: Panel[]
+}
+
+const flag = (az: number, el: number, w: number, h: number, v = 0.02, roll = 0): Panel => ({ az, el, w, h, roll, color: [v, v, v * 1.05], fade: 0, soft: 0.97, solid: true })
+
+/**
+ * Vista desde el frente del mueble (+Z), una luz principal arriba a la izquierda, relleno a la derecha y contraluz.
+ * El estudio está amueblado: ventanas, tiras, banderas, trípodes y lámparas. Nada de eso se ve en el fondo, que es
+ * liso; aparece en los reflejos, y es lo que hace creíble a un metal o a un vidrio. Las luces grandes dan la forma y
+ * lo demás casi no cambia cuánta luz hay.
+ */
+const RIGS: Record<'studio' | 'softbox', Rig> = {
   studio: {
-    base: [0.13, 0.132, 0.138],
-    boxes: [
-      { az: -58, el: 38, w: 62, h: 58, color: [11, 10.6, 9.9], fade: 0.75 },
-      { az: 58, el: 22, w: 13, h: 88, color: [5.2, 5.5, 6], fade: 0.5 },
-      { az: 112, el: 30, w: 34, h: 60, color: [1.5, 1.6, 1.75], fade: 0.8 },
-      { az: 168, el: 50, w: 90, h: 13, color: [8.5, 8.6, 8.9], fade: 0.3 },
-      { az: 0, el: 86, w: 44, h: 30, color: [2.4, 2.4, 2.4], fade: 0.6 },
-      // Un paño grande y tenue detrás de la cámara: lo reflejan las caras que miran de frente.
-      { az: -14, el: 20, w: 74, h: 66, color: [1.05, 1.03, 1], fade: 1 },
+    wall: [0.135, 0.132, 0.13],
+    ceiling: [0.15, 0.152, 0.158],
+    floor: [0.23, 0.205, 0.18],
+    room: true,
+    panels: [
+      // Pared de atrás de la cámara: ventanal con varillas, puerta oscura, un cuadro claro y una biblioteca.
+      { az: 28, el: 9, w: 34, h: 40, color: [2.5, 2.7, 3], fade: 0.45, soft: 0.985, frame: 0.05, grid: [3, 4] },
+      flag(-3, -4, 13, 42, 0.03),
+      { az: -26, el: 8, w: 15, h: 19, color: [0.62, 0.55, 0.46], fade: 0.3, soft: 0.985, frame: 0.09, solid: true },
+      { az: 2, el: 30, w: 58, h: 16, color: [1.5, 1.47, 1.42], fade: 1 },
+      // Luz principal con su marco y su trípode, y una bandera negra al lado que le dibuja el borde.
+      { az: -58, el: 38, w: 60, h: 56, color: [11.2, 10.8, 10.1], fade: 0.75, soft: 0.95, frame: 0.035 },
+      flag(-58, -16, 1.6, 44),
+      flag(-101, 24, 13, 62, 0.015, 6),
+      // Relleno: dos tiras finas paralelas en vez de una sola.
+      { az: 55, el: 22, w: 9, h: 86, color: [4.7, 4.95, 5.4], fade: 0.5, soft: 0.96, frame: 0.12 },
+      { az: 71, el: 20, w: 3.5, h: 78, color: [4.4, 4.7, 5.2], fade: 0.35, soft: 0.95 },
+      flag(63, 14, 5, 90, 0.015),
+      { az: 112, el: 30, w: 34, h: 60, color: [1.6, 1.7, 1.85], fade: 0.8, soft: 0.95, grid: [2, 1] },
+      // Planchas blancas en el piso, delante del papel: devuelven la luz que sin ellas faltaría de frente.
+      { az: -18, el: -25, w: 50, h: 27, color: [1.35, 1.32, 1.27], fade: 0.5, soft: 0.98, solid: true },
+      { az: 36, el: -23, w: 34, h: 23, roll: -8, color: [1.05, 1.05, 1.06], fade: 0.5, soft: 0.98, solid: true },
+      // Una lámpara cálida chica lejos, y contraluz de atrás.
+      { az: -132, el: 12, w: 7, h: 9, color: [7, 4.7, 2.7], fade: 0.3, soft: 0.6 },
+      { az: 168, el: 50, w: 90, h: 13, color: [8.5, 8.6, 8.9], fade: 0.3, soft: 0.95 },
+      { az: -160, el: 14, w: 26, h: 46, color: [0.75, 0.72, 0.68], fade: 0.8 },
+      // Techo: dos hileras de tubos y un difusor.
+      { az: 0, el: 86, w: 40, h: 26, color: [2.4, 2.4, 2.4], fade: 0.6, soft: 0.93, grid: [3, 1] },
+      { az: 90, el: 62, w: 4, h: 58, roll: 90, color: [3.6, 3.7, 3.9], fade: 0.2, soft: 0.9 },
+      { az: -90, el: 72, w: 4, h: 58, roll: 90, color: [3.6, 3.7, 3.9], fade: 0.2, soft: 0.9 },
     ],
   },
   softbox: {
     // Casi todo oscuro: una luz angosta de costado que roza las formas, y dos filos desde atrás.
-    base: [0.016, 0.016, 0.018],
-    boxes: [
-      { az: -84, el: 24, w: 30, h: 58, color: [8.6, 8, 7.2], fade: 0.7 },
+    wall: [0.016, 0.016, 0.018],
+    ceiling: [0.022, 0.022, 0.025],
+    floor: [0.006, 0.006, 0.006],
+    room: false,
+    panels: [
+      { az: -84, el: 24, w: 30, h: 58, color: [8.6, 8, 7.2], fade: 0.7, frame: 0.04 },
       { az: 152, el: 30, w: 12, h: 84, color: [6, 6.4, 7.2], fade: 0.4 },
       { az: 84, el: 18, w: 5, h: 80, color: [3.4, 3.7, 4.2], fade: 0.5 },
+      // Apenas presentes: un filo cálido lejos y un reflejo de la sala, para que lo pulido no quede vacío.
+      { az: 18, el: 12, w: 22, h: 30, color: [0.16, 0.17, 0.2], fade: 0.8, soft: 0.97, frame: 0.06, grid: [2, 3] },
+      { az: -30, el: 6, w: 3, h: 4, color: [2.6, 1.7, 0.9], fade: 0.2, soft: 0.5 },
     ],
   },
 }
 
 function studio(kind: 'studio' | 'softbox', w: number, h: number): Environment {
   const rig = RIGS[kind]
-  const boxes = rig.boxes.map((b) => {
-    const [a, e] = [b.az * RAD, b.el * RAD]
+  // Un borde nunca es más fino que un píxel y medio: si no, titila en los reflejos.
+  const px = (3 * Math.PI) / w
+  const panels = rig.panels.map((b) => {
+    const [a, e, r] = [b.az * RAD, b.el * RAD, (b.roll ?? 0) * RAD]
     const n: Dir = [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]
-    const u: Dir = [Math.cos(a), 0, -Math.sin(a)]
-    const v: Dir = [-Math.sin(a) * Math.sin(e), Math.cos(e), -Math.cos(a) * Math.sin(e)]
-    return { n, u, v, w: Math.tan((b.w / 2) * RAD), h: Math.tan((b.h / 2) * RAD), color: b.color, fade: b.fade }
+    const u0: Dir = [Math.cos(a), 0, -Math.sin(a)]
+    const v0: Dir = [-Math.sin(a) * Math.sin(e), Math.cos(e), -Math.cos(a) * Math.sin(e)]
+    const mix = (p: number, q: number): Dir => [u0[0] * p + v0[0] * q, u0[1] * p + v0[1] * q, u0[2] * p + v0[2] * q]
+    const [pw, ph] = [Math.tan((b.w / 2) * RAD), Math.tan((b.h / 2) * RAD)]
+    const soft = b.soft ?? 0.86
+    return { ...b, fy: ((b.frame ?? 0) * pw) / ph, n, u: mix(Math.cos(r), Math.sin(r)), v: mix(-Math.sin(r), Math.cos(r)), pw, ph, sx: Math.min(soft, 1 - px / pw), sy: Math.min(soft, 1 - px / ph), reach: Math.cos(Math.atan(Math.hypot(pw, ph))) }
   })
+  /** Varillas: 0 sobre la varilla, 1 en el vidrio. */
+  const bars = (t: number, n: number, size: number): number => {
+    if (n < 2) return 1
+    const k = ((t + 1) / 2) * n
+    const near = Math.abs(k - Math.round(k)) * (2 / n) * size
+    return Math.round(k) <= 0 || Math.round(k) >= n ? 1 : smooth(0.009, 0.009 + px, near)
+  }
   return fill(w, h, (d) => {
-    // El piso del estudio devuelve menos luz que el techo, y las paredes no son parejas.
-    const k = 0.3 + 1.1 * smooth(-0.5, 0.95, d[1]) + 0.25 * d[0] * d[2]
-    const c: Rgb = [rig.base[0] * k, rig.base[1] * k, rig.base[2] * k]
-    for (const b of boxes) {
+    const c = rig.room ? room(rig, d) : plain(rig, d)
+    for (const b of panels) {
       const z = d[0] * b.n[0] + d[1] * b.n[1] + d[2] * b.n[2]
-      if (z <= 0.05) continue
-      const x = (d[0] * b.u[0] + d[1] * b.u[1] + d[2] * b.u[2]) / z / b.w
-      const y = (d[0] * b.v[0] + d[1] * b.v[1] + d[2] * b.v[2]) / z / b.h
-      if (Math.abs(x) >= 1 || Math.abs(y) >= 1) continue
-      // Bordes difusos, más brillo donde está la lámpara, y apagándose hacia abajo y hacia afuera.
-      const edge = (1 - smooth(0.86, 1, Math.abs(x))) * (1 - smooth(0.86, 1, Math.abs(y)))
-      const m = edge * (1 - b.fade * (0.5 - 0.5 * y) ** 1.3) * (1 - 0.35 * Math.min(1, x * x))
-      for (let i = 0; i < 3; i++) c[i] += b.color[i] * m
+      if (z <= b.reach) continue
+      const x = (d[0] * b.u[0] + d[1] * b.u[1] + d[2] * b.u[2]) / z / b.pw
+      const y = (d[0] * b.v[0] + d[1] * b.v[1] + d[2] * b.v[2]) / z / b.ph
+      const [ax, ay] = [Math.abs(x), Math.abs(y)]
+      if (ax >= 1 || ay >= 1) continue
+      const cover = (1 - smooth(b.sx, 1, ax)) * (1 - smooth(b.sy, 1, ay))
+      // Más brillo donde está la lámpara, y apagándose hacia abajo y hacia afuera.
+      let m = (1 - b.fade * (0.5 - 0.5 * y) ** 1.3) * (1 - 0.35 * Math.min(1, x * x))
+      if (b.grid) m *= bars(x, b.grid[0], b.pw) * bars(y, b.grid[1], b.ph)
+      if (b.frame) m *= (1 - smooth(1 - b.frame - px / b.pw, 1 - b.frame, ax)) * (1 - smooth(1 - b.fy - px / b.ph, 1 - b.fy, ay))
+      const hide = b.solid || b.frame ? cover : 0
+      for (let i = 0; i < 3; i++) c[i] = c[i] * (1 - hide) + b.color[i] * m * cover
     }
     return c
   })
+}
+
+/** Paredes que se pierden: el estudio devuelve menos luz abajo que arriba. */
+function plain(rig: Rig, d: Dir): Rgb {
+  const k = 0.75 + 0.25 * d[0] * d[2]
+  const up = smooth(-0.1, 0.95, d[1])
+  const down = smooth(0, -0.5, d[1])
+  return [0, 1, 2].map((i) => (rig.wall[i] * (1 - up - down) + rig.ceiling[i] * up * 1.4 + rig.floor[i] * down) * k) as Rgb
+}
+
+/** Una sala de 9 × 7 × 4 m vista desde el objeto: piso de tablas, zócalo, vigas y paredes que se oscurecen en las esquinas. */
+function room(rig: Rig, d: Dir): Rgb {
+  const [X, Z, UP, DOWN] = [4.5, 3.5, 3, 1]
+  const tx = X / Math.max(1e-6, Math.abs(d[0]))
+  const tz = Z / Math.max(1e-6, Math.abs(d[2]))
+  const ty = (d[1] > 0 ? UP : DOWN) / Math.max(1e-6, Math.abs(d[1]))
+  const t = Math.min(tx, tz, ty)
+  const [x, y, z] = [d[0] * t, d[1] * t, d[2] * t]
+  /** Oscurece hacia donde se juntan dos planos. */
+  const corner = (a: number): number => 1 - 0.55 * Math.exp(-a / 0.35)
+  if (t === ty) {
+    const k = corner(X - Math.abs(x)) * corner(Z - Math.abs(z))
+    if (d[1] > 0) {
+      const beam = 1 - 0.6 * smooth(0.42, 0.46, Math.abs((((x / 1.5) % 1) + 1) % 1 - 0.5))
+      return rig.ceiling.map((v) => v * k * beam * 1.25) as Rgb
+    }
+    const plank = Math.floor(z / 0.16)
+    const tone = 0.82 + 0.36 * Math.abs((Math.sin(plank * 12.9898) * 43758.5453) % 1)
+    // La luz principal deja una mancha clara en el piso.
+    const spill = 1 + 1.5 * Math.exp(-((x + 1.2) ** 2 + (z - 1) ** 2) / 2.2)
+    return rig.floor.map((v) => v * k * tone * spill) as Rgb
+  }
+  const side = t === tx ? Z - Math.abs(z) : X - Math.abs(x)
+  // Cada pared con su tinte: cálida de un lado y fría del otro.
+  const warm = t === tx ? Math.sign(d[0]) * -0.07 : Math.sign(d[2]) * 0.03
+  const k = corner(side) * corner(UP - y) * corner(y + DOWN) * (0.62 + 0.5 * smooth(-DOWN, UP, y))
+  const skirting = y < -DOWN + 0.12 ? 1.7 : 1
+  return [rig.wall[0] * (1 + warm), rig.wall[1], rig.wall[2] * (1 - warm)].map((v) => v * k * skirting) as Rgb
 }
 
 /** Dirección del sol en el espacio del render. Rumbo 0 = +Y del dibujo, hacia +X. */
@@ -217,8 +323,8 @@ const night = (w: number, h: number): Environment =>
   })
 
 const MAKE: Record<LightingPreset, (s: RenderSetup, size: number) => Environment> = {
-  studio: () => studio('studio', 512, 256),
-  softbox: () => studio('softbox', 512, 256),
+  studio: () => studio('studio', 1024, 512),
+  softbox: () => studio('softbox', 1024, 512),
   sun: (s, size) => daySky(s.sunAzimuth, s.sunElevation, s.turbidity, size, size / 2, s.clouds),
   overcast: () => overcast(256, 128),
   night: () => night(128, 64),

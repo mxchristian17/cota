@@ -33,7 +33,6 @@ export interface RenderPart {
   /** Clave en `RenderScene.materials`. */
   material: string
   shape: Shape
-  raw: RawShape
   /** Dónde va la esquina de la forma, respecto del centro de la escena. */
   offset: [number, number, number]
   /** Tamaño de la pieza en metros. */
@@ -45,13 +44,22 @@ export interface RenderBounds {
   max: [number, number, number]
 }
 
+export interface SceneDetail {
+  /** Cuánto pudo correrse la superficie de cada pieza, en metros. */
+  error: readonly number[]
+  /** Piezas con los filos redondeados, y las que se quedaron sin ellos por falta de lugar. */
+  soft: ReadonlySet<number>
+  skipped: ReadonlySet<number>
+  /** 1 = el detalle completo; más, el equipo no daba para tanto. */
+  coarse: number
+}
 export interface RenderScene {
   parts: RenderPart[]
   materials: Map<string, MaterialDef>
   /** Imágenes que usan los materiales, por su clave. */
   images: Map<string, Pixels>
-  /** Piezas (por orden) que llevan los filos redondeados. */
-  soft?: ReadonlySet<number>
+  /** Con cuánto detalle se convirtió cada pieza (por orden). */
+  detail?: SceneDetail
   /** Texturas y cielo ya calculados; lo que falta lo calcula el motor en el momento. */
   prepared?: Prepared
   bounds: RenderBounds

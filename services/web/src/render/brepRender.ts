@@ -138,6 +138,13 @@ export function kernelEdgeSegments(edges: OcctEdge[], origin: Vec3): Float32Arra
   return out
 }
 
+/** Triángulos de la pieza relativos a `origin`: los del núcleo exacto (`kernel`) o los de la importación (`d`). */
+export function brepTriangles(p: BrepProps, origin: Vec3, kernel: OcctMesh | null, d: BrepDisplay | undefined): MeshRender {
+  const flip = !!p.m && affineDet(p.m) < 0
+  if (kernel) return kernel.normals ? exactRender(kernel.positions, kernel.normals, kernel.indices, origin) : meshRenderFlat(kernel.positions, kernel.indices, CREASE_DEG, origin, kernel.triGroup)
+  return d!.nor ? displayRender(d!, p.m, flip, origin) : meshRenderFlat(placedPositions(d!, p.m), flip ? flipped(d!.tri) : d!.tri, CREASE_DEG, origin, d!.faceOf)
+}
+
 /**
  * Lo que se dibuja de cada hoja `BREP` sola, por pasada de la escena: lo usado en una pasada sigue en la siguiente y
  * lo demás se olvida (la memoria queda en lo que está a la vista). La clave es el contenido (modelo, matriz, origen y
@@ -164,14 +171,7 @@ export class BrepRenders {
     const key = BrepRenders.key(p, origin, kernel, !!d, fine)
     let r = this.cur.get(key) ?? this.prev.get(key)
     if (!r) {
-      const flip = !!p.m && affineDet(p.m) < 0
-      const mesh = kernel
-        ? kernel.normals
-          ? exactRender(kernel.positions, kernel.normals, kernel.indices, origin)
-          : meshRenderFlat(kernel.positions, kernel.indices, CREASE_DEG, origin, kernel.triGroup)
-        : d!.nor
-          ? displayRender(d!, p.m, flip, origin)
-          : meshRenderFlat(placedPositions(d!, p.m), flip ? flipped(d!.tri) : d!.tri, CREASE_DEG, origin, d!.faceOf)
+      const mesh = brepTriangles(p, origin, kernel, d)
       // Con el teselado fino (refinada), las aristas del núcleo: siguen esa misma malla y son tan lisas como las de
       // la importación (con la de pantalla, más gruesa, se verían poligonales). Si no, las de la importación; sin ella
       // (un dibujo reabierto: las piezas en formato 'brep' no la guardan), las del núcleo; sin ninguna, sólo siluetas.

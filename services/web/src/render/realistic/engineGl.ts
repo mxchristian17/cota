@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { PhysicalCamera, WebGLPathTracer } from 'three-gpu-pathtracer'
 import type { RenderSetup } from '../../core/render/setup'
 import { applyCamera, applyLook, closeAll, FILM, flipRows, grabCanvas, SceneBuilder, type LensCamera } from './build'
+import { handOver, mergePieces, writeAttributes, type Merged } from './glGeometry'
 import type { EngineCamera, EngineEvents, EngineStage, Pixels, Prepared, RenderEngine, RenderScene } from './types'
 
 /** Lo que este motor no calcula: el editor lo avisa. */
@@ -10,6 +11,18 @@ const UNSUPPORTED = ['diffuseRoughness', 'anisotropy', 'anisotropyRotation', 'di
 /** Tiempo de GPU por paso que se busca, en ms: más, y la página se traba; menos, y rinde poco. */
 const STEP_MS = 45
 const MAX_TILES = 12
+
+/** Partes de la biblioteca que no están en sus tipos y acá se reemplazan (`glGeometry`). */
+interface TracerParts {
+  _generator: { setObjects(scene: THREE.Object3D): void; generate(): Merged }
+  _pathTracer: {
+    material: {
+      attributesArray: THREE.DataArrayTexture & { updateFrom(): void }
+      materialIndexAttribute: THREE.Texture
+      bvh: Record<'index' | 'position' | 'bvhBounds' | 'bvhContents', THREE.Texture>
+    }
+  }
+}
 
 /** Motor de respaldo (WebGL 2), para navegadores sin WebGPU. */
 // three deja esta función para la curva de cada app.
@@ -60,6 +73,9 @@ export class GlEngine implements RenderEngine {
     t.tiles.set(3, 3)
     t.textureSize.set(texture, texture)
     this.tracer = t
+    const parts = t as unknown as TracerParts
+    parts._generator = { setObjects: () => {}, generate: () => mergePieces(this.builder.scene) }
+    parts._pathTracer.material.attributesArray.updateFrom = () => writeAttributes(this.builder.scene, parts._pathTracer.material.attributesArray)
   }
 
   static supported(): boolean {
@@ -94,6 +110,8 @@ export class GlEngine implements RenderEngine {
     this.builder.setScene(scene, setup, camera)
     try {
       this.tracer.setScene(this.builder.scene, this.camera)
+      const { attributesArray, materialIndexAttribute, bvh } = (this.tracer as unknown as TracerParts)._pathTracer.material
+      handOver(this.renderer, [attributesArray, materialIndexAttribute, bvh.index, bvh.position, bvh.bvhBounds, bvh.bvhContents])
       this.ready = true
     } catch (err) {
       this.fail(err instanceof Error ? err.message : String(err))

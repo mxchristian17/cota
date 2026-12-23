@@ -24,6 +24,7 @@ from the Help dialog.
 
 | Package | Version | License |
 | --- | --- | --- |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) | 1.3.0 | MIT |
 | [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer) (WebGPU engine 0.0.31, WebGL 2 fallback 0.0.23) | 0.0.31, 0.0.23 | MIT |
 | [three.js](https://threejs.org), a second copy used only by the WebGPU engine | 0.187 | MIT |
 | [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), used only by the WebGPU engine | 0.10 | MIT |

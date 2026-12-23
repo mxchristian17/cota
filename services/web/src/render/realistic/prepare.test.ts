@@ -1,15 +1,18 @@
 import { readdirSync } from 'node:fs'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { registerBrepDisplay } from '../../core/document/brepStore'
 import { DocumentModel } from '../../core/document/DocumentModel'
 import { RENDER_DEFAULTS } from '../../core/render/setup'
 import { budgetFor, finalSize } from './budget'
 import { closeAll } from './build'
-import { prepareScene, SceneTooBig, softParts } from './convert'
+import { needsDetail, prepareScene, SceneTooBig } from './convert'
 import { insetFace } from './faceInset'
 import { run } from './prepare.worker'
 import type { Preparer } from './preparer'
 import ids from './libraryThumbs.json'
 import { makeShape } from './shape'
+import { simplifierReady } from './simplify'
+import type { RawShape } from './types'
 import { thumbId } from './thumbs'
 import { MATERIAL_LIBRARY } from '../../core/materials/library'
 
@@ -27,11 +30,11 @@ function preparer(): Preparer & { made: number } {
   const seen = new Map<string, ReturnType<typeof makeShape>>()
   const p = {
     made: 0,
-    async shape(key: string, raw: never, options: { edge: number }) {
-      const k = `${key}|${options.edge}`
+    async shape(key: string, raw: () => RawShape, options: { edge: number; error?: number }) {
+      const k = `${key}|${options.edge}|${options.error}`
       if (!seen.has(k)) {
         p.made++
-        seen.set(k, (run({ kind: 'shape', raw, options } as never) as { shape: ReturnType<typeof makeShape> }).shape)
+        seen.set(k, (run({ kind: 'shape', raw: raw(), options } as never) as { shape: ReturnType<typeof makeShape> }).shape)
       }
       return seen.get(k)!
     },
@@ -39,6 +42,7 @@ function preparer(): Preparer & { made: number } {
   }
   return p as never
 }
+beforeAll(() => simplifierReady)
 const options = (over: object = {}) => ({ budget, preparer: preparer(), progress: () => {}, stale: () => false, force: false, ...over })
 
 describe('preparar la escena', () => {
@@ -46,7 +50,6 @@ describe('preparar la escena', () => {
     const o = options()
     const s = (await prepareScene(docWith([BOX, { ...BOX, origin: [1000, 0, 0] }, { ...BOX, width: 500 }]), o))!
     expect(s.parts[0].shape).toBe(s.parts[1].shape)
-    expect(s.parts[0].raw).toBe(s.parts[1].raw)
     expect(s.parts[2].shape).not.toBe(s.parts[0].shape)
     expect(s.parts[1].offset[0] - s.parts[0].offset[0]).toBeCloseTo(1, 6)
     expect(o.preparer.made).toBe(2)
@@ -66,14 +69,67 @@ describe('preparar la escena', () => {
     const setup = { ...RENDER_DEFAULTS, lights: [], camera: { position: [300, -800, 300], target: [300, 200, 0], focalLength: 50 } } as never
     const doc = docWith([BOX, { ...BOX, origin: [0, 60000, 0] }], { render: setup })
     const s = (await prepareScene(doc, options()))!
-    expect([...s.soft!]).toEqual([0])
-    expect(softParts(s.parts, s, doc.renderSetup, 0).size).toBe(0)
-    expect(softParts(s.parts, s, { ...doc.renderSetup, edgeWidth: 0 }, 1e6).size).toBe(0)
+    expect([...s.detail!.soft]).toEqual([0])
+    const none = (await prepareScene(doc, options({ budget: { ...budget, softTriangles: 0 } })))!
+    expect([...none.detail!.soft]).toEqual([])
+    // Lo que no entró no se vuelve a pedir en cada movimiento de cámara.
+    expect(needsDetail(none, doc.renderSetup, budget)).toBe(false)
+  })
+
+  const PIPE = { op: 'CYLINDER', base: [0, 0, 0], radius: 200, height: 900, segments: 96 }
+  const from = (y: number) => ({ render: { ...RENDER_DEFAULTS, edgeWidth: 0, camera: { position: [0, y, 450], target: [0, 0, 450], focalLength: 50 } } }) as never
+
+  it('de lejos una pieza lleva menos triángulos y su contorno se corre menos de medio píxel', async () => {
+    const tris = async (y: number) => (await prepareScene(docWith([PIPE], from(y)), options()))!.parts[0].shape
+    const [close, far] = [await tris(-600), await tris(-40000)]
+    expect(close.index.length / 3).toBeGreaterThan(300)
+    expect(far.index.length / 3).toBeLessThan(150)
+    // Desvío: cada arista del contorno contra el círculo de verdad, en píxeles de una imagen de 1280 de alto.
+    const pixel = (2 * 39.8 * (24 / 2 / 50)) / 1280
+    let worst = 0
+    for (let i = 0; i < far.index.length; i += 3) for (let e = 0; e < 3; e++) {
+      const [a, b] = [far.index[i + e], far.index[i + ((e + 1) % 3)]]
+      const [x, z] = [0, 2].map((c) => (far.position[3 * a + c] + far.position[3 * b + c]) / 2 - 0.2)
+      // Sólo la pared: las tapas son planas y sus diagonales no hacen contorno.
+      const onRim = [a, b].every((v) => Math.abs(far.normal[3 * v + 1]) < 0.1 && Math.abs(Math.hypot(far.position[3 * v] - 0.2, far.position[3 * v + 2] - 0.2) - 0.2) < 1e-4)
+      const [ax, bx] = [a, b].map((v) => Math.atan2(far.position[3 * v + 2] - 0.2, far.position[3 * v] - 0.2))
+      const turn = Math.abs(Math.atan2(Math.sin(ax - bx), Math.cos(ax - bx)))
+      if (onRim && turn < 1) worst = Math.max(worst, 0.2 - Math.hypot(x, z))
+    }
+    expect(worst).toBeGreaterThan(0)
+    expect(worst / pixel).toBeLessThan(0.5)
+  })
+
+  it('acercarse pide más detalle; moverse un poco, no', async () => {
+    const doc = docWith([PIPE], from(-20000))
+    const s = (await prepareScene(doc, options()))!
+    const at = (y: number) => docWith([PIPE], from(y)).renderSetup
+    expect(needsDetail(s, at(-18000), budget)).toBe(false)
+    expect(needsDetail(s, at(-40000), budget)).toBe(false)
+    expect(needsDetail(s, at(-2000), budget)).toBe(true)
+  })
+
+  it('una pieza importada se lee del modelo, en su lugar y con sus normales', async () => {
+    // Un triángulo a 5 km del origen: con 32 bits, sus medidas se perderían.
+    const n = [0, 0, 1, 0, 0, 1, 0, 0, 1]
+    registerBrepDisplay('test-lejos', { pos: Float64Array.from([0, 0, 0, 30.25, 0, 0, 0, 40.5, 0]), nor: Float32Array.from(n), tri: Uint32Array.from([0, 1, 2]), faceOf: new Uint32Array(1), wireCounts: new Uint32Array(), wirePts: new Float64Array() })
+    const props = { op: 'BREP', ref: 'test-lejos', box: [[0, 0, 0], [30.25, 40.5, 0]], m: [1, 0, 0, 5e6, 0, 1, 0, 7, 0, 0, 1, 9] }
+    const s = (await prepareScene(docWith([props]), options()))!
+    expect(s.parts[0].size[0]).toBeCloseTo(0.03025, 7)
+    expect(s.parts[0].size[2]).toBeCloseTo(0.0405, 7)
+    expect([...s.parts[0].shape.normal.slice(0, 3)]).toEqual([0, 1, -0])
+  })
+
+  it('las piezas iguales cuentan una vez si el motor las comparte', async () => {
+    const many = docWith(Array.from({ length: 20 }, (_, i) => ({ ...BOX, origin: [700 * i, 0, 0] })), { render: { ...RENDER_DEFAULTS, edgeWidth: 0 } })
+    const tight = { ...budget, triangles: 100 }
+    await expect(prepareScene(many, options({ budget: tight }))).rejects.toBeInstanceOf(SceneTooBig)
+    expect((await prepareScene(many, options({ budget: tight, shared: true })))!.parts).toHaveLength(20)
   })
 
   it('un filo no multiplica los triángulos de una cara plana', async () => {
     const s = (await prepareScene(docWith([BOX]), options()))!
-    expect(s.soft!.size).toBe(1)
+    expect(s.detail!.soft.size).toBe(1)
     expect(s.parts[0].shape.index.length / 3).toBeLessThanOrEqual(110)
   })
 })

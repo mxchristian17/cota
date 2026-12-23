@@ -4,6 +4,22 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.81.2] — 2026-12-22
+
+### Fixed
+- **Render opens much larger models, also on phones.** Every part now carries only the triangles that can be told apart
+  in the final image: its surface moves by about a third of a pixel, and it is made finer again when the camera gets
+  closer. If a model still does not fit in the device, Cota uses a little less detail before giving up.
+- **Imported assemblies no longer get stuck on "Preparing the model".** The preparation used to start over each time more
+  parts were converted to exact solids in the background.
+- When the render engine cannot be loaded, Render says so instead of staying on "Starting the render engine".
+
+### Changed
+- The WebGL 2 engine no longer keeps copies of the model in memory once the graphics card has it.
+- Imported parts are rendered with the exact normals of their surfaces, as in the model view.
+- The studio light has more to reflect: a furnished room that is only visible in reflections. The background is still
+  plain and neutral.
+
 ## [2.81.1] — 2026-12-22
 
 ### Added

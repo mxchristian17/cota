@@ -1,5 +1,6 @@
 import type * as Three from 'three'
 import type { RenderSetup } from '../../core/render/setup'
+import { backdropGeometry } from './backdrop'
 import { environmentKey, makeEnvironment } from './environment'
 import { mapTransform, materialMaps, physicalValues, type EngineSlot } from './physical'
 import type { EngineCamera, Pixels, Prepared, RenderBounds, RenderScene, Shape } from './types'
@@ -198,64 +199,12 @@ export class SceneBuilder {
 
   private addBackdrop(b: RenderBounds, setup: RenderSetup, camera: EngineCamera): void {
     if (setup.backdrop === 'none') return
-    const g = backdropGeometry(setup.backdrop, b, camera)
+    const g = backdropGeometry(setup, b, camera)
     const mesh = new this.T.Mesh(this.geometry(g), new this.T.MeshPhysicalMaterial({ color: setup.backdropColor, roughness: 0.75, specularIntensity: 0.5, side: this.T.DoubleSide }))
     this.tune(mesh.material)
     mesh.name = BACKDROP
     this.scene.add(mesh)
   }
-}
-
-/** Rumbo de la cámara (de a 15°) con que se orienta el telón: al girar más, hay que rearmarlo. */
-export function backdropHeading(camera: EngineCamera): number {
-  const a = Math.atan2(camera.position[0] - camera.target[0], camera.position[2] - camera.target[2])
-  return (Math.round((a * 180) / Math.PI / 15) * 15 + 360) % 360
-}
-
-/**
- * Piso o telón sin fin (piso, curva y pared en una sola superficie), detrás de la escena vista desde la cámara. El radio
- * de la curva crece con la escena: con uno chico se nota el quiebre.
- */
-export function backdropGeometry(kind: 'floor' | 'cyclorama', b: RenderBounds, camera: EngineCamera): Shape {
-  const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], 0.05)
-  const cx = (b.min[0] + b.max[0]) / 2
-  const cz = (b.min[2] + b.max[2]) / 2
-  // Apenas debajo de lo apoyado: dos caras en el mismo plano se mezclan.
-  const y0 = b.min[1] - size * 2e-4
-  const half = size * (kind === 'floor' ? 60 : 9)
-  // Perfil del telón: distancia hacia atrás, altura y normal.
-  const prof: Array<[number, number, number, number]> = [[-half, 0, 0, 1]]
-  if (kind === 'floor') prof.push([half, 0, 0, 1])
-  else {
-    const back = size * 1.5
-    const r = size * 1.3
-    const N = 48
-    for (let i = 0; i <= N; i++) {
-      const a = (i / N) * (Math.PI / 2)
-      prof.push([back + r * Math.sin(a), r * (1 - Math.cos(a)), -Math.sin(a), Math.cos(a)])
-    }
-    prof.push([back + r, size * 7, -1, 0])
-  }
-  const h = (backdropHeading(camera) * Math.PI) / 180
-  // Hacia atrás = en contra de la cámara; de costado, perpendicular.
-  const bx = -Math.sin(h), bz = -Math.cos(h)
-  const sx = Math.cos(h), sz = -Math.sin(h)
-  const tris = (prof.length - 1) * 2
-  const position = new Float32Array(tris * 9)
-  const normal = new Float32Array(tris * 9)
-  const uv = new Float32Array(tris * 6)
-  const tangent = new Float32Array(tris * 12)
-  let v = 0
-  const put = (i: number, side: number): void => {
-    const [d, y, nd, ny] = prof[i]
-    position.set([cx + bx * d + sx * side * half, y0 + y, cz + bz * d + sz * side * half], v * 3)
-    normal.set([bx * nd, ny, bz * nd], v * 3)
-    uv.set([side * half, d + y], v * 2)
-    tangent.set([sx, 0, sz, 1], v * 4)
-    v++
-  }
-  for (let i = 0; i + 1 < prof.length; i++) for (const [k, s] of [[i, -1], [i, 1], [i + 1, 1], [i, -1], [i + 1, 1], [i + 1, -1]] as const) put(k, s)
-  return { position, normal, uv, tangent, index: Uint32Array.from({ length: tris * 3 }, (_, i) => i) }
 }
 
 /** Una `PhysicalCamera` de cualquiera de los dos motores. */

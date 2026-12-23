@@ -3,9 +3,10 @@ import type { RenderCamera, RenderSetup } from '../../core/render/setup'
 import { lastRenderEdit, RENDER_IDLE, type RenderStatus } from '../../store/render'
 import { onSolidsChanged } from '../csg'
 import { deviceBudget, finalSize } from './budget'
-import { backdropHeading, closeAll } from './build'
+import { backdropCovers, backdropFor, sameBackdrop, type Backdrop } from './backdrop'
+import { closeAll } from './build'
 import { defaultCamera, engineCamera, orbitOf, orbitPosition, type Orbit, type P3 } from './camera'
-import { prepareScene, SceneTooBig, softParts, toDrawing, toRender } from './convert'
+import { needsDetail, prepareScene, SceneTooBig, toDrawing, toRender } from './convert'
 import { encodeExr } from './exr'
 import { limitImages, loadImages } from './images'
 import { PickView } from './pickView'
@@ -55,11 +56,14 @@ export class RenderSession {
   private pass = 0
   private disposed = false
   private building = 0
-  private heading = 0
+  private drop: Backdrop | null = null
   private gpuFailed = false
   private started = 0
   private readonly offSolids: () => void
   private solidsTimer: ReturnType<typeof setTimeout> | undefined
+  /** Hay una escena preparándose; llegaron sólidos que no tiene. */
+  private preparing = false
+  private outdated = false
   /** Cámara de un gesto en curso, todavía sin guardar. */
   private moving: RenderCamera | null = null
   private readonly budget = deviceBudget()
@@ -74,10 +78,23 @@ export class RenderSession {
     limitImages(this.budget.image)
     this.picker = new PickView({ pick: host.pick, pickMany: host.pickMany })
     // El núcleo exacto termina después: ahí las curvas dejan de ser facetas.
-    this.offSolids = onSolidsChanged(() => {
-      clearTimeout(this.solidsTimer)
-      this.solidsTimer = setTimeout(() => void this.rebuild(), 400)
+    this.offSolids = onSolidsChanged(({ background }) => {
+      // Lo de los ratos libres afina piezas que ya se ven bien: no justifica empezar de nuevo.
+      if (!background) this.solidsArrived()
     })
+  }
+
+  /**
+   * Las curvas exactas llegan de a tandas. Con una escena en camino, se rehace al terminarla: empezar de nuevo con cada
+   * tanda no terminaba nunca en un dibujo grande.
+   */
+  private solidsArrived(): void {
+    this.outdated = true
+    if (this.preparing) return
+    clearTimeout(this.solidsTimer)
+    this.solidsTimer = setTimeout(() => {
+      if (this.outdated && !this.preparing) void this.rebuild()
+    }, 400)
   }
 
   /** Empieza a mostrar la imagen dentro de `box`. */
@@ -93,7 +110,14 @@ export class RenderSession {
       progress: (p) => (mine.engine === this.engine || !mine.engine) && this.onProgress(p),
       failed: (m) => (mine.engine === this.engine || !mine.engine) && this.onFailed(m),
     }
-    const engine = await createEngine(events, this.gpuFailed, this.budget.texture)
+    let engine: RenderEngine | null
+    try {
+      engine = await createEngine(events, this.gpuFailed, this.budget.texture)
+    } catch {
+      // Los motores se piden al abrir la vista: sin conexión, o con una versión nueva publicada, su archivo no está.
+      if (!this.disposed) this.host.setStatus({ stage: 'error', message: 'The render engine could not be loaded. Check the connection, save your drawing and reload the page.' })
+      return
+    }
     if (this.disposed) return engine?.dispose()
     if (!engine) return this.host.setStatus({ stage: 'error', message: 'This browser cannot render: it needs WebGPU or WebGL 2 with floating point textures. Update the browser or turn on hardware acceleration.' })
     mine.engine = this.engine = engine
@@ -204,7 +228,11 @@ export class RenderSession {
     this.rev = doc.revision
     const setup = doc.renderSetup
     const stale = (): boolean => turn !== this.building || this.disposed || !this.engine
+    this.preparing = true
+    this.outdated = false
     const scene = await this.prepare(doc, stale)
+    if (turn === this.building) this.preparing = false
+    if (this.outdated && !this.preparing) this.solidsArrived()
     if (!scene || stale()) return
     this.scene = scene
     this.picker.setScene(scene)
@@ -216,7 +244,7 @@ export class RenderSession {
     this.live()
     this.engine.setSize(...this.liveSize())
     const cam = this.engineCam()
-    this.heading = backdropHeading(cam)
+    this.drop = this.backdrop(cam)
     // La vista para elegir y el motor cargan cada uno en su cuadro: juntos trababan la página.
     await new Promise((next) => setTimeout(next))
     if (stale()) return
@@ -225,12 +253,17 @@ export class RenderSession {
 
   /** La escena lista para el motor, con sus texturas y su cielo; null si dejó de hacer falta o no se pudo. */
   private async prepare(doc: DocumentModel, stale: () => boolean): Promise<RenderScene | null> {
+    let shown = -1
     const say = (part: number): void => {
-      if (!stale()) this.host.setStatus({ stage: 'preparing', prepared: part })
+      // De a un punto: con miles de piezas, avisar cada una costaba más que prepararlas.
+      const percent = Math.round(part * 100)
+      if (percent === shown || stale()) return
+      shown = percent
+      this.host.setStatus({ stage: 'preparing', prepared: percent / 100 })
     }
     say(0)
     try {
-      const scene = await prepareScene(doc, { budget: this.budget, preparer: this.preparer, progress: say, stale, force: this.force })
+      const scene = await prepareScene(doc, { budget: this.budget, preparer: this.preparer, progress: say, stale, force: this.force, shared: this.engine?.kind === 'webgpu' })
       if (!scene) return null
       scene.images = await loadImages(doc)
       scene.prepared = await this.preparer.all(scene.materials.values(), scene.images, doc.renderSetup)
@@ -299,13 +332,18 @@ export class RenderSession {
     this.engine.setSize(...this.liveSize())
   }
 
-  private applyCamera(): void {
+  private backdrop(cam: EngineCamera): Backdrop | null {
+    return this.setup().backdrop === 'cyclorama' && this.scene ? backdropFor(this.scene.bounds, cam, this.aspect()) : null
+  }
+
+  private applyCamera(end = false): void {
     if (!this.engine || !this.scene?.parts.length) return
     const cam = this.engineCam()
-    // El telón queda siempre detrás: si la cámara dio la vuelta, se rearma.
-    if (this.setup().backdrop === 'cyclorama' && Math.abs(((backdropHeading(cam) - this.heading + 540) % 360) - 180) > 40) {
-      this.heading = backdropHeading(cam)
-      void this.engine.setScene(this.scene, this.setup(), cam)
+    // El telón queda siempre detrás y tapando el cuadro. Durante el gesto se rearma sólo si no alcanza; al soltar, si no es el justo.
+    const setup = this.setup()
+    if (this.drop && (this.moving && !end ? !backdropCovers(this.drop, this.scene.bounds, cam, this.aspect()) : !sameBackdrop(this.drop, this.backdrop(cam)))) {
+      this.drop = this.backdrop(cam)
+      void this.engine.setScene(this.scene, setup, cam)
     } else this.engine.setCamera(cam)
   }
 
@@ -323,7 +361,7 @@ export class RenderSession {
     const { focalLength, focus } = this.camera()
     this.moving = { position: toDrawing(this.scene, orbitPosition(o)), target: toDrawing(this.scene, o.target), focalLength, ...(focus ? { focus } : {}) }
     this.live()
-    this.applyCamera()
+    this.applyCamera(end)
     if (end) this.commitCamera()
   }
 
@@ -331,7 +369,7 @@ export class RenderSession {
     if (!this.scene) return
     this.moving = { ...this.camera(), ...patch }
     this.live()
-    this.applyCamera()
+    this.applyCamera(true)
     this.commitCamera()
   }
 
@@ -340,15 +378,12 @@ export class RenderSession {
     this.moving = null
     if (!c) return
     this.host.saveCamera(c)
-    if (this.edgesMissing()) void this.rebuild()
+    if (this.coarse()) void this.rebuild()
   }
 
-  /** ¿Desde esta cámara se ven filos que la escena no tiene? */
-  private edgesMissing(): boolean {
-    const s = this.scene
-    if (!s?.parts.length) return false
-    const have = s.soft
-    return [...softParts(s.parts, s, this.setup(), this.budget.softTriangles)].some((i) => !have?.has(i))
+  /** ¿Desde esta cámara se nota algo que la escena no tiene? */
+  private coarse(): boolean {
+    return !!this.scene?.parts.length && needsDetail(this.scene, this.setup(), this.budget)
   }
 
   /** La cámara pasa a ver lo mismo que la vista del modelo. */
@@ -400,7 +435,7 @@ export class RenderSession {
 
   /** Calcula la imagen al tamaño final. Cualquier cambio del dibujo o de la cámara vuelve a la vista previa. */
   async renderFinal(): Promise<void> {
-    if (this.edgesMissing()) await this.rebuild()
+    if (this.coarse()) await this.rebuild()
     if (!this.engine || !this.scene?.parts.length) return
     const s = this.setup()
     this.still.hidden = true
