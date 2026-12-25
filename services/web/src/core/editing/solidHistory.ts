@@ -1,6 +1,6 @@
 import type { SolidProps } from '../document/types'
-import { activePathMap, activeWithOrigin, isInactive } from './solidActive'
-import { getParam, nodeAt, short, solidChildren } from './solidParams'
+import { activePathMap, activeWithOrigin, isInactive, isWhole } from './solidActive'
+import { getParam, nodeAt, reanchorAbove, short, solidChildren, type RefReport } from './solidParams'
 import { nearestEdge, solidTopology } from './topology'
 
 /**
@@ -24,12 +24,20 @@ export interface HistoryItem {
   spine: boolean
   /** Es la herramienta de una booleana (la raíz de una cadena anidada). */
   tool: boolean
+  /** Es la base de su cadena: el primer paso, sin nada antes. */
+  base: boolean
+  /** Nombre que se muestra: el del usuario o el de su tipo. */
   label: string
+  /** El tipo de operación («Extrude»), aunque tenga nombre propio. */
+  kind: string
   summary: string
   /** `off`: no se evalúa porque está dentro de algo suprimido o retrocedido. */
   state: HistoryState
-  /** Se puede suprimir (todo menos la base de la columna de la raíz). */
+  /** Se puede suprimir o borrar (todo menos la base de la columna de la raíz). */
   canSuppress: boolean
+  /** Se puede llevar un paso antes o un paso después en su cadena (que sirva lo decide `moveOperation`). */
+  canEarlier: boolean
+  canLater: boolean
 }
 
 const LABELS: Record<string, string> = {
@@ -52,11 +60,22 @@ const LABELS: Record<string, string> = {
   CHAMFEREDGE: 'Chamfer',
 }
 
-/** Nombre de la operación para el panel. */
-export const opLabel = (p: SolidProps): string => LABELS[p.op] ?? p.op
+const FROM: Record<string, string> = { EXTRUDE: 'Extrude', REVOLVE: 'Revolve', SLICE: 'Slice' }
+
+/** Tipo de la operación para el panel. */
+export const opKind = (p: SolidProps): string => ('operands' in p && p.from ? FROM[p.from] : (LABELS[p.op] ?? p.op))
+
+/** Nombre de la operación para el panel: el que le puso el usuario o el de su tipo. */
+export const opLabel = (p: SolidProps): string => p.name || opKind(p)
 
 const v = (p: SolidProps, k: string): string => short(getParam(p, k) ?? 0)
 const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`
+
+/** Medidas de un perfil rectangular o redondo; vacío si es otra cosa. */
+function profileNote(p: SolidProps): string {
+  if (getParam(p, 'width') !== null) return `${v(p, 'width')} × ${v(p, 'depth')}`
+  return getParam(p, 'radius') !== null ? `r ${v(p, 'radius')}` : ''
+}
 
 /** Resumen corto de los parámetros de un nodo. */
 export function opSummary(p: SolidProps): string {
@@ -74,16 +93,19 @@ export function opSummary(p: SolidProps): string {
     case 'TORUS':
       return `R ${v(p, 'radius')}, r ${v(p, 'tube')}`
     case 'EXTRUDE':
-      return `h ${v(p, 'height')}, ${plural(p.profile.length, 'profile point')}`
+      return `${profileNote(p) || plural(p.profile.length, 'profile point')}, h ${v(p, 'height')}`
     case 'REVOLVE':
       return `${v(p, 'angle')}°`
     case 'SWEEP':
-      return plural(p.path.length, 'path point')
+      return [profileNote(p), plural(p.path.length, 'path point')].filter(Boolean).join(', ')
     case 'LOFT':
+      if (getParam(p, 'taper') !== null) return `${[profileNote(p), `h ${v(p, 'height')}`].filter(Boolean).join(', ')}, taper ${v(p, 'taper')}°`
       return plural(p.sections.length, 'section')
     case 'UNION':
     case 'SUBTRACT':
     case 'INTERSECT':
+      if (p.from === 'SLICE') return `plane at ${v(p, 'offset')}`
+      if (isWhole(p)) return [getParam(p, 'height') === null ? '' : `h ${v(p, 'height')}`, getParam(p, 'angle') === null ? '' : `${v(p, 'angle')}°`, 'profile with holes'].filter(Boolean).join(', ')
       return plural(p.operands.length - 1, 'tool')
     case 'SHELL':
       return `wall ${v(p, 'thickness')}`
@@ -101,12 +123,15 @@ const join = (path: string, i: number): string => (path === '' ? String(i) : `${
 /** Ruta de la columna de la raíz (`''`, `0`, `0.0`…). */
 export const isSpinePath = (path: string): boolean => path === '' || /^0(\.0)*$/.test(path)
 
+/** El paso anterior de una operación en su cadena; undefined si es la base. */
+const before = (n: SolidProps): SolidProps | undefined => (isWhole(n) ? undefined : solidChildren(n)[0])
+
 /** Cadena de un nodo, de la base a él: [{ node, path }]. */
 function chain(node: SolidProps, path: string): Array<{ node: SolidProps; path: string }> {
   const out: Array<{ node: SolidProps; path: string }> = []
   for (let n: SolidProps | undefined = node, p = path; n; p = join(p, 0)) {
     out.push({ node: n, path: p })
-    n = solidChildren(n)[0]
+    n = before(n)
   }
   return out.reverse()
 }
@@ -127,12 +152,17 @@ export function historyItems(root: SolidProps): HistoryItem[] {
         step: i + 1,
         spine,
         tool: !spine && i === list.length - 1,
+        base: i === 0,
         label: opLabel(n),
+        kind: opKind(n),
         summary: opSummary(n),
         state: own ?? (gone ? 'off' : 'active'),
         canSuppress: !(spine && i === 0),
+        canEarlier: i > 1,
+        canLater: i > 0 && i < list.length - 1,
       })
-      if ('operands' in n) n.operands.slice(1).forEach((t, k) => walk(t, join(p, k + 1), depth + 1, false, gone || isInactive(n)))
+      // Lo de adentro de una región extruida o de un corte no son pasos: van en los parámetros de esa operación.
+      if ('operands' in n && !n.from) n.operands.slice(1).forEach((t, k) => walk(t, join(p, k + 1), depth + 1, false, gone || isInactive(n)))
     })
   }
   walk(root, '', 0, true, false)
@@ -161,7 +191,7 @@ export function setSuppressed(root: SolidProps, path: string, on: boolean): Hist
   const p = path.trim()
   const node = nodeAt(root, p)
   if (!node) return { ok: false, error: `No node "${p}" in this solid. Use List to see the paths.` }
-  if (on && isSpinePath(p) && !solidChildren(node).length) return { ok: false, error: 'The base of the solid cannot be suppressed (nothing would be left).' }
+  if (on && isSpinePath(p) && !before(node)) return { ok: false, error: 'The base of the solid cannot be suppressed (nothing would be left).' }
   let changed = 0
   const props = editAt(root, p, (n) => (changed = mark(n, 'suppressed', on) ? 1 : 0))
   return { ok: true, props, changed }
@@ -178,7 +208,7 @@ export function rollbackTo(root: SolidProps, path: string): HistoryEdit {
   let changed = 0
   const props = structuredClone(root)
   let n: SolidProps | undefined = props
-  for (let d = 0; n; d++, n = solidChildren(n)[0]) if (mark(n, 'rolledBack', d < depth)) changed++
+  for (let d = 0; n; d++, n = before(n)) if (mark(n, 'rolledBack', d < depth)) changed++
   return { ok: true, props, changed }
 }
 
@@ -190,8 +220,145 @@ export function rollForward(root: SolidProps): HistoryEdit {
 /** Cuántas operaciones de la columna están retrocedidas. */
 export function rolledBackCount(root: SolidProps): number {
   let k = 0
-  for (let n: SolidProps | undefined = root; n; n = solidChildren(n)[0]) if (n.rolledBack) k++
+  for (let n: SolidProps | undefined = root; n; n = before(n)) if (n.rolledBack) k++
   return k
+}
+
+// --- Cambios en las operaciones ------------------------------------------------------------------------
+
+export type HistoryChange = { ok: true; props: SolidProps; refs: RefReport } | { ok: false; error: string }
+
+const missing = (p: string): { ok: false; error: string } => ({ ok: false, error: `No node "${p}" in this solid. Use List to see the paths.` })
+const parentOf = (path: string): { path: string; i: number } => {
+  const parts = path.split('.')
+  return { path: parts.slice(0, -1).join('.'), i: Number(parts[parts.length - 1]) }
+}
+
+/** Pone `node` en `path` (la raíz incluida). Las roscas cuelgan de la raíz: quedan en la que haya. */
+function putAt(root: SolidProps, path: string, node: SolidProps): SolidProps {
+  if (path === '') return root.threads && !node.threads ? { ...node, threads: root.threads } : node
+  const up = parentOf(path)
+  const parent = nodeAt(root, up.path) as SolidProps
+  if ('operands' in parent) parent.operands[up.i] = node
+  else if ('solid' in parent) parent.solid = node
+  return root
+}
+
+/** Borra una operación: la pieza queda como si no se hubiera hecho. Una booleana sin herramientas desaparece con la última. */
+export function deleteOperation(root: SolidProps, path: string): HistoryChange {
+  const p = path.trim()
+  if (!nodeAt(root, p)) return missing(p)
+  const next = structuredClone(root)
+  const node = nodeAt(next, p) as SolidProps
+  const below = before(node)
+  let props: SolidProps
+  let changed = p
+  if (below) props = putAt(next, p, below)
+  else if (isSpinePath(p)) return { ok: false, error: 'The base of the solid cannot be deleted (erase the solid instead).' }
+  else {
+    // Es la base de una herramienta: se va la herramienta entera.
+    let tool = p
+    while (parentOf(tool).i === 0) tool = parentOf(tool).path
+    const up = parentOf(tool)
+    const bool = nodeAt(next, up.path) as Extract<SolidProps, { operands: SolidProps[] }>
+    bool.operands.splice(up.i, 1)
+    changed = up.path
+    props = bool.operands.length > 1 ? next : putAt(next, up.path, bool.operands[0])
+  }
+  return { ok: true, props, refs: reanchorAbove(root, props, changed) }
+}
+
+/** Aristas de un empalme o chaflán que no están en el sólido que tiene debajo. */
+function lostEdges(n: SolidProps): number {
+  if (n.op !== 'FILLETEDGE' && n.op !== 'CHAMFEREDGE') return 0
+  const topo = solidTopology(n.solid)
+  if (!topo) return 0
+  const tol = Math.max(topo.diag * 1e-3, 1e-6)
+  return n.edges.filter((r) => !nearestEdge(topo, r.at, tol)).length
+}
+
+/** Nodo `n` con otro paso anterior. */
+const over = (n: SolidProps, below: SolidProps): SolidProps =>
+  ('operands' in n ? { ...n, operands: [below, ...n.operands.slice(1)] } : { ...n, solid: below }) as SolidProps
+
+/**
+ * Lleva una operación un paso antes (`earlier`) o después en su cadena. Se rechaza si una de las dos que se cruzan se queda sin sus aristas: depende de la otra, como en un CAD paramétrico.
+ */
+export function moveOperation(root: SolidProps, path: string, earlier: boolean): HistoryChange {
+  const p = path.trim()
+  if (!nodeAt(root, p)) return missing(p)
+  // Siempre se cruza `top` con la que tiene debajo.
+  if (!earlier && (p === '' || parentOf(p).i !== 0)) return { ok: false, error: 'It is already the last operation.' }
+  const at = earlier ? p : parentOf(p).path
+  const next = structuredClone(root)
+  const top = nodeAt(next, at) as SolidProps
+  const low = before(top)
+  const base = low && before(low)
+  if (!low || !base) return { ok: false, error: earlier ? 'It is already the first operation after the base.' : 'The base of the solid stays first.' }
+  const { threads, ...bare } = top
+  const lower = over(bare as SolidProps, base)
+  const upper = over(low, lower)
+  const [a, b] = [opLabel(top), opLabel(low)]
+  if (lostEdges(lower) > lostEdges(top)) return { ok: false, error: `${a} cannot go before ${b}: it uses edges that ${b} creates or changes.` }
+  if (lostEdges(upper) > lostEdges(low)) return { ok: false, error: `${b} cannot go after ${a}: it uses edges that ${a} removes or changes.` }
+  if (threads) upper.threads = threads
+  // El punto de retroceso no se mueve con las operaciones.
+  mark(lower, 'rolledBack', !!low.rolledBack)
+  mark(upper, 'rolledBack', !!top.rolledBack)
+  const props = putAt(next, at, upper)
+  return { ok: true, props, refs: reanchorAbove(root, props, at) }
+}
+
+export type BooleanOp = 'UNION' | 'SUBTRACT' | 'INTERSECT'
+
+/** Cambia una booleana entre unión, resta e intersección. */
+export function setOperation(root: SolidProps, path: string, op: BooleanOp): HistoryChange {
+  const p = path.trim()
+  const node = nodeAt(root, p)
+  if (!node) return missing(p)
+  if (!('operands' in node) || node.from) return { ok: false, error: `${opLabel(node)} is not a union, subtract or intersect.` }
+  const props = editAt(root, p, (n) => void ((n as { op: string }).op = op))
+  return { ok: true, props, refs: reanchorAbove(root, props, p) }
+}
+
+/** Le pone nombre a una operación (vacío = el de su tipo). */
+export function renameOperation(root: SolidProps, path: string, name: string): HistoryChange {
+  const p = path.trim()
+  const node = nodeAt(root, p)
+  if (!node) return missing(p)
+  const t = name.trim()
+  const props = editAt(root, p, (n) => {
+    if (t && t !== opKind(n)) n.name = t
+    else delete n.name
+  })
+  return { ok: true, props, refs: { kept: 0, lost: 0 } }
+}
+
+/**
+ * Suma una operación donde está el punto de retroceso (la barra de fin de pieza de un CAD paramétrico): por encima de lo que se ve y por debajo de lo retrocedido. Sin retroceso, arriba de
+ * todo. `wrap` arma la operación sobre el sólido que se ve.
+ */
+export function insertOperation(root: SolidProps, wrap: (below: SolidProps) => SolidProps): SolidProps {
+  let at: string | null = null
+  for (const { node, path } of chain(root, '')) {
+    if (!node.rolledBack) continue
+    at = join(path, 0)
+    break
+  }
+  if (at === null) return wrap(root)
+  const next = structuredClone(root)
+  return putAt(next, at, wrap(nodeAt(next, at) as SolidProps))
+}
+
+/** Una herramienta con pasos retrocedidos pierde el retroceso, que es de la pieza entera: esos pasos quedan suprimidos y se activan de a uno. */
+export function settleRollback(p: SolidProps): SolidProps {
+  const next = structuredClone(p)
+  for (let n: SolidProps | undefined = next; n; n = before(n)) {
+    if (!n.rolledBack) continue
+    delete n.rolledBack
+    n.suppressed = true
+  }
+  return next
 }
 
 /** Fallo del núcleo exacto con la ruta del nodo en el árbol que recibió (`'0'` = su raíz, `'0.1'`…). */
@@ -215,14 +382,8 @@ export function historyIssues(root: SolidProps, kernel?: KernelFailure | null): 
   const out: HistoryIssue[] = []
   const { props, origin } = activeWithOrigin(root)
   const visit = (n: SolidProps, path: string): void => {
-    if (n.op === 'FILLETEDGE' || n.op === 'CHAMFEREDGE') {
-      const topo = solidTopology(n.solid)
-      if (topo) {
-        const tol = Math.max(topo.diag * 1e-3, 1e-6)
-        const lost = n.edges.filter((r) => !nearestEdge(topo, r.at, tol)).length
-        if (lost) out.push({ path: origin.get(n) ?? path, message: `${lost} of ${plural(n.edges.length, 'edge')} not found on the solid below: pick them again or undo the change.` })
-      }
-    }
+    const lost = lostEdges(n)
+    if (lost && 'edges' in n) out.push({ path: origin.get(n) ?? path, message: `${lost} of ${plural(n.edges.length, 'edge')} not found on the solid below: pick them again or undo the change.` })
     solidChildren(n).forEach((c, i) => visit(c, join(path, i)))
   }
   visit(props, '')

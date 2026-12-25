@@ -4,6 +4,30 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.85.0] — 2026-12-25
+
+### Added
+- **The history of a solid is in Properties.** Select a solid and every operation is there: open one to change its
+  dimensions, its position or its name, and it is marked in the drawing. `SOLIDHISTORY` shows the same list.
+- **More parameters:** the position of every operation, the width and depth of a rectangular profile, the radius of a
+  round one, the taper or direction of an extrusion and the plane of a cut. Drawings made before have them too. Fields
+  take calculations, such as `80/2`.
+- `EDITFEATURE` and `ENDFEATURE`: **edit the sketch** of an operation, the **tool** of a boolean, or the **edges** of a
+  fillet or chamfer, and the solid is rebuilt.
+- Name, move and delete operations, and change a boolean between union, subtraction and intersection. In scripts,
+  `-SOLIDHISTORY` has `Delete`, `Earlier`, `Later`, `Operation` and `Name`.
+
+### Changed
+- A new operation on a rolled-back solid goes in at that point. Before, it went after the rolled-back ones.
+- Undo and redo keep a solid selected when it was the only thing selected.
+- Extruding or revolving a region with holes, and a tapered or oblique extrusion, are one operation in the history.
+
+### Fixed
+- The volume and the booleans of a loft were wrong because its walls faced inward, and the caps of a concave profile
+  were filled beyond its outline.
+- `STRETCH` moved objects hidden with `HIDEOBJECTS` or `ISOLATEOBJECTS`.
+- Long dashes, curly quotes, `…`, `•` and `€` came out as a box in the `PLOT` preview and when printing from the browser.
+
 ## [2.84.0] — 2026-12-23
 
 ### Added

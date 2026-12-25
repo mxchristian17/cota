@@ -20,7 +20,7 @@ describe('LOFT (EXTRUDE con Taper)', () => {
     for (const ring of [ccw, [...ccw].reverse()]) {
       const top = ring.map(([x, y]) => [x * 0.8 + 1, y * 0.8 + 1, 5])
       const m = solidMesh({ op: 'LOFT', sections: [ring, top] } as unknown as SolidProps) as unknown as { vertices: number[][]; faces: number[][] }
-      expect(signedVolume(m)).toBeCloseTo(193.333, 2) // tronco de pirámide: h/3·(A1 + A2 + √(A1·A2))
+      expect(signedVolume(m)).toBeCloseTo(406.667, 2) // tronco de pirámide: h/3·(A1 + A2 + √(A1·A2)) = 5/3·(100 + 64 + 80)
     }
   })
 })

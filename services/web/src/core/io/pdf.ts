@@ -280,6 +280,10 @@ const WIN_ANSI: Record<string, string> = {
   '‹': '\x8b', 'Œ': '\x8c', 'Ž': '\x8e', '‘': '\x91', '’': '\x92', '“': '\x93', '”': '\x94', '•': '\x95', '–': '\x96', '—': '\x97',
   '˜': '\x98', '™': '\x99', 'š': '\x9a', '›': '\x9b', 'œ': '\x9c', 'ž': '\x9e', 'Ÿ': '\x9f',
 }
+const FROM_WIN_ANSI = new Map(Object.entries(WIN_ANSI).map(([c, code]) => [code, c]))
+/** El camino inverso: un texto del PDF, como se lee en pantalla y al imprimir. */
+export const fromWinAnsi = (s: string): string => s.replace(/[\x80-\x9f]/g, (c) => FROM_WIN_ANSI.get(c) ?? c)
+
 /** Símbolos que Helvetica no tiene, con su equivalente más cercano (en lugar de "?"). */
 const NEAR: Record<string, string> = { '≈': '~', '≤': '<=', '≥': '>=', '−': '-', '∅': 'Ø', '⌀': 'Ø', '⌒': '', '→': '->', '←': '<-', '×': '\xd7' }
 

@@ -14,6 +14,9 @@ import type { SolidProps } from '../document/types'
 const kids = (p: SolidProps): SolidProps[] =>
   'operands' in p ? p.operands : p.op === 'SHELL' || p.op === 'FILLETEDGE' || p.op === 'CHAMFEREDGE' ? [p.solid] : []
 
+/** La booleana es una sola operación con su propio boceto (una región extruida o revolucionada): su primer hijo no es un paso anterior. */
+export const isWhole = (p: SolidProps): boolean => 'operands' in p && (p.from === 'EXTRUDE' || p.from === 'REVOLVE')
+
 const join = (path: string, i: number): string => (path === '' ? String(i) : `${path}.${i}`)
 
 /** El nodo tiene alguna marca del historial. */
@@ -27,7 +30,7 @@ export function hasInactive(p: SolidProps): boolean {
 /** Resuelve las marcas de `p`; null = la cadena entera se quita. `origin` anota la ruta completa de cada nodo activo. */
 function resolve(p: SolidProps, path: string, origin: Map<SolidProps, string>): SolidProps | null {
   const ch = kids(p)
-  if (isInactive(p)) return ch.length ? resolve(ch[0], join(path, 0), origin) : null
+  if (isInactive(p)) return ch.length && !isWhole(p) ? resolve(ch[0], join(path, 0), origin) : null
   if (!ch.length) {
     origin.set(p, path)
     return p

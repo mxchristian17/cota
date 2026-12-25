@@ -5,8 +5,11 @@ import { fromVec3 } from '../../math'
 import type { EdgeBlendProps, EdgeRef, Entity, SolidProps } from '../../document/types'
 import type { PreviewShape } from '../../preview'
 import { selectableEntities } from '../selectionSets'
+import { insertOperation, opLabel } from '../../editing/solidHistory'
+import { nodeAt, refsNote, replaceNode } from '../../editing/solidParams'
 import { closestOnSegment, vadd, vdist, vdot, vnorm, vscale, vsub } from '../../geom/vec3'
 import {
+  distanceToFace,
   edgeChain,
   edgeLoop,
   edgeMidpoint,
@@ -157,13 +160,15 @@ async function selectEdges(
   ctx: CommandContext,
   tool: EdgeTool,
   first?: PointResult,
+  start?: { solid: Solid; picked: Map<number, number> },
 ): Promise<{ solid: Solid; picked: Map<number, number> } | null> {
-  let solid: Solid | null = null
-  const picked = new Map<number, number>()
+  let solid: Solid | null = start?.solid ?? null
+  const picked = start?.picked ?? new Map<number, number>()
   let mode: Mode = 'Edge'
   let next = first
   for (;;) {
-    const opts = [...tool.modes.filter((m) => m !== mode), tool.setting]
+    // Al editar un empalme que ya está, su medida se cambia en sus parámetros.
+    const opts = [...tool.modes.filter((m) => m !== mode), ...(start ? [] : [tool.setting])]
     const r =
       next ??
       (await ctx.getPoint(`${PROMPTS[mode]} or [${opts.join('/')}]: `, {
@@ -193,6 +198,12 @@ async function selectEdges(
     const loop = mode === 'Loop' ? await chooseLoop(ctx, hit) : null
     if (mode === 'Loop' && !loop) return null
     const edges = loop?.edges ?? (mode === 'Chain' ? edgeChain(hit.topo, hit.edge) : [hit.edge])
+    // Al editar, tocar una arista ya elegida la saca.
+    if (start && edges.every((i) => picked.has(i))) {
+      for (const i of edges) picked.delete(i)
+      ctx.print(`${picked.size} edge(s) selected.`)
+      continue
+    }
     for (const i of edges) if (!picked.has(i)) picked.set(i, loop?.face ?? viewerFace(hit.topo.edges[i], hit.toViewer))
   }
 }
@@ -216,7 +227,9 @@ export async function runEdgeBlend(ctx: CommandContext, tool: EdgeTool, first?: 
     solid.props = props
     ctx.doc.touch()
   }
-  apply(tool.node(original, refs))
+  // Con el sólido retrocedido, el empalme entra donde está el punto de retroceso.
+  const blended = (): SolidProps => insertOperation(original, (below) => tool.node(below, refs))
+  apply(blended())
   for (;;) {
     const r = await ctx.getPoint(`Press Enter to accept the ${tool.noun} or [${tool.setting}]: `, {
       keywords: [tool.setting],
@@ -231,8 +244,43 @@ export async function runEdgeBlend(ctx: CommandContext, tool: EdgeTool, first?: 
       apply(original)
       return
     }
-    if (r.kind === 'keyword') apply(tool.node(original, refs))
+    if (r.kind === 'keyword') apply(blended())
   }
+}
+
+/**
+ * Vuelve a elegir las aristas del empalme o chaflán que está en `path`: mientras tanto se ve la pieza como estaba antes de esa operación, con sus aristas marcadas. Enter las
+ * acepta y ESC deja todo como estaba.
+ */
+export async function editBlendEdges(ctx: CommandContext, solid: Solid, path: string): Promise<void> {
+  const original = solid.props
+  const node = nodeAt(original, path)
+  if (node?.op !== 'FILLETEDGE' && node?.op !== 'CHAMFEREDGE') return ctx.print('Only a fillet or a chamfer has edges to pick.')
+  const tool = node.op === 'FILLETEDGE' ? FILLETEDGE_TOOL : CHAMFEREDGE_TOOL
+  const show = (props: SolidProps): void => {
+    solid.props = props
+    ctx.doc.touch()
+  }
+  ctx.app.clearSelection()
+  show(structuredClone(node.solid))
+  const topo = solidTopology(solid.props)
+  const picked = new Map<number, number>()
+  const tol = topo ? Math.max(topo.diag * 1e-3, 1e-6) : 0
+  for (const ref of topo ? node.edges : []) {
+    const hit = nearestEdge(topo!, ref.at, tol)
+    if (!hit) continue
+    const [f1, f2] = topo!.edges[hit.edge].faces
+    picked.set(hit.edge, ref.base && distanceToFace(topo!, f2, ref.base) < distanceToFace(topo!, f1, ref.base) ? f2 : f1)
+  }
+  const kept = new Map(picked)
+  const old = new Map([...picked.keys()].map((i) => [i, node.edges.find((r) => nearestEdge(topo!, r.at, tol)?.edge === i)!]))
+  ctx.print(`${picked.size} edge(s) selected. Pick an edge to add it, or a selected one to remove it.`)
+  const sel = topo ? await selectEdges(ctx, tool, undefined, { solid, picked }) : null
+  if (!sel) return show(original)
+  const edges = [...sel.picked].map(([i, face]) => (kept.has(i) ? old.get(i)! : edgeRef(topo!, i, tool.withBase ? face : null)))
+  const edit = replaceNode(original, path, { ...node, edges })
+  show(edit?.props ?? original)
+  ctx.print(`${opLabel(node)}: ${edges.length} edge(s).${edit ? refsNote(edit.refs) : ''}`)
 }
 
 // --- FILLETEDGE ----------------------------------------------------------------------------------

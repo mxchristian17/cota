@@ -7,6 +7,7 @@ import { ColorSelect } from './ColorSelect'
 import { DIM_TABS, DIM_VAR_INFO, type DimTab } from '../core/dimension/style'
 import { formatDim } from '../core/dimension/dimGeometry'
 import { DimVarInput } from './DimVarInput'
+import { SolidHistory } from './SolidHistory'
 import { UiIcon } from './uiIcons'
 import { useRender } from '../store/render'
 import { assignMaterial, isRendered } from '../core/materials/assign'
@@ -19,7 +20,8 @@ import { assignMaterial, isRendered } from '../core/materials/assign'
  */
 
 /** Categorías plegadas: se recuerdan mientras dure la sesión. */
-const collapsed = new Set<GridCat>()
+const HISTORY = 'History'
+const collapsed = new Set<GridCat | typeof HISTORY>()
 
 const COMMON_TESTID: Record<string, string> = {
   color: 'prop-color',
@@ -272,6 +274,28 @@ function MaterialRow({ ents }: { ents: Entity[] }) {
   )
 }
 
+/** Título de una categoría, que la pliega y la despliega. */
+function CategoryHead({ name, toggle }: { name: GridCat | typeof HISTORY; toggle: () => void }) {
+  const folded = collapsed.has(name)
+  return (
+    <div
+      className="prop-cat"
+      role="button"
+      tabIndex={0}
+      aria-expanded={!folded}
+      onClick={toggle}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return
+        e.preventDefault()
+        toggle()
+      }}
+      data-testid={`prop-cat-${name}`}
+    >
+      <UiIcon name={folded ? 'chevron-right' : 'caret-down'} size={12} /> {name}
+    </div>
+  )
+}
+
 export function PropertiesPanel() {
   useStore((s) => s.version)
   const selection = useStore((s) => s.selection)
@@ -297,7 +321,9 @@ export function PropertiesPanel() {
   if (!all.length) return <p className="muted">—</p>
   const grid = propertyGrid(all, pick.sel === selKey ? pick.type : ALL, { layers: layerSvc.list(), linetypes: doc.linetypes.map((d) => d.name) })
   const ids = grid.ents.map((e) => e.id)
-  const toggle = (c: GridCat): void => {
+  // Un solo sólido: su historia va primero, que es lo que se viene a cambiar.
+  const solid = grid.ents.length === 1 && grid.ents[0].type === 'SOLID3D' && !grid.locked ? grid.ents[0] : null
+  const toggle = (c: GridCat | typeof HISTORY): void => {
     if (collapsed.has(c)) collapsed.delete(c)
     else collapsed.add(c)
     setFolds((n) => n + 1)
@@ -319,23 +345,15 @@ export function PropertiesPanel() {
             </option>
           ))}
         </select>
+        {solid && (
+          <section className="prop-section">
+            <CategoryHead name={HISTORY} toggle={() => toggle(HISTORY)} />
+            {!collapsed.has(HISTORY) && <SolidHistory solid={solid} scope="prop-hist" />}
+          </section>
+        )}
         {grid.categories.map((c) => (
           <section key={c.name} className="prop-section">
-            <div
-              className="prop-cat"
-              role="button"
-              tabIndex={0}
-              aria-expanded={!collapsed.has(c.name)}
-              onClick={() => toggle(c.name)}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' && e.key !== ' ') return
-                e.preventDefault()
-                toggle(c.name)
-              }}
-              data-testid={`prop-cat-${c.name}`}
-            >
-              <UiIcon name={collapsed.has(c.name) ? 'chevron-right' : 'caret-down'} size={12} /> {c.name}
-            </div>
+            <CategoryHead name={c.name} toggle={() => toggle(c.name)} />
             {!collapsed.has(c.name) && c.rows.map((r) => <Row key={`${r.scope}:${r.key}`} r={r} ids={ids} ents={grid.ents} />)}
             {!collapsed.has(c.name) && c.name === 'General' && !grid.locked && <MaterialRow ents={grid.ents} />}
           </section>

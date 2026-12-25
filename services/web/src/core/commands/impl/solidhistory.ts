@@ -1,15 +1,31 @@
 import type { Command, CommandContext } from '../types'
 import type { SolidProps } from '../../document/types'
-import { historyIssues, historyLines, opLabel, rollbackTo, rollForward, setSuppressed, type HistoryEdit } from '../../editing/solidHistory'
-import { nodeAt } from '../../editing/solidParams'
+import {
+  deleteOperation,
+  historyIssues,
+  historyLines,
+  moveOperation,
+  opLabel,
+  renameOperation,
+  rollbackTo,
+  rollForward,
+  setOperation,
+  setSuppressed,
+  type BooleanOp,
+  type HistoryChange,
+  type HistoryEdit,
+} from '../../editing/solidHistory'
+import { nodeAt, refsNote } from '../../editing/solidParams'
 import { pickSolid } from './solidparam'
 
-const OPTIONS = '[List/Suppress/Unsuppress/Rollback/Forward]'
+const NAMES = ['List', 'Suppress', 'Unsuppress', 'Rollback', 'Forward', 'Delete', 'Earlier', 'Later', 'Operation', 'Name'] as const
+type Option = (typeof NAMES)[number]
+const OPTIONS = `[${NAMES.join('/')}]`
 
-/** Opción tipeada (o su inicial) → nombre; null si no es ninguna. */
-function option(raw: string): 'List' | 'Suppress' | 'Unsuppress' | 'Rollback' | 'Forward' | null {
+/** Opción tipeada (o su comienzo; gana la primera) → nombre; null si no es ninguna. */
+function option(raw: string): Option | null {
   const t = raw.trim().toLowerCase()
-  for (const o of ['List', 'Suppress', 'Unsuppress', 'Rollback', 'Forward'] as const) if (t !== '' && o.toLowerCase().startsWith(t)) return o
+  for (const o of NAMES) if (t !== '' && o.toLowerCase().startsWith(t)) return o
   return null
 }
 
@@ -18,16 +34,35 @@ export function listHistory(ctx: CommandContext, props: SolidProps): string[] {
   return historyLines(props, historyIssues(props, ctx.app.solidKernelFailure?.(props)))
 }
 
+const BOOLEANS: Record<string, BooleanOp> = { u: 'UNION', s: 'SUBTRACT', i: 'INTERSECT' }
+
+/** Borrar, mover, cambiar el tipo de booleana o nombrar una operación; null = cancelado. */
+async function change(ctx: CommandContext, props: SolidProps, opt: Option, path: string): Promise<{ edit: HistoryChange; done: string } | null> {
+  const node = nodeAt(props, path)
+  const was = node ? opLabel(node) : ''
+  if (opt === 'Delete') return { edit: deleteOperation(props, path), done: `${was} deleted.` }
+  if (opt === 'Earlier' || opt === 'Later') return { edit: moveOperation(props, path, opt === 'Earlier'), done: `${was} moved one step ${opt.toLowerCase()}.` }
+  if (opt === 'Name') {
+    const name = await ctx.getString('Name <the type of operation>: ', { default: '' })
+    return name === null ? null : { edit: renameOperation(props, path, name), done: name.trim() ? `${was} is now ${name.trim()}.` : `${was} has its own type as name again.` }
+  }
+  const raw = await ctx.getString('Operation [Union/Subtract/Intersect]: ', { word: true })
+  if (raw === null) return null
+  const op = BOOLEANS[raw.trim()[0]?.toLowerCase() ?? '']
+  if (!op) return { edit: { ok: false, error: `Unknown operation "${raw.trim()}". Options: [Union/Subtract/Intersect].` }, done: '' }
+  return { edit: setOperation(props, path, op), done: `${was} is now ${op.toLowerCase()}.` }
+}
+
 /**
  * -SOLIDHISTORY: el historial de un sólido por línea de comandos y scripts. `List` muestra las operaciones
  * (la base primero, las herramientas anidadas) con su ruta, estado y errores; `Suppress`/`Unsuppress` apagan o
  * prenden una operación por su ruta; `Rollback` deja activas sólo las operaciones hasta la indicada y `Forward` las
- * vuelve a activar todas. Cada cambio es un paso de deshacer. Es lo que corre el panel de historial.
+ * vuelve a activar todas; `Delete`, `Earlier`, `Later`, `Operation` y `Name` borran, mueven, cambian el tipo de booleana y nombran. Cada cambio es un paso de deshacer. Es lo que corre el panel de historial.
  */
 export const solidhistoryCliCommand: Command = {
   name: '-SOLIDHISTORY',
   aliases: [],
-  description: "Show a solid's history (operations, paths, errors), suppress or unsuppress an operation, roll back to one or forward",
+  description: "Show a solid's history (operations, paths, errors); suppress, delete, move, rename or change an operation; roll back to one or forward",
   async run(ctx) {
     const solid = await pickSolid(ctx)
     if (!solid) return
@@ -43,6 +78,20 @@ export const solidhistoryCliCommand: Command = {
       if (opt === 'List') {
         for (const line of listHistory(ctx, solid.props)) ctx.print(line)
         continue
+      }
+      if (opt === 'Delete' || opt === 'Earlier' || opt === 'Later' || opt === 'Operation' || opt === 'Name') {
+        const path = await ctx.getString('Node path: ', { default: '', word: true })
+        if (path === null) return
+        const r = await change(ctx, solid.props, opt, path.trim())
+        if (!r) return
+        if (!r.edit.ok) {
+          ctx.print(r.edit.error)
+          continue
+        }
+        solid.props = r.edit.props
+        ctx.doc.touch()
+        ctx.print(`${r.done}${refsNote(r.edit.refs)}`)
+        return
       }
       let edit: HistoryEdit
       let what = ''

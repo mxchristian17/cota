@@ -1,7 +1,7 @@
 import type { Command, CommandContext } from '../types'
 import type { Entity } from '../../document/types'
 import { selectableEntities } from '../selectionSets'
-import { getParam, paramNames, resolveParam, setParam, short, solidNodes, type RefReport } from '../../editing/solidParams'
+import { getParam, paramNames, refsNote, resolveParam, setParam, short, solidNodes } from '../../editing/solidParams'
 
 type Solid = Extract<Entity, { type: 'SOLID3D' }>
 
@@ -28,12 +28,6 @@ export async function pickSolid(ctx: CommandContext): Promise<Solid | null> {
   const e = ids?.length === 1 ? ctx.doc.getEntity(ids[0]) : undefined
   if (ids && !ok(e)) ctx.print('Select one 3D solid.')
   return ok(e) ? e : null
-}
-
-/** Qué pasó con las aristas de los empalmes y chaflanes de encima (nada si no hay). */
-function refsNote({ kept, lost }: RefReport): string {
-  if (!kept && !lost) return ''
-  return ` Edge references: ${kept} followed the change${lost ? `, ${lost} lost (pick those edges again)` : ''}.`
 }
 
 /** Pide el valor hasta que sirva (Enter deja el actual); null = cancelado. */

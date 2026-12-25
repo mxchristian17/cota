@@ -1,11 +1,10 @@
 import { commonOf } from '../../document/common'
-import { layerEditable } from '../../layers/visibility'
 import { toVec3, type Pt, type Vec3 } from '../../math'
 import type { Entity } from '../../document/types'
 import { entityPreviewShapes } from '../../editing/entityPreview'
 import { applyStretch, stretchBox, stretchEntity, type StretchBox } from '../../editing/stretch'
 import type { PreviewShape } from '../../preview'
-import { rectPolygon, type WindowPlane } from '../selectionSets'
+import { rectPolygon, selectableEntities, type WindowPlane } from '../selectionSets'
 import type { Command, CommandContext } from '../types'
 
 /** Fantasma del resultado estirado (misma lógica que el commit, sin mutar el documento). */
@@ -50,13 +49,10 @@ export const stretchCommand: Command = {
 
     // Entidades tocadas por la ventana: `stretchEntity` devuelve 'none' cuando ningún punto de la
     // entidad cae dentro, así que sirve como test de cruce (el desplazamiento de prueba es irrelevante).
-    // Se excluyen las capas bloqueadas u ocultas, como en el resto de la edición.
-    const editable = new Set(ctx.doc.layers.filter((l) => layerEditable(l)).map((l) => l.id))
-    const ids: string[] = []
-    for (const e of ctx.doc.entities) {
-      if (!editable.has(e.layer)) continue
-      if (stretchEntity(e, box, [1, 1, 0]).kind !== 'none') ids.push(e.id)
-    }
+    // Sólo lo que se puede elegir: ni capas bloqueadas, ni objetos ocultos, ni el sólido cuyo boceto se está editando.
+    const ids = selectableEntities(ctx.doc)
+      .filter((e) => stretchEntity(e, box, [1, 1, 0]).kind !== 'none')
+      .map((e) => e.id)
     if (ids.length === 0) {
       ctx.print('No objects found inside the crossing window.')
       return

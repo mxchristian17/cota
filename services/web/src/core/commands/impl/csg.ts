@@ -1,6 +1,7 @@
 import type { RegionEntity, SolidEntity, SolidProps } from '../../document/types'
 import type { Command, CommandContext } from '../types'
 import { keepCommon } from '../../document/common'
+import { insertOperation, settleRollback } from '../../editing/solidHistory'
 import { regionBoolean, regionPlaneKey, type RegionOp } from '../../region/boolean'
 
 function solidEntities(ctx: CommandContext, ids: string[]): SolidEntity[] {
@@ -13,6 +14,10 @@ function solidEntities(ctx: CommandContext, ids: string[]): SolidEntity[] {
 }
 
 const clone = (p: SolidProps): SolidProps => structuredClone(p)
+
+/** Los sólidos combinados: las herramientas sin punto de retroceso, y la booleana donde está el de la base. */
+export const combine = (op: 'UNION' | 'SUBTRACT' | 'INTERSECT', base: SolidProps, tools: SolidProps[]): SolidProps =>
+  insertOperation(clone(base), (below) => ({ op, operands: [below, ...tools.map(settleRollback)] }))
 
 function regionEntities(ctx: CommandContext, ids: string[]): RegionEntity[] {
   return ids.map((id) => ctx.doc.getEntity(id)).filter((e): e is RegionEntity => e?.type === 'REGION')
@@ -63,7 +68,7 @@ export const unionCommand: Command = {
       return
     }
     if (solids.length >= 2) {
-      ctx.doc.addEntity(resultOf(solids[0], { op: 'UNION', operands: solids.map((s) => clone(s.props)) }))
+      ctx.doc.addEntity(resultOf(solids[0], combine('UNION', solids[0].props, solids.slice(1).map((s) => s.props))))
       for (const s of solids) ctx.doc.removeEntity(s.id)
       ctx.print(`Union of ${solids.length} solids.`)
     }
@@ -86,7 +91,7 @@ export const intersectCommand: Command = {
       return
     }
     if (solids.length >= 2) {
-      ctx.doc.addEntity(resultOf(solids[0], { op: 'INTERSECT', operands: solids.map((s) => clone(s.props)) }))
+      ctx.doc.addEntity(resultOf(solids[0], combine('INTERSECT', solids[0].props, solids.slice(1).map((s) => s.props))))
       for (const s of solids) ctx.doc.removeEntity(s.id)
       ctx.print(`Intersection of ${solids.length} solids.`)
     }
@@ -128,11 +133,8 @@ export const subtractCommand: Command = {
       ctx.app.clearSelection()
       return
     }
-    const baseProps: SolidProps =
-      bases.length > 1
-        ? { op: 'UNION', operands: bases.map((b) => clone(b.props)) }
-        : clone(bases[0].props)
-    ctx.doc.addEntity(resultOf(bases[0], { op: 'SUBTRACT', operands: [baseProps, ...tools.map((t) => clone(t.props))] }))
+    const base = bases.length > 1 ? combine('UNION', bases[0].props, bases.slice(1).map((b) => b.props)) : bases[0].props
+    ctx.doc.addEntity(resultOf(bases[0], combine('SUBTRACT', base, tools.map((t) => t.props))))
     for (const s of [...bases, ...tools]) ctx.doc.removeEntity(s.id)
     ctx.app.clearSelection()
     ctx.print(`Subtracted ${tools.length} from ${bases.length}.`)

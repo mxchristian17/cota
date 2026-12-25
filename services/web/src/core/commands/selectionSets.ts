@@ -28,7 +28,7 @@ export function selectableEntities(doc: DocumentModel): Entity[] {
   const layers = new Map(doc.layers.map((l) => [l.id, l]))
   return doc.entities.filter((e) => {
     const l = layers.get(e.layer)
-    return layerEditable(l) && !isHidden(e.id)
+    return layerEditable(l) && !isHidden(e.id) && !doc.underEdit(e.id)
   })
 }
 
