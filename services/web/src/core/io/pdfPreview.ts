@@ -1,4 +1,4 @@
-import type { PdfPage, PdfRaster } from './pdf'
+import { fromWinAnsi, type PdfPage, type PdfRaster } from './pdf'
 
 /**
  * Vista previa de una página del ploteo: interpreta el content stream que genera Cota (trazos, rellenos,
@@ -34,7 +34,7 @@ export function tokenize(src: string): Tok[] {
         i++
       }
       i++
-      push({ str: s })
+      push({ str: fromWinAnsi(s) })
     } else if (c === '[') {
       const arr: Tok[] = []
       push({ arr })

@@ -35,6 +35,11 @@ describe('página del ploteo como SVG para imprimir', () => {
     expect(open.match(/<g /g)).toHaveLength(open.match(/<\/g>/g)!.length)
   })
 
+  it('rayas, comillas tipográficas, puntos suspensivos y € salen como en el dibujo, no como un recuadro', () => {
+    const text = 'Cota — Ejemplos – “a” ‘b’ … • 5 €™'
+    expect(body(page(textTm(text, [10, 20], [5, 0], [0, 5], '/F1')))).toContain(`>${text}</text>`)
+  })
+
   it('textos con acentos y signos escapados, en su lugar; el texto invisible del PDF no se imprime', () => {
     expect(body(page(textTm('Ø20 <á> & (b)', [10, 20], [5, 0], [0, 5], '/F2')))).toBe(
       '<text transform="matrix(0.05 0 0 -0.05 10 20)" font-size="100" font-family="Helvetica, Arial, sans-serif" xml:space="preserve" fill="#000000" font-weight="bold">Ø20 &lt;á&gt; &amp; (b)</text>',
