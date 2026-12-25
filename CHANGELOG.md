@@ -25,6 +25,7 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 ### Fixed
 - The volume and the booleans of a loft were wrong because its walls faced inward, and the caps of a concave profile
   were filled beyond its outline.
+- `STRETCH` moved objects hidden with `HIDEOBJECTS` or `ISOLATEOBJECTS`.
 
 ## [2.84.0] — 2026-12-23
 

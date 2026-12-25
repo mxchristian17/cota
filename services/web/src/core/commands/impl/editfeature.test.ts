@@ -38,6 +38,15 @@ describe('EDITFEATURE y ENDFEATURE', () => {
     expect(nodeAt(props(), '0.0')).toMatchObject({ op: 'BOX', width: 150, depth: 60 })
     expect(historyIssues(props())).toEqual([])
   })
+  it('STRETCH estira el boceto y no el sólido que se está editando, que tiene vértices en el mismo lugar', async () => {
+    const { id, props, run } = open()
+    await run(`EDITFEATURE ${id} 0.0`)
+    const before = structuredClone(props())
+    expect(await run('STRETCH 90,-10 110,70 0,0 20,0')).toContain('1 object(s) found.')
+    expect(props()).toEqual(before)
+    await run('ENDFEATURE Save')
+    expect(nodeAt(props(), '0.0')).toMatchObject({ width: 120 })
+  })
   it('la herramienta sale como un sólido suelto, se mueve y vuelve; lo dibujado aparte queda', async () => {
     const { h, id, props, run } = open()
     expect(await run(`EDITFEATURE ${id} 0.1 Tool`)).toContain('Editing Cylinder')
