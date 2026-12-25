@@ -1,3 +1,4 @@
+import { MAPPING_KINDS } from '../core/materials/mapping'
 import { PROCEDURAL_KINDS } from '../core/materials/types'
 import { editAnimation, type AnimationArgs } from './film'
 import { editMaterials, onlySearches, type MaterialArgs } from './materials'
@@ -14,6 +15,7 @@ const flag = { type: 'boolean' }
 const point = { type: 'array', items: num, minItems: 3, maxItems: 3 }
 const names = { type: 'array', items: str }
 const list = (properties: Record<string, unknown>, required?: string[], description?: string) => ({ type: 'array', items: { type: 'object', properties, ...(required ? { required } : {}) }, ...(description ? { description } : {}) })
+const faces = { type: 'array', items: str, description: 'Only these faces of solids: +Z (its direction), flat, round, holes, or a point on it "x,y,z".' }
 const look = {
   params: { type: 'object', description: 'color, roughness, metalness, transmission, bump, clearcoat, emission, mapWidth…: see read_doc render.' },
   maps: { type: 'object', description: `Textures by slot (color, roughness, metalness, bump, normal, opacity, emission): ${PROCEDURAL_KINDS.join(', ')}, {image: key} or null.` },
@@ -70,14 +72,15 @@ export const SCENE_TOOLS: ToolDef[] = [
   },
   {
     name: 'edit_materials',
-    description: 'Search the material library (woods, melamines, metals, glass, stone…), and create, edit and assign render materials. One undo step; a search changes nothing. Materials go by id or name.',
+    description: 'Search the material library (woods, melamines, metals, glass, stone…), and create, edit and assign render materials, to objects or to single faces. One undo step; a search changes nothing. Materials go by id or name.',
     parameters: {
       type: 'object',
       properties: {
         search: { type: 'object', properties: { text: str, family: str, group: str } },
         create: list({ name: str, from: { type: 'string', description: 'Copy of this one.' }, ...look }, ['name']),
         edit: list({ id: str, name: str, ...look }, ['id'], 'Changes every object that uses it.'),
-        assign: list({ material: { description: 'Id or name, from the drawing or the library; null takes it off.' }, ids: names, layers: names, all: flag }, ['material']),
+        assign: list({ material: { description: 'Id or name, from the drawing or the library; null takes it off.' }, ids: names, layers: names, all: flag, faces }, ['material']),
+        map: list({ ids: names, all: flag, faces, type: { type: 'string', enum: [...MAPPING_KINDS] }, facing: str, center: point, size: { type: 'array', items: num }, repeats: { description: 'Copies [across, up]; null is the real size.' }, offset: { type: 'array', items: num }, rotation: num, mirror: { type: 'array', items: flag }, flatEnds: flag, reset: flag }, undefined, 'How the texture sits on objects or faces (read_doc render).'),
         libraries: list({ name: str, save: names, group: str, rename: str, remove: flag }, ['name'], "The user's own libraries, saved in the drawing."),
         purge: { type: 'boolean', description: 'Remove the unused ones.' },
       },

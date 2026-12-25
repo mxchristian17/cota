@@ -20,6 +20,8 @@ import { BYBLOCK, BYLAYER, CONTINUOUS, CONTINUOUS_DEF, isSpecialLinetype, librar
 import { defaultPageSetup } from '../layout/paper'
 import { updateDimension } from '../dimension/assoc'
 import { sanitizeNote } from '../geom/note'
+import { remapLooks } from '../editing/faceLooks'
+import { hasLooks } from '../editing/solidActive'
 import { orderShade } from '../projection/shade'
 import {
   builtinDimStyles,
@@ -123,7 +125,10 @@ export class DocumentModel {
     if (this.data.materialLibraries) this.storeLibraries(readLibraries(this.data.materialLibraries))
     const ids = new Set(this.materials.map((m) => m.id))
     for (const l of this.data.layers) if (l.material !== undefined && !ids.has(l.material)) delete l.material
-    for (const e of this.everyEntity()) if (e.material !== undefined && !ids.has(e.material)) delete e.material
+    for (const e of this.everyEntity()) {
+      if (e.material !== undefined && !ids.has(e.material)) delete e.material
+      if (e.type === 'SOLID3D' && hasLooks(e.props)) remapLooks(e.props, (id) => (ids.has(id) ? id : undefined))
+    }
   }
 
   /**

@@ -244,6 +244,11 @@ flowchart LR
   `public/render/library/` are made by the app itself: run `tools/material-thumbs.mjs` after changing the library.
   `agent/sceneTools.ts` gives the same operations to the agent. `ui/render/` has the view and the panels; every edit goes through `editRender` in the store, one undo
   step per gesture.
+- **Materials and mapping per face** live in the solid: `SolidProps.looks` (a point and the normal of each painted face) and
+  `SolidProps.mapping`. `core/editing/faceLooks.ts` finds them in the topology and makes them follow the part through every
+  edit; `render/faceLooks.ts` passes them to the triangles. `realistic/faceUv.ts` lays textures face by face,
+  `realistic/mapping.ts` has the other types, `scene/mapGizmo.ts` the handles, and `realistic/finish.ts` calculates the
+  machined finishes.
 
 ```mermaid
 flowchart LR

@@ -4,7 +4,7 @@ import { LayerService } from '../../layers/LayerService'
 import { expandEntities } from '../../editing/block'
 import { missingBlocks } from '../../editing/clipData'
 import { makeEngine } from '../../../test/engineHarness'
-import { resetClipboard } from './clipboard'
+import { resetClipboard, selectLayerLabel } from './clipboard'
 import type { DocumentData, Entity, InsertProps } from '../../document/types'
 
 /** Un "OPEN" de otro dibujo en la misma pestaña: el documento se reemplaza en el lugar, el portapapeles sigue. */
@@ -240,5 +240,22 @@ describe('pegar en un dibujo nuevo conserva la capa (B15)', () => {
     h.prints.length = 0
     await h.run('LIST', 'ALL', '')
     expect(h.prints.find((l) => l.startsWith('POLYLINE'))).toContain('Layer: "PERFIL"')
+  })
+})
+
+describe('SELECTLAYER', () => {
+  it('toma todo lo de las capas de lo elegido, de cualquier tipo, sin lo oculto', async () => {
+    const h = makeEngine()
+    const pipes = new LayerService(h.doc).create('Pipes')
+    const at = (layer: string, x: number) => h.doc.addEntity({ type: 'LINE', layer, props: { start: [x, 0, 0], end: [x, 1, 0] } }).id
+    const [a, b] = [at(pipes.id, 0), at('0', 1)]
+    h.doc.addEntity({ type: 'CIRCLE', layer: pipes.id, props: { center: [5, 5, 0], radius: 1, normal: [0, 0, 1] } })
+    expect(selectLayerLabel(h.doc, [a])).toBe('Select All on Layer “Pipes”')
+    expect(selectLayerLabel(h.doc, [a, b])).toBe('Select All on These 2 Layers')
+    expect(selectLayerLabel(h.doc, [])).toBeNull()
+    await h.run('SELECTLAYER')
+    await h.click(0, 0, a)
+    await h.run('')
+    expect(h.prints.at(-1)).toBe('2 object(s) selected on layer Pipes.')
   })
 })

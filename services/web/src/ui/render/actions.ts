@@ -1,6 +1,9 @@
 import { useStore } from '../../store/store'
-import type { Entity } from '../../core/document/types'
-import { assignMaterial, editMap, editParam, isRendered, makeUnique, ownMaterial, unusedMaterials } from '../../core/materials/assign'
+import type { Entity, SolidEntity } from '../../core/document/types'
+import { faceAt, faceMaterials, facePoints, similarFaces } from '../../core/editing/faceLooks'
+import { hasLooks } from '../../core/editing/solidActive'
+import { solidTopology } from '../../core/editing/topology'
+import { assignMaterial, clearFaces, describeSelection, editMap, editParam, isRendered, makeUnique, materialIdOf, ownMaterial, unusedMaterials, type PaintTarget } from '../../core/materials/assign'
 import type { DocumentModel } from '../../core/document/DocumentModel'
 import { addLibrary, LIBRARY_FILE_EXT, patchLibrary, readLibraryFile, removeLibrary, saveToLibrary, writeLibraryFile, type SavedMaterial } from '../../core/materials/libraries'
 import type { LibraryItem } from '../../core/materials/library'
@@ -12,7 +15,7 @@ import type { NewCamera } from '../../core/render/scene'
 import { addEnvironment, dropEnvironment, INCLUDED_ENVIRONMENTS, lightWith, readEnvironments, removeEnvironment, type EnvironmentImage } from '../../core/render/environments'
 import { deviceBudget } from '../../render/realistic/budget'
 import type { Pixels } from '../../render/realistic/types'
-import type { RenderEditKind } from '../../store/render'
+import { useRender, type PickedFace, type RenderEditKind } from '../../store/render'
 
 /** Cambios de materiales y ajustes del render: cada uno deja un paso de deshacer (un arrastre entero, uno solo). */
 const st = useStore.getState
@@ -32,38 +35,136 @@ export function chosen(ids: readonly string[] = st().selection): Entity[] {
   return ids.flatMap((id) => st().doc.getEntity(id) ?? []).filter(isRendered)
 }
 
+/** Las caras elegidas, por pieza. */
+export function byPart(faces: readonly PickedFace[]): Map<string, PickedFace[]> {
+  const out = new Map<string, PickedFace[]>()
+  for (const f of faces) out.set(f.id, [...(out.get(f.id) ?? []), f])
+  return out
+}
+/** Lo elegido, para pintarlo: las caras o, si no hay ninguna, las piezas. */
+export function targets(ids: readonly string[] = st().selection, faces: readonly PickedFace[] = useRender.getState().faces): PaintTarget[] {
+  if (!faces.length) return chosen(ids)
+  return [...byPart(faces)].flatMap(([id, picks]) => {
+    const entity = st().doc.getEntity(id)
+    return entity?.type === 'SOLID3D' ? [{ entity, faces: picks }] : []
+  })
+}
+
+const setFaces = (faces: readonly PickedFace[]): void => {
+  if (faces.length) useStore.setState({ selection: [] })
+  useRender.getState().set({ faces })
+}
+/** Suelta las piezas y las caras elegidas. */
+export function pickNothing(): void {
+  useStore.setState({ selection: [] })
+  setFaces([])
+}
+
 /** Clic en una pieza: suma; con Shift, quita. En el vacío suelta todo. */
 export function pickPiece(id: string | null, remove: boolean): void {
   const cur = st().selection
   if (!id) {
-    if (!remove) useStore.setState({ selection: [] })
+    if (!remove) pickNothing()
     return
   }
+  setFaces([])
   useStore.setState({ selection: remove ? cur.filter((x) => x !== id) : cur.includes(id) ? cur : [...cur, id] })
 }
 export function pickPieces(ids: string[], remove: boolean): void {
   const cur = st().selection
+  setFaces([])
   useStore.setState({ selection: remove ? cur.filter((x) => !ids.includes(x)) : [...new Set([...cur, ...ids])] })
 }
 
+/** Qué cara es, en la topología de su pieza; −1 si ya no está. */
+function faceIndex(f: PickedFace): number {
+  const e = st().doc.getEntity(f.id)
+  const topo = e?.type === 'SOLID3D' ? solidTopology(e.props) : null
+  return topo ? faceAt(topo, f.at, f.n) : -1
+}
+const sameFace = (a: PickedFace, b: PickedFace): boolean => a.id === b.id && faceIndex(a) === faceIndex(b)
+
+/** Lo tocado en el modelo o en la imagen. */
+export interface Touched {
+  id: string
+  point: Vec3
+  normal: Vec3
+}
+/** La cara tocada, o por qué no se puede pintar sola. */
+export function faceOf(h: Touched): PickedFace | string {
+  const e = st().doc.getEntity(h.id)
+  if (e?.type === 'INSERT') return 'Faces inside a block cannot be picked. Explode it, or give the whole part a material.'
+  if (e?.type !== 'SOLID3D') return 'Only solids have faces to pick. Give the whole part a material.'
+  const f = { id: h.id, at: h.point, n: h.normal }
+  return faceIndex(f) < 0 ? 'This face could not be found. Try another point of it.' : f
+}
+/** Clic con las caras a elegir: suma la tocada; con Shift, la quita. En el vacío suelta todo. */
+export function pickFace(h: Touched | null, remove: boolean): void {
+  if (!h) return remove ? undefined : pickNothing()
+  const f = faceOf(h)
+  if (typeof f === 'string') return st().notify(f)
+  const { faces } = useRender.getState()
+  const rest = faces.filter((x) => !sameFace(x, f))
+  if (remove) setFaces(rest)
+  else if (rest.length === faces.length) setFaces([...faces, f])
+}
+/** Lo que se toca en el modelo o en la imagen: una pieza o, si se eligen caras, la cara. */
+export function pickAt(h: Touched | null, remove: boolean): void {
+  if (useRender.getState().by === 'face') pickFace(h, remove)
+  else pickPiece(h?.id ?? null, remove)
+}
+/** Pasa a elegir piezas o caras. Lo elegido no se pierde: de las caras quedan sus piezas. */
+export function pickBy(by: 'part' | 'face'): void {
+  const { faces, set } = useRender.getState()
+  if (by === 'part') useStore.setState({ selection: [...new Set(faces.length ? faces.map((f) => f.id) : st().selection)] })
+  else useStore.setState({ selection: [] })
+  set({ by, faces: [] })
+}
+/** Suma las caras de las mismas piezas que se parecen a las elegidas: la misma superficie y del mismo tamaño. */
+export function pickSimilar(): void {
+  const { faces } = useRender.getState()
+  const out = [...faces]
+  for (const [id, picks] of byPart(faces)) {
+    const e = st().doc.getEntity(id) as SolidEntity
+    const topo = solidTopology(e.props)
+    if (!topo) continue
+    const at = facePoints(topo)
+    const have = new Set(picks.map((p) => faceAt(topo, p.at, p.n)))
+    for (const f of similarFaces(topo, have)) if (!have.has(f)) out.push({ id, ...at[f] })
+  }
+  setFaces(out)
+}
+
+/** Qué se está editando: un arrastre sobre lo mismo es un solo paso. */
+export const editing = (): string => `${st().selection.join()}|${useRender.getState().faces.map((f) => `${f.id}:${f.at.join()}`).join('|')}`
+/** Al editar lo que muestra un material ajeno, pasa a tener uno propio: cambian las piezas, no sólo el material. */
+const editKind = (): RenderEditKind => (describeSelection(st().doc, targets()).bare ? 'scene' : 'material')
+
 export function setMaterialParam(key: MaterialParam, value: unknown, live: boolean): void {
-  const ids = st().selection
-  const bare = chosen().some((e) => !e.material)
-  st().editRender('Material', bare || key === 'mapProjection' ? 'scene' : 'material', (doc) => editParam(doc, chosen(), key, value), live ? `mat:${key}:${ids.join()}` : undefined)
+  st().editRender('Material', editKind(), (doc) => editParam(doc, targets(), key, value), live ? `mat:${key}:${editing()}` : undefined)
 }
 
 export function setMaterialMap(slot: MapSlot, tex: TextureRef | null): void {
-  st().editRender('Texture', chosen().some((e) => !e.material) ? 'scene' : 'material', (doc) => editMap(doc, chosen(), slot, tex))
+  st().editRender('Texture', editKind(), (doc) => editMap(doc, targets(), slot, tex))
 }
 
 /** Un material de la biblioteca de fábrica, de una propia o del dibujo (el único con id). */
 export type AnyMaterial = LibraryItem | SavedMaterial | MaterialDef
 
-/** Aplica un material a unas piezas. */
-export function applyMaterial(m: AnyMaterial, ids: readonly string[] = st().selection): void {
-  const ents = chosen(ids)
-  if (!ents.length) return
-  st().editRender(m.name, 'scene', (doc) => assignMaterial(doc, ents, ownMaterial(doc, m).id))
+/** Aplica un material a unas piezas o caras. */
+export function applyMaterial(m: AnyMaterial, to: readonly PaintTarget[] = targets()): void {
+  if (!to.length) return
+  st().editRender(m.name, 'scene', (doc) => assignMaterial(doc, to, ownMaterial(doc, m).id))
+}
+/** Suelta un material sobre lo que hay en un punto: a todo lo elegido, si es parte de eso; si no, sólo a la pieza o la cara. */
+export function dropOn(m: AnyMaterial, h: Touched): void {
+  const { by, faces } = useRender.getState()
+  if (by === 'face') {
+    const f = faceOf(h)
+    if (typeof f === 'string') return st().notify(f)
+    if (!faces.some((x) => sameFace(x, f))) setFaces([f])
+  } else if (!st().selection.includes(h.id)) useStore.setState({ selection: [h.id] })
+  applyMaterial(m)
 }
 
 // --- Bibliotecas propias ----------------------------------------------------------------------------------
@@ -109,10 +210,14 @@ export async function importLibrary(file: File): Promise<string | null> {
 }
 
 export function clearMaterial(): void {
-  st().editRender('Material by layer', 'scene', (doc) => assignMaterial(doc, chosen(), null))
+  st().editRender('Remove material', 'scene', (doc) => assignMaterial(doc, targets(), null))
 }
 export function separateMaterial(): void {
-  st().editRender('Make material unique', 'scene', (doc) => makeUnique(doc, chosen()))
+  st().editRender('Make material unique', 'scene', (doc) => makeUnique(doc, targets()))
+}
+/** Las piezas elegidas vuelven a ser enteras de su material. */
+export function clearFaceMaterials(): void {
+  st().editRender('Remove face materials', 'scene', (doc) => clearFaces(doc, chosen()))
 }
 export function renameMaterial(id: string, name: string): void {
   const clean = name.trim().slice(0, 80)
@@ -131,10 +236,20 @@ export function purgeMaterials(): number {
   if (n) st().editRender('Purge materials', 'material', (d) => d.setMaterials(d.materials.filter((m) => !unused.includes(m))))
   return n
 }
+/** Elige lo que usa un material: las piezas o, si se eligen caras o sólo lo llevan caras, esas caras. */
 export function selectByMaterial(id: string): void {
   const { doc } = st()
-  const layers = new Set(doc.layers.filter((l) => l.material === id).map((l) => l.id))
-  useStore.setState({ selection: doc.modelEntities.filter((e) => isRendered(e) && (e.material ? e.material === id : layers.has(e.layer))).map((e) => e.id) })
+  const parts = doc.modelEntities.filter((e) => isRendered(e) && materialIdOf(e, doc.layers) === id)
+  if (parts.length && useRender.getState().by === 'part') return useStore.setState({ selection: parts.map((e) => e.id) })
+  const faces = doc.modelEntities.flatMap((e): PickedFace[] => {
+    const topo = e.type === 'SOLID3D' && hasLooks(e.props) ? solidTopology(e.props) : null
+    if (!topo) return []
+    const at = facePoints(topo)
+    return [...faceMaterials((e as SolidEntity).props)].flatMap(([f, m]) => (m === id ? [{ id: e.id, ...at[f] }] : []))
+  })
+  if (!faces.length) return
+  useRender.getState().set({ by: 'face' })
+  setFaces(faces)
 }
 
 /** `label` null = sin paso de deshacer (mover la cámara mirando a través de ella es navegar). */

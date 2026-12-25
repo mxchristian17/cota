@@ -68,9 +68,13 @@ test.describe('Guardar una copia DXF o DWG', () => {
 
     // Otra vez: pregunta antes de reemplazar, y por defecto no lo hace.
     await cmd(page, 'CIRCLE', '0,0', '10')
-    await cmd(page, 'SAVE', 'plano.dxf', '')
+    await cmd(page, 'SAVE', 'plano.dxf')
+    await expect(page.locator('.cmd-prompt')).toContainText('Replace it?') // mira la carpeta antes de preguntar
+    await cmd(page, '')
     expect(await inFolder(page, 'plano.dxf')).toBe(dxf)
-    await cmd(page, 'SAVE', 'plano.dxf', 'Y')
+    await cmd(page, 'SAVE', 'plano.dxf')
+    await expect(page.locator('.cmd-prompt')).toContainText('Replace it?') // mira la carpeta antes de preguntar
+    await cmd(page, 'Y')
     await expect.poll(() => inFolder(page, 'plano.dxf')).toContain('\n100\nAcDbCircle\n')
 
     // Y al abrirlo está el dibujo.

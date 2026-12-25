@@ -1,4 +1,5 @@
 import type { Vec3 } from '../math'
+import { movedMapping } from '../materials/mapping'
 import type { ArcProps, DimensionEntity, Entity, SolidProps, SolidThread } from '../document/types'
 import { vadd, vcross, vdot, vlen, vnorm, vscale, vsub } from '../geom/vec3'
 import { rayFaces, type Topology } from '../editing/topology'
@@ -183,14 +184,16 @@ export function solidNodes(p: SolidProps): SolidProps[] {
 /** Todas las roscas del sólido (también las de sus operandos). */
 export const solidThreads = (p: SolidProps): SolidThread[] => solidNodes(p).flatMap((n) => n.threads ?? [])
 
-/** Lleva por `fn` los puntos de las roscas propias del nodo (arreglos nuevos: no toca los originales). */
-export function mapOwnThreads(p: SolidProps, fn: (v: Vec3) => Vec3): void {
+/** Lleva por `fn` los puntos de las roscas, de las caras pintadas y del mapeo del nodo (arreglos nuevos: no toca los originales). */
+export function mapOwnMarks(p: SolidProps, fn: (v: Vec3) => Vec3): void {
   if (p.threads?.length) p.threads = p.threads.map((t) => ({ ...t, a: fn(t.a), b: fn(t.b), rim: fn(t.rim) }))
+  if (p.looks) p.looks = p.looks.map((l) => ({ ...l, at: fn(l.at), out: fn(l.out), ...(l.mapping ? { mapping: movedMapping(l.mapping, fn) } : {}) }))
+  if (p.mapping) p.mapping = movedMapping(p.mapping, fn)
 }
 
-/** Como `mapOwnThreads`, en todos los nodos del árbol. */
-export function mapAllThreads(p: SolidProps, fn: (v: Vec3) => Vec3): void {
-  for (const n of solidNodes(p)) mapOwnThreads(n, fn)
+/** Como `mapOwnMarks`, en todos los nodos del árbol. */
+export function mapAllMarks(p: SolidProps, fn: (v: Vec3) => Vec3): void {
+  for (const n of solidNodes(p)) mapOwnMarks(n, fn)
 }
 
 /** Dirección del eje y radio de una rosca 3D. */

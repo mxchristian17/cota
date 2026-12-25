@@ -11,6 +11,10 @@ export const MAP_PROJECTIONS: readonly MapProjection[] = ['auto', 'box', 'cylind
 /** Texturas que se calculan en la computadora del usuario, sin archivos. */
 export type ProceduralKind = 'wood' | 'fabric' | 'concrete' | 'marble' | 'brushed' | 'leather' | 'plaster' | 'tiles' | 'noise' | 'checker' | 'wear' | 'grass' | 'osb' | 'chips' | 'brick'
 
+/** Marcas que deja el mecanizado: se calculan con sus medidas reales y siguen a cada cara. */
+export type FinishKind = 'none' | 'turned' | 'milled' | 'ground' | 'knurled'
+export const FINISHES: readonly FinishKind[] = ['none', 'turned', 'milled', 'ground', 'knurled']
+
 /** Una textura: una imagen guardada en el dibujo (`image`: clave de `textures`) o una calculada. */
 export type TextureRef = { image: string } | { proc: ProceduralKind; seed?: number }
 
@@ -72,7 +76,22 @@ export interface MaterialParams {
   mapOffsetX: number
   mapOffsetY: number
   mapProjection: MapProjection
+  // Mecanizado
+  finish: FinishKind
+  /** Distancia entre marcas: el avance por vuelta de la herramienta, el grano o el paso del moleteado. */
+  finishPitch: number
+  finishDepth: number
+  /** Grados: del moleteado respecto del eje, o de las marcas en una cara plana. */
+  finishAngle: number
+  /** Diámetro de la fresa, y cuánto se corre entre pasadas. */
+  finishTool: number
+  finishStep: number
+  /** La hélice gira para el otro lado. */
+  finishReverse: boolean
 }
+
+/** Lo que cambia con el tipo de terminación. */
+export type FinishParam = 'finishPitch' | 'finishDepth' | 'finishAngle' | 'finishTool' | 'finishStep' | 'finishReverse'
 
 export type MaterialParam = keyof MaterialParams
 
@@ -123,6 +142,30 @@ export const MATERIAL_DEFAULTS: Readonly<MaterialParams> = Object.freeze({
   mapOffsetX: 0,
   mapOffsetY: 0,
   mapProjection: 'auto',
+  finish: 'none',
+  finishPitch: 0.2,
+  finishDepth: 0.01,
+  finishAngle: 0,
+  finishTool: 50,
+  finishStep: 35,
+  finishReverse: false,
+})
+
+/** Valores de cada terminación: los de un taller. Lo que no está vale lo de `MATERIAL_DEFAULTS`. */
+export const FINISH_DEFAULTS: Readonly<Record<FinishKind, Readonly<Partial<Pick<MaterialParams, FinishParam>>>>> = Object.freeze({
+  none: {},
+  turned: { finishPitch: 0.2, finishDepth: 0.01 },
+  milled: { finishPitch: 0.5, finishDepth: 0.02 },
+  ground: { finishPitch: 0.1, finishDepth: 0.006 },
+  knurled: { finishPitch: 1, finishDepth: 0.35, finishAngle: 30 },
+})
+/** Las medidas que usa cada una. */
+export const FINISH_PARAMS: Readonly<Record<FinishKind, readonly FinishParam[]>> = Object.freeze({
+  none: [],
+  turned: ['finishPitch', 'finishDepth', 'finishReverse'],
+  milled: ['finishPitch', 'finishDepth', 'finishTool', 'finishStep', 'finishAngle'],
+  ground: ['finishPitch', 'finishDepth', 'finishAngle'],
+  knurled: ['finishPitch', 'finishDepth', 'finishAngle'],
 })
 
 /** Límites de cada parámetro numérico. */
@@ -155,6 +198,11 @@ export const PARAM_RANGE: Readonly<Partial<Record<MaterialParam, readonly [numbe
   mapRotation: [-360, 360],
   mapOffsetX: [-1e6, 1e6],
   mapOffsetY: [-1e6, 1e6],
+  finishPitch: [0.01, 50],
+  finishDepth: [0, 10],
+  finishAngle: [-180, 180],
+  finishTool: [1, 1000],
+  finishStep: [0.5, 1000],
 })
 
 export const MAP_SLOTS: readonly MapSlot[] = ['color', 'roughness', 'metalness', 'bump', 'normal', 'opacity', 'emission']

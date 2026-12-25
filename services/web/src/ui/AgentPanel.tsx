@@ -55,7 +55,14 @@ function SidePanel() {
   )
 }
 
-function AgentBody({ onClose }: { onClose?: () => void }) {
+/** En la vista de celular: `half` deja ver el dibujo arriba. */
+export interface PhonePanel {
+  half: boolean
+  setHalf: (half: boolean) => void
+}
+export const PhoneAgent = ({ phone }: { phone: PhonePanel }) => <AgentBody phone={phone} onClose={() => useStore.getState().setAgentPanel({ open: false })} />
+
+function AgentBody({ onClose, phone }: { onClose?: () => void; phone?: PhonePanel }) {
   const s = useAgentStore()
   const [showSettings, setShowSettings] = useState(!s.hasKey && !s.external.on)
   /** Cada vez que falta la clave al mandar: los ajustes llevan el foco a su campo. */
@@ -77,7 +84,7 @@ function AgentBody({ onClose }: { onClose?: () => void }) {
   useEffect(() => {
     // Bloque sin valor de retorno: en Chrome reciente scrollIntoView devuelve una promesa, y un efecto sólo puede
     // devolver su función de limpieza.
-    if (s.feed.length || s.pending) feedEnd.current?.scrollIntoView({ block: 'end' })
+    if (!phone && (s.feed.length || s.pending)) feedEnd.current?.scrollIntoView({ block: 'end' })
   }, [s.feed.length, s.pending])
   // Los ajustes se abren solos mientras no haya key (también al saberse, al cargar, que ya hay una en el servidor).
   useEffect(() => {
@@ -146,6 +153,11 @@ function AgentBody({ onClose }: { onClose?: () => void }) {
         <button className="icon-btn" title="Settings" onClick={() => setShowSettings(!showSettings)} data-testid="agent-settings-btn" aria-pressed={showSettings}>
           <UiIcon name="gear" />
         </button>
+        {phone && (
+          <button className="icon-btn" title={phone.half ? 'Full screen' : 'See the drawing'} aria-label={phone.half ? 'Full screen' : 'See the drawing'} aria-pressed={phone.half} onClick={() => phone.setHalf(!phone.half)} data-testid="agent-half">
+            <UiIcon name="arrow-down" />
+          </button>
+        )}
         <button
           className="icon-btn"
           title="Close"
@@ -219,7 +231,7 @@ function AgentBody({ onClose }: { onClose?: () => void }) {
           <div className="empty-state">
             <UiIcon name="agent" />
             <p className="muted agent-hint">
-              {onClose ? 'Ask for the picture you want, e.g. “walnut on the doors, afternoon light and a low camera from the left”.' : 'Ask for what you want to model, e.g. “a 100×60 plate with four Ø8 holes 10 mm from the corners”.'}
+              {onClose && !phone ? 'Ask for the picture you want, e.g. “walnut on the doors, afternoon light and a low camera from the left”.' : 'Ask for what you want to model, e.g. “a 100×60 plate with four Ø8 holes 10 mm from the corners”.'}
             </p>
           </div>
         )}
@@ -274,7 +286,7 @@ function AgentBody({ onClose }: { onClose?: () => void }) {
               s.answer(false)
             }}
           >
-            <div className="muted">{`${s.pending.from ? `${s.pending.from} asks: ` : ''}${s.pending.what?.title ?? 'Run these commands?'} (Enter ${s.pending.what ? 'accepts' : 'runs'}, Esc rejects)`}</div>
+            <div className="muted">{`${s.pending.from ? `${s.pending.from} asks: ` : ''}${s.pending.what?.title ?? 'Run these commands?'}${phone ? '' : ` (Enter ${s.pending.what ? 'accepts' : 'runs'}, Esc rejects)`}`}</div>
             <pre>{s.pending.script}</pre>
             {s.pending.what?.always && (
               <div className="agent-sensitive" data-testid="agent-sensitive">
@@ -312,11 +324,12 @@ function AgentBody({ onClose }: { onClose?: () => void }) {
           ref={input}
           className="field"
           value={text}
-          placeholder="Message the agent (Enter sends, Shift+Enter new line)"
+          placeholder={phone ? 'Message the agent' : 'Message the agent (Enter sends, Shift+Enter new line)'}
           onChange={(e) => s.setDraft(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation()
-            if (e.key === 'Enter' && !e.shiftKey) {
+            // Con el teclado del teléfono, Enter es un renglón nuevo: se manda con el botón.
+            if (e.key === 'Enter' && !e.shiftKey && !phone) {
               e.preventDefault()
               send()
             }

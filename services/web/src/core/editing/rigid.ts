@@ -4,6 +4,7 @@ import { mapRegion } from '../region/region'
 import { mapImage } from '../geom/image'
 import { mapShade } from '../projection/shade'
 import type { Vec3 } from '../math'
+import { movedMapping } from '../materials/mapping'
 import type { ArcProps, DimensionProps, Entity, EntityInput, PolylineProps, SolidProps } from '../document/types'
 import { arcBasis, arcPointAtAngle } from '../geom/arc'
 import { vcross, vdot, vlen, vnorm } from '../geom/vec3'
@@ -11,7 +12,7 @@ import { ucsZ, type Ucs } from '../ucs'
 import { linearDir } from '../dimension/dimGeometry'
 import { sweepStartRef } from './solid'
 import { insertXDir } from './block'
-import { mapOwnThreads } from '../thread/geometry'
+import { mapOwnMarks } from '../thread/geometry'
 import { mapNote } from '../geom/note'
 
 /**
@@ -108,7 +109,7 @@ const tp = (r: Rigid, p: Vec3) => rigidPoint(r, p)
 /** Transforma un árbol de sólido. null si alguna hoja no se puede representar transformada. */
 export function transformSolid(p: SolidProps, r: Rigid): SolidProps | null {
   const q = transformNode(p, r)
-  if (q) mapOwnThreads(q, (v) => tp(r, v))
+  if (q) mapOwnMarks(q, (v) => tp(r, v))
   return q
 }
 
@@ -255,7 +256,7 @@ function transformEntityProps(e: Entity, r: Rigid): EntityInput | null {
       return props ? { type: 'SOLID3D', layer, props } : null
     }
     case 'MESH3D':
-      return { type: 'MESH3D', layer, props: { ...e.props, vertices: e.props.vertices.map((v) => tp(r, v)) } }
+      return { type: 'MESH3D', layer, props: { ...e.props, vertices: e.props.vertices.map((v) => tp(r, v)), ...(e.props.mapping ? { mapping: movedMapping(e.props.mapping, (v) => tp(r, v)) } : {}) } }
     case 'DIMENSION': {
       const d = e.props
       const { normal, turn } = basisTurn(r, d.normal ?? [0, 0, 1])

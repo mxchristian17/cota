@@ -139,6 +139,17 @@ dimensions…
 
 1. `Select objects:` one or more examples. Cota prints how many objects it selected.
 
+## SELECTLAYER
+
+Selects everything on the layers of the selected objects, except what is locked or hidden. It is also in the right-click
+menu, as **Select All on Layer**, when something is selected.
+
+**Aliases** none · **Menu** Edit › Selection
+
+**Steps**
+
+1. `Select objects:` one or more objects. Cota prints how many it selected and on which layer.
+
 ## QSELECT
 
 Quick Select: selects objects by type and property (layer, color, linetype, length, radius, area, text…) with a

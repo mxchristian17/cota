@@ -1,11 +1,15 @@
-import { MAP_PROJECTIONS, MAP_SLOTS, MATERIAL_DEFAULTS, PARAM_RANGE, PROCEDURAL_KINDS } from './types'
-import type { MapSlot, MaterialDef, MaterialParam, MaterialParams, TextureRef } from './types'
+import { FINISH_DEFAULTS, FINISHES, MAP_PROJECTIONS, MAP_SLOTS, MATERIAL_DEFAULTS, PARAM_RANGE, PROCEDURAL_KINDS } from './types'
+import type { FinishParam, MapSlot, MaterialDef, MaterialParam, MaterialParams, TextureRef } from './types'
+
+/** Valor inicial de un parámetro: las medidas de un mecanizado dependen de cuál es. */
+export const defaultOf = <K extends MaterialParam>(m: MaterialDef | undefined, key: K): MaterialParams[K] => ({ ...MATERIAL_DEFAULTS, ...FINISH_DEFAULTS[m?.finish ?? 'none'] })[key]
 
 /** Valor de un parámetro, con el inicial si el material no lo define. */
 export function paramOf<K extends MaterialParam>(m: MaterialDef | undefined, key: K): MaterialParams[K] {
-  return (m?.[key] as MaterialParams[K] | undefined) ?? MATERIAL_DEFAULTS[key]
+  return (m?.[key] as MaterialParams[K] | undefined) ?? (key.startsWith('finish') ? defaultOf(m, key) : MATERIAL_DEFAULTS[key])
 }
 
+const FINISH_KEYS = Object.keys(MATERIAL_DEFAULTS).filter((k) => k.startsWith('finish') && k !== 'finish') as FinishParam[]
 const HEX = /^#[0-9a-f]{6}$/
 
 /** El valor listo para guardar (dentro de su rango), o `undefined` si no sirve para ese parámetro. */
@@ -13,6 +17,7 @@ export function cleanParam(key: MaterialParam, value: unknown): string | number 
   const def = MATERIAL_DEFAULTS[key]
   if (typeof def === 'boolean') return typeof value === 'boolean' ? value : undefined
   if (key === 'mapProjection') return MAP_PROJECTIONS.find((p) => p === value)
+  if (key === 'finish') return FINISHES.find((f) => f === value)
   if (typeof def === 'string') {
     const c = typeof value === 'string' ? value.toLowerCase() : ''
     return HEX.test(c) ? c : undefined
@@ -26,7 +31,9 @@ export function cleanParam(key: MaterialParam, value: unknown): string | number 
 export function setParam(m: MaterialDef, key: MaterialParam, value: unknown): boolean {
   const v = cleanParam(key, value)
   if (v === undefined || v === paramOf(m, key)) return false
-  if (v === MATERIAL_DEFAULTS[key]) delete m[key]
+  // El paso de un moleteado no le sirve a un torneado: cada terminación empieza con lo suyo.
+  if (key === 'finish') for (const k of FINISH_KEYS) delete m[k]
+  if (v === defaultOf(m, key)) delete m[key]
   else Object.assign(m, { [key]: v })
   return true
 }

@@ -5,14 +5,15 @@ import { mapImage } from '../geom/image'
 import { mapShade } from '../projection/shade'
 import { commonOf } from '../document/common'
 import type { Vec3 } from '../math'
-import type { ArcProps, DimensionProps, Entity, EntityInput, PolylineProps, SolidProps, TextProps, AttdefProps } from '../document/types'
+import { mapMesh } from './mesh'
+import type { ArcProps, DimensionProps, Entity, EntityInput, MeshProps, PolylineProps, SolidProps, TextProps, AttdefProps } from '../document/types'
 import type { DocumentModel } from '../document/DocumentModel'
 import { rotateEntityInput } from './array'
 import { mapEdgePoints, sweepStartRef } from './solid'
 import { arcEndpoints, arcFromAngles, arcIsClockwise, normAngle } from '../geom/arc'
 import { planeAngle } from './rigid'
 import { insertXDir } from './block'
-import { mapOwnThreads } from '../thread/geometry'
+import { mapOwnMarks } from '../thread/geometry'
 import { mapNote, unflipNote } from '../geom/note'
 import { gdtParts } from '../dimension/dimGeometry'
 
@@ -119,7 +120,7 @@ export function axisAligned(ax: MirrorAxis): boolean {
 
 /** Refleja un árbol de sólido in-place. Devuelve false si alguna hoja no admite reflexión exacta. */
 export function mirrorSolid(p: SolidProps, ax: MirrorAxis): boolean {
-  mapOwnThreads(p, (v) => mirrorPoint(v, ax))
+  mapOwnMarks(p, (v) => mirrorPoint(v, ax))
   switch (p.op) {
     case 'BREP':
       transformBrepInPlace(p, (v) => mirrorPoint(v, ax))
@@ -352,8 +353,8 @@ export function mirrorEntityInput(e: Entity, ax: MirrorAxis): EntityInput | null
       return { type: 'SOLID3D', layer: e.layer, props: p }
     }
     case 'MESH3D': {
-      const p = props as { vertices: Vec3[]; faces: number[][] }
-      p.vertices = e.props.vertices.map((v) => mirrorPoint(v, ax))
+      const p = props as MeshProps
+      mapMesh(p, (v) => mirrorPoint(v, ax))
       // La reflexión invierte la orientación de las caras: se revierte para conservar las normales.
       p.faces = p.faces.map((f) => [...f].reverse())
       return { type: 'MESH3D', layer: e.layer, props: p }

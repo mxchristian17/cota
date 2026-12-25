@@ -3366,6 +3366,38 @@ div.lt-row {
 .m-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .m-actions .btn { min-height: 40px; padding: 0 16px; font-size: 14px; border-radius: 8px; }
 
+/* El agente en la vista de celular: pantalla completa, o la mitad de abajo con el dibujo arriba. */
+.m-agent { position: fixed; top: 0; left: 0; right: 0; height: 100%; z-index: 30; display: flex; background: var(--c-shell); user-select: text; -webkit-user-select: text; }
+/* Encima de las barras que los módulos ponen en el celular, que están fuera de la vista. */
+.mobile-app:has(.m-agent) { z-index: 31; }
+.m-agent.half { position: relative; flex: 0 0 54%; height: auto; min-height: 0; border-top: 1px solid var(--c-line-strong); }
+.mobile-app:has(.m-agent.half) .m-bar { display: none; }
+.m-agent .agent-panel { flex: 1 1 100%; min-width: 0; border-left: 0; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+.m-agent:not(.half) .agent-panel { padding-top: env(safe-area-inset-top); }
+.m-agent .agent-panel > * { flex-shrink: 0; }
+.m-agent .agent-feed { flex: 1 0 auto; min-height: 48px; }
+.m-agent .agent-head { position: sticky; top: 0; z-index: 2; background: var(--c-shell); }
+.m-agent .agent-input { position: sticky; bottom: 0; z-index: 2; background: var(--c-shell); }
+.m-agent .agent-settings { max-height: none; overflow: visible; }
+/* El puente del agente externo corre en una computadora. */
+.m-agent .agent-external { display: none; }
+/* Menos de 16 px y iOS agranda la página al tocar un campo. */
+.m-agent .field { font-size: 16px; min-height: 40px; }
+.m-agent .btn { min-height: 40px; padding: 0 12px; }
+.m-agent .icon-btn { min-width: 44px; height: 44px; }
+.m-agent.half .agent-privacy, .m-agent.half .agent-meter, .m-agent.half .agent-boxes, .m-agent.half .agent-conv-actions { display: none; }
+/* Apaisado no hay alto para los dos: el dibujo a la izquierda y el agente a la derecha. */
+@media (max-height: 480px) {
+  .mobile-app:has(.m-agent.half) { padding-right: 50%; }
+  .m-agent.half { position: fixed; left: 50%; height: 100%; border-top: 0; border-left: 1px solid var(--c-line-strong); }
+  .m-agent .agent-panel { padding-right: env(safe-area-inset-right); }
+  .m-agent .agent-input textarea { height: 44px; min-height: 0; }
+}
+[data-testid='agent-half'][aria-pressed='true'] svg { transform: rotate(180deg); }
+[data-testid='m-agent-btn'] { position: relative; }
+[data-testid='m-agent-btn'][data-state]::after { content: ''; position: absolute; top: 6px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: var(--c-agent); }
+[data-testid='m-agent-btn'][data-state='asks']::after { background: var(--c-stake); }
+
 /* Editor de bloques (BEDIT): barra arriba del viewport con el nombre del bloque y Save/Close. */
 .block-editor-bar {
   position: absolute;

@@ -1,5 +1,7 @@
 import { paramOf } from '../../core/materials/material'
-import type { MapSlot, MaterialDef, TextureRef } from '../../core/materials/types'
+import type { MapProjection, MapSlot, MaterialDef, TextureRef } from '../../core/materials/types'
+import type { Lay } from './faceUv'
+import { finishLay, finishMap } from './finish'
 import { heightOf, normalMap, pattern, patternPixels } from './procedural'
 import type { Pixels } from './types'
 
@@ -86,6 +88,13 @@ export interface MaterialMap {
   key: string
   srgb: boolean
   pixels(): Pixels
+  /** Su lugar, si no es el de las demás texturas del material. */
+  at?: MapTransform
+}
+export interface MapTransform {
+  repeat: [number, number]
+  rotation: number
+  offset: [number, number]
 }
 
 /** Texturas de los motores: el relieve ya viene como normales, y metal y rugosidad comparten imagen. */
@@ -106,19 +115,21 @@ export function materialMaps(m: MaterialDef, images: ReadonlyMap<string, Pixels>
   const [rough, metal] = [tex('roughness'), tex('metalness')]
   if (rough || metal) out.metalnessRoughness = { key: `${rough ? texKey(rough) : '-'}|${metal ? texKey(metal) : '-'}|mr`, srgb: false, pixels: () => metalRough(rough && pixels(rough, true), metal && pixels(metal, true)) }
   const [normal, bump] = [tex('normal'), tex('bump')]
-  if (normal) out.normal = { key: `${texKey(normal)}|n`, srgb: false, pixels: () => pixels(normal, false) }
+  const finish = finishMap(m, detail)
+  if (finish) out.normal = finish
+  else if (normal) out.normal = { key: `${texKey(normal)}|n`, srgb: false, pixels: () => pixels(normal, false) }
   else if (bump && paramOf(m, 'bump') !== 0) {
-    const [d, w, h] = [paramOf(m, 'bump'), paramOf(m, 'mapWidth'), paramOf(m, 'mapHeight')]
+    const [d, w, h, turn] = [paramOf(m, 'bump'), paramOf(m, 'mapWidth'), paramOf(m, 'mapHeight'), mapTransform(m).rotation]
     out.normal = {
-      key: `${texKey(bump)}|b|${d}|${w}|${h}`,
+      key: `${texKey(bump)}|b|${d}|${w}|${h}${turn ? `|${turn}` : ''}`,
       srgb: false,
       pixels: () => {
         if ('proc' in bump) {
           const p = pattern(bump.proc, bump.seed, detail)
-          return normalMap(p.height, p.size, p.size, d, w, h)
+          return normalMap(p.height, p.size, p.size, d, w, h, turn)
         }
         const px = images.get(bump.image)!
-        return normalMap(heightOf(px), px.width, px.height, d, w, h)
+        return normalMap(heightOf(px), px.width, px.height, d, w, h, turn)
       },
     }
   }
@@ -141,8 +152,20 @@ function metalRough(rough: Pixels | undefined, metal: Pixels | undefined): Pixel
   return { width: base.width, height: base.height, data }
 }
 
+/** Cómo se apoyan las texturas de un material en las piezas. `tile` y `lay`: ver `ShapeOptions`. */
+/** Todo lo que, al cambiar en un material, mueve la textura de una pieza con un mapeo elegido. */
+export const layingKey = (m: MaterialDef): string => JSON.stringify([wrapping(m), paramOf(m, 'mapWidth'), paramOf(m, 'mapHeight')])
+
+export function wrapping(m: MaterialDef): { projection: MapProjection; tile: number; lay?: Lay } {
+  const projection = paramOf(m, 'mapProjection')
+  const finish = finishLay(m)
+  if (finish) return { projection: 'auto', ...finish }
+  const lined = paramOf(m, 'anisotropy') > 0 || Object.values(m.maps ?? {}).some((t) => t && 'proc' in t && t.proc === 'brushed')
+  return { projection, tile: lined ? paramOf(m, 'mapWidth') / 1000 : 0 }
+}
+
 /** Repetición de las texturas: las UV van en metros. */
-export function mapTransform(m: MaterialDef): { repeat: [number, number]; rotation: number; offset: [number, number] } {
+export function mapTransform(m: MaterialDef): MapTransform {
   const [w, h] = [paramOf(m, 'mapWidth'), paramOf(m, 'mapHeight')]
   return { repeat: [1000 / w, 1000 / h], rotation: (paramOf(m, 'mapRotation') * Math.PI) / 180, offset: [paramOf(m, 'mapOffsetX') / w, paramOf(m, 'mapOffsetY') / h] }
 }

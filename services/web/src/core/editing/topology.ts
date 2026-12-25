@@ -1079,7 +1079,7 @@ export function distanceToFace(topo: Topology, face: number, p: Vec3): number {
 }
 
 /** Distancia punto-triángulo exacta. */
-function pointTriangleDistance(p: Vec3, a: Vec3, b: Vec3, c: Vec3): number {
+export function pointTriangleDistance(p: Vec3, a: Vec3, b: Vec3, c: Vec3): number {
   const n = vnorm(vcross(vsub(b, a), vsub(c, a)))
   const d = vdot(vsub(p, a), n)
   const q = vsub(p, vscale(n, d))

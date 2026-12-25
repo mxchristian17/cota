@@ -78,11 +78,12 @@ export class SceneBuilder {
       // Un vidrio es un volumen cerrado: por adentro la luz sale, no entra otra vez.
       m.side = rest.transmission > 0 ? this.T.FrontSide : this.T.DoubleSide
       const maps = materialMaps(def, src.images, detail)
-      const at = mapTransform(def)
+      const shared = mapTransform(def)
       for (const slot of Object.keys(SLOT) as EngineSlot[]) {
         const map = maps[slot]
         let tex: Three.DataTexture | null = null
         if (map) {
+          const at = map.at ?? shared
           const key = `${map.key}|${JSON.stringify(at)}`
           keep.add(key)
           tex = this.textures.get(key) ?? null

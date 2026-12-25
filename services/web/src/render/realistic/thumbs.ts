@@ -1,9 +1,12 @@
 import * as THREE from 'three'
 import { RENDER_DEFAULTS } from '../../core/render/setup'
 import type { MaterialDef } from '../../core/materials/types'
+import { paramOf } from '../../core/materials/material'
 import { SceneBuilder } from './build'
 import ready from './libraryThumbs.json'
 import { makeEnvironment } from './environment'
+import { wrapping } from './physical'
+import { makeShape } from './shape'
 import type { Pixels } from './types'
 import { tangents } from './uv'
 
@@ -93,14 +96,17 @@ class Thumbs {
     }, 0)
   }
 
-  private draw(def: MaterialDef, images: ReadonlyMap<string, Pixels>): string | null {
+  private draw(given: MaterialDef, images: ReadonlyMap<string, Pixels>): string | null {
     try {
+      const def = shown(given)
       const r = (this.renderer ??= this.boot())
       const b = new SceneBuilder(THREE)
       b.applyMaterials({ parts: [], materials: new Map([['m', { ...def, id: 'm' }]]), images: new Map(images), bounds: { min: [0, 0, 0], max: [0, 0, 0] }, metersPerUnit: 1, origin: [0, 0, 0] }, 512)
       const mat = b.material('m')!
-      const ball = new THREE.Mesh(ballGeometry(), mat)
-      ball.rotation.set(0.25, -0.5, 0)
+      const machined = paramOf(def, 'finish') !== 'none'
+      const ball = new THREE.Mesh(machined ? partGeometry(def) : ballGeometry(), mat)
+      if (machined) ball.rotation.set(0.5, -0.72, 0)
+      else ball.rotation.set(0.25, -0.5, 0)
       mat.thickness = mat.thickness > 0 ? BALL * 0.6 : 0
       const scene = new THREE.Scene()
       scene.environment = this.env
@@ -109,8 +115,11 @@ class Thumbs {
       const cam = new THREE.PerspectiveCamera(24, 1, 0.01, 10)
       cam.position.set(0, 0.05, BALL * 2.75)
       cam.lookAt(0, 0, 0)
+      // Las marcas finas se dibujan más grandes y se achican: si no, salen con dientes.
+      const side = machined ? 3 * SIZE : SIZE
+      r.setSize(side, side, false)
       r.render(scene, cam)
-      const url = r.domElement.toDataURL('image/png')
+      const url = machined ? shrink(r.domElement) : r.domElement.toDataURL('image/png')
       ball.geometry.dispose()
       b.dispose()
       return url
@@ -154,6 +163,41 @@ function ballGeometry(): THREE.BufferGeometry {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * BALL * Math.PI, uv.getY(i) * BALL * 1.57)
   g.setAttribute('tangent', new THREE.BufferAttribute(tangents(g.getAttribute('position').array as Float32Array, g.getAttribute('normal').array as Float32Array, uv.array as Float32Array) as Float32Array<ArrayBuffer>, 4))
   return g
+}
+
+/** Un mecanizado se muestra agrandado en la pieza que lo lleva, una barra o un bloque: sus marcas miden décimas y en una bola no se verían. */
+function partGeometry(def: MaterialDef): THREE.BufferGeometry {
+  const [r, l] = [BALL * 0.4, BALL * 0.75]
+  const block = paramOf(def, 'finish') === 'milled'
+  const { tile, lay } = wrapping(def)
+  // Diez marcas en el radio; en el bloque, una pasada y media de la fresa.
+  const zoom = block ? l / (0.0015 * paramOf(def, 'finishStep')) : r / (0.01 * paramOf(def, 'finishPitch'))
+  const g = (block ? new THREE.BoxGeometry(l, BALL * 0.4, l) : new THREE.CylinderGeometry(r, r, l, 96).rotateX(Math.PI / 2)).toNonIndexed()
+  const [position, normal] = [g.getAttribute('position').array as Float32Array, g.getAttribute('normal').array as Float32Array]
+  // El bloque trae dos triángulos por cara; la barra, el costado y las dos puntas.
+  const face = new Uint32Array(position.length / 9).map((_, t) => (block ? t >> 1 : Math.abs(normal[9 * t + 2]) < 0.5 ? 0 : normal[9 * t + 2] > 0 ? 1 : 2))
+  const s = makeShape({ position, normal, face }, { edge: BALL * 0.02, projection: 'auto', tile: lay === 'turned' ? tile : tile * zoom, lay })
+  const out = new THREE.BufferGeometry()
+  for (const [k, n] of [['position', 3], ['normal', 3], ['tangent', 4]] as const) out.setAttribute(k, new THREE.BufferAttribute(s[k], n))
+  out.setAttribute('uv', new THREE.BufferAttribute(s.uv.map((v, i) => (lay === 'turned' && i % 2 === 0 ? v : v / zoom)), 2))
+  return out.setIndex(new THREE.BufferAttribute(s.index, 1))
+}
+
+/** Los arcos de una fresa son mucho más grandes que su avance: para que entren los dos, la muestra separa las marcas. */
+function shown(def: MaterialDef): MaterialDef {
+  if (paramOf(def, 'finish') !== 'milled') return def
+  const pitch = paramOf(def, 'finishStep') / 12
+  return { ...def, finishPitch: pitch, finishDepth: (paramOf(def, 'finishDepth') * pitch) / paramOf(def, 'finishPitch') }
+}
+
+/** La imagen de la vista al tamaño de una muestra, promediando sus píxeles. */
+function shrink(from: HTMLCanvasElement): string {
+  const c = document.createElement('canvas')
+  c.width = c.height = SIZE
+  const g = c.getContext('2d')!
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(from, 0, 0, SIZE, SIZE)
+  return c.toDataURL('image/png')
 }
 
 export const thumbs = new Thumbs()

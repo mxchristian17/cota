@@ -11,8 +11,9 @@ import type { SolidProps } from '../document/types'
  * - Sin marcas devuelve el mismo objeto (las claves de caché, que son el JSON del árbol, no cambian).
  */
 
-const kids = (p: SolidProps): SolidProps[] =>
-  'operands' in p ? p.operands : p.op === 'SHELL' || p.op === 'FILLETEDGE' || p.op === 'CHAMFEREDGE' ? [p.solid] : []
+/** Los sólidos de los que sale un nodo. */
+export const solidInputs = (p: SolidProps): SolidProps[] =>
+  'operands' in p ? p.operands : 'solid' in p && p.solid ? [p.solid] : []
 
 /** La booleana es una sola operación con su propio boceto (una región extruida o revolucionada): su primer hijo no es un paso anterior. */
 export const isWhole = (p: SolidProps): boolean => 'operands' in p && (p.from === 'EXTRUDE' || p.from === 'REVOLVE')
@@ -24,12 +25,27 @@ export const isInactive = (p: SolidProps): boolean => !!(p.suppressed || p.rolle
 
 /** Algún nodo del árbol tiene marca. */
 export function hasInactive(p: SolidProps): boolean {
-  return isInactive(p) || kids(p).some(hasInactive)
+  return isInactive(p) || solidInputs(p).some(hasInactive)
+}
+
+/** ¿Hay caras pintadas, o con otro mapeo, en el árbol? */
+export const hasLooks = (p: SolidProps): boolean => !!p.looks || !!p.mapping || solidInputs(p).some(hasLooks)
+
+/** ¿Alguna cara lleva la textura apoyada de otra forma? */
+export const hasMapping = (p: SolidProps): boolean => !!p.mapping || !!p.looks?.some((l) => l.mapping) || solidInputs(p).some(hasMapping)
+
+/** El árbol sin lo que no cambia la forma (materiales y mapeo): pintar no obliga a recalcular. El mismo objeto si no tiene. */
+export function withoutLooks(p: SolidProps): SolidProps {
+  if (!hasLooks(p)) return p
+  const { looks: _looks, mapping: _mapping, ...q } = p
+  void [_looks, _mapping]
+  if ('operands' in q) return { ...q, operands: q.operands.map(withoutLooks) } as SolidProps
+  return ('solid' in q && q.solid ? { ...q, solid: withoutLooks(q.solid) } : q) as SolidProps
 }
 
 /** Resuelve las marcas de `p`; null = la cadena entera se quita. `origin` anota la ruta completa de cada nodo activo. */
 function resolve(p: SolidProps, path: string, origin: Map<SolidProps, string>): SolidProps | null {
-  const ch = kids(p)
+  const ch = solidInputs(p)
   if (isInactive(p)) return ch.length && !isWhole(p) ? resolve(ch[0], join(path, 0), origin) : null
   if (!ch.length) {
     origin.set(p, path)
@@ -69,9 +85,9 @@ export function activeWithOrigin(root: SolidProps): { props: SolidProps; origin:
   return { props, origin }
 }
 
-/** Árbol que se evalúa (sin marcas: el mismo objeto). */
+/** Árbol que se evalúa, sin operaciones apagadas ni materiales por cara (sin marcas: el mismo objeto). */
 export function activeSolid(root: SolidProps): SolidProps {
-  return hasInactive(root) ? activeWithOrigin(root).props : root
+  return withoutLooks(hasInactive(root) ? activeWithOrigin(root).props : root)
 }
 
 /** Ruta del árbol completo de cada ruta del árbol activo (`''` = la raíz activa). */
@@ -80,7 +96,7 @@ export function activePathMap(root: SolidProps): Map<string, string> {
   const out = new Map<string, string>()
   const walk = (p: SolidProps, path: string): void => {
     out.set(path, origin.get(p) ?? path)
-    kids(p).forEach((c, i) => walk(c, join(path, i)))
+    solidInputs(p).forEach((c, i) => walk(c, join(path, i)))
   }
   walk(props, '')
   return out

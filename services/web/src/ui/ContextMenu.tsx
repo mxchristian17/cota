@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../store/store'
+import { selectLayerLabel } from '../core/commands/impl/clipboard'
 import { matchOsnapOverride } from '../core/snap/osnap'
 import { Sub } from './DimContextMenu'
 import { focusCommandLine } from './focus'
@@ -149,6 +150,7 @@ function MenuBody({ x, y, close }: { x: number; y: number; close: () => void }) 
             {cmdItem('Mirror', 'MIRROR')}
             {sep('c')}
             {cmdItem('Select Similar', 'SELECTSIMILAR')}
+            {cmdItem(selectLayerLabel(s.doc, s.selection) ?? 'Select All on Layer', 'SELECTLAYER')}
             {item('Deselect All', act(() => s.clearSelection()), 'ctx-deselect')}
             <Sub label="Isolate" testId="ctx-isolate">
               {cmdItem('Isolate Objects', 'ISOLATEOBJECTS')}

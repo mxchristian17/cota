@@ -260,3 +260,15 @@ python3 examples/casa-jardin.py
 ```
 
 The light is *Sunlight*, with the sun at 31° and some clouds.
+
+## Turned bolt and bushing — materials per face
+
+![The turned bolt and the bronze bushing rendered in Cota](../docs/images/render-machined.jpg)
+
+| File | What it is |
+| --- | --- |
+| `perno-torneado.cota` | The drawing: two solids with their materials, light and camera |
+
+The bolt has one steel with a turned finish and, only on the side of its head, a knurled one. The bushing is bronze. The
+tool marks are larger than real ones so that they can be seen at this size. Open it and press **Render**; to change a face,
+switch from **Parts** to **Faces**. The [rendering guide](../docs/guides/rendering.md#single-faces) explains the rest.

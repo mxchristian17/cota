@@ -16,12 +16,14 @@ import type { ViewName, VisualStyle } from '../../core/view'
 import type { Entity } from '../../core/document/types'
 import { drawingImages } from '../../core/commands/impl/image'
 import { UiIcon } from '../uiIcons'
+import { SaveAsDialog } from '../SaveAsDialog'
+import { AgentButton, MobileAgent } from './MobileAgent'
 import { ThemeCards } from '../ThemePicker'
 import { ICON_PX, iconMarkup, MOBILE_ICON_SIZE, MOBILE_ICONS, type MobileIconName } from '../icons'
 
 /**
  * Vista mobile para obra: abrir dibujos, orbitar con los dedos, medir con DIST, estilos visuales, vistas,
- * layouts y capas sólo en pantalla. No es el editor: no hay línea de comandos y el dibujo no se modifica.
+ * layouts y capas sólo en pantalla. No es el editor: no hay línea de comandos, y el dibujo sólo lo cambia el agente.
  */
 type Sheet = null | 'views' | 'style' | 'layers' | 'menu' | 'theme'
 
@@ -307,7 +309,12 @@ export function MobileApp() {
         <button className={'m-btn' + (measuring ? ' on' : '')} onClick={measuring ? stopMeasure : startMeasure} data-testid="m-measure-btn">
           <Icon name="measure" />Measure
         </button>
+        <AgentButton className="m-btn">
+          <UiIcon name="agent" size={ICON_PX[MOBILE_ICON_SIZE]} />
+          Agent
+        </AgentButton>
       </nav>
+      <MobileAgent />
 
       {sheet && (
         <div className="m-sheet-backdrop" onClick={() => setSheet(null)}>
@@ -385,6 +392,27 @@ export function MobileApp() {
                 <button className="m-row" onClick={open} data-testid="m-open">
                   Open drawing…
                 </button>
+                {/* El agente cambia el dibujo: hay que poder guardarlo y volver atrás. */}
+                <button
+                  className="m-row"
+                  onClick={() => {
+                    setSheet(null)
+                    st().openSaveAs()
+                  }}
+                  data-testid="m-save"
+                >
+                  Save…
+                </button>
+                <button
+                  className="m-row"
+                  onClick={() => {
+                    setSheet(null)
+                    st().undo()
+                  }}
+                  data-testid="m-undo"
+                >
+                  Undo
+                </button>
                 <button
                   className="m-row"
                   onClick={() => {
@@ -448,6 +476,7 @@ export function MobileApp() {
       )}
       <OpenDialog />
       <LoginDialog />
+      <SaveAsDialog />
     </div>
   )
 }

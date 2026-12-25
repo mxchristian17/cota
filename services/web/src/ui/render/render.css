@@ -895,7 +895,7 @@
   font: 12.5px var(--font-ui);
   cursor: pointer;
 }
-.rv-choice button:hover {
+.rv-choice button:not(.is-on):hover {
   background: var(--c-press);
 }
 .rv-choice .is-on {
@@ -1013,6 +1013,20 @@
   color: var(--c-text-2);
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+.rv-pick-by {
+  padding: 14px 14px 0;
+}
+.rv-map-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rv-map-tools > span {
+  flex-basis: 100%;
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
 }
 .rv-shared .link-btn {
   padding-left: 0;

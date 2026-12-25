@@ -21,7 +21,7 @@ const smooth = (a: number, b: number, v: number): number => {
   return t * t * (3 - 2 * t)
 }
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let s = (seed * 2654435761) >>> 0 || 1
   return () => {
     s = (s + 0x6d2b79f5) >>> 0
@@ -33,8 +33,8 @@ function rng(seed: number): () => number {
 }
 
 /** Ruido suave que se repite: `cx`×`cy` celdas en la textura. Recibe u y v de 0 a 1. */
-type Noise = (u: number, v: number) => number
-function noise(rand: () => number, cx: number, cy: number): Noise {
+export type Noise = (u: number, v: number) => number
+export function noise(rand: () => number, cx: number, cy: number): Noise {
   const g = Float32Array.from({ length: cx * cy }, rand)
   return (u, v) => {
     const x = (u - Math.floor(u)) * cx
@@ -346,18 +346,21 @@ export function heightOf(px: Pixels): Float32Array {
 
 /**
  * Mapa de normales de un relieve de `depth` mm de altura en una textura de `w`×`h` mm. Los dos motores lo entienden
- * (el de WebGL 2 no lee relieves) y así la pendiente es la real: agrandar la textura la hace más suave.
+ * (el de WebGL 2 no lee relieves) y así la pendiente es la real: agrandar la textura la hace más suave. `rotation`: la que
+ * tiene la textura sobre la pieza; los motores giran el dibujo pero no la dirección del relieve.
  */
-export function normalMap(height: Float32Array, width: number, rows: number, depth: number, w: number, h: number): Pixels {
+export function normalMap(height: Float32Array, width: number, rows: number, depth: number, w: number, h: number, rotation = 0): Pixels {
   const data = new Uint8ClampedArray(width * rows * 4)
   const sx = (depth * width) / (2 * w)
   const sy = (depth * rows) / (2 * h)
+  const [c, s] = [Math.cos(rotation), Math.sin(rotation)]
   for (let y = 0, i = 0; y < rows; y++) {
     const up = ((y + rows - 1) % rows) * width
     const down = ((y + 1) % rows) * width
     for (let x = 0; x < width; x++, i++) {
-      const gx = (height[y * width + ((x + 1) % width)] - height[y * width + ((x + width - 1) % width)]) * sx
-      const gy = (height[down + x] - height[up + x]) * sy
+      const a = (height[y * width + ((x + 1) % width)] - height[y * width + ((x + width - 1) % width)]) * sx
+      const b = (height[down + x] - height[up + x]) * sy
+      const [gx, gy] = [c * a - s * b, s * a + c * b]
       const l = Math.hypot(gx, gy, 1)
       data[4 * i] = 127.5 - (127.5 * gx) / l
       data[4 * i + 1] = 127.5 - (127.5 * gy) / l

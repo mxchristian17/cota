@@ -1,3 +1,4 @@
+import { symEigen } from '../../geom/eigen'
 import type { Command, CommandContext } from '../types'
 import { regionArea, regionPerimeter } from '../../region/region'
 import { sectionProperties } from '../../region/massprop'
@@ -371,39 +372,6 @@ function addInertia(acc: number[], m: { volume: number; centroid: Vec3; inertia:
   return acc.map((v, i) => v + m.inertia[i] + m.volume * ((i % 4 === 0 ? d2 : 0) - g[Math.floor(i / 3)] * g[i % 3]))
 }
 
-/** Autovalores y autovectores de una matriz simétrica 3×3 (Jacobi). */
-function symEigen(a: number[][]): { values: number[]; vectors: Vec3[] } {
-  const m = a.map((r) => [...r])
-  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-  for (let sweep = 0; sweep < 50; sweep++) {
-    const off = Math.abs(m[0][1]) + Math.abs(m[0][2]) + Math.abs(m[1][2])
-    if (off < 1e-14 * (Math.abs(m[0][0]) + Math.abs(m[1][1]) + Math.abs(m[2][2]) + 1e-300)) break
-    for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
-      if (Math.abs(m[p][q]) < 1e-300) continue
-      const th = (m[q][q] - m[p][p]) / (2 * m[p][q])
-      const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1))
-      const cs = 1 / Math.sqrt(t * t + 1)
-      const sn = t * cs
-      for (let k = 0; k < 3; k++) {
-        const [mkp, mkq] = [m[k][p], m[k][q]]
-        m[k][p] = cs * mkp - sn * mkq
-        m[k][q] = sn * mkp + cs * mkq
-      }
-      for (let k = 0; k < 3; k++) {
-        const [mpk, mqk] = [m[p][k], m[q][k]]
-        m[p][k] = cs * mpk - sn * mqk
-        m[q][k] = sn * mpk + cs * mqk
-      }
-      for (let k = 0; k < 3; k++) {
-        const [vkp, vkq] = [v[k][p], v[k][q]]
-        v[k][p] = cs * vkp - sn * vkq
-        v[k][q] = sn * vkp + cs * vkq
-      }
-    }
-  }
-  return { values: [m[0][0], m[1][1], m[2][2]], vectors: [0, 1, 2].map((j) => [v[0][j], v[1][j], v[2][j]] as Vec3) }
-}
-
 /**
  * Momentos y productos de inercia, radios de giro (respecto del origen de la UCS) y momentos principales (respecto del
  * centroide), como el MASSPROP del CAD clásico. `world`: la inercia respecto del origen del mundo.
@@ -436,7 +404,7 @@ function printInertia(ctx: CommandContext, world: number[], vol: number, g: Vec3
   ctx.print(`                    Y: ${n4(Math.sqrt(Math.max(0, Io[1][1]) / vol))}`)
   ctx.print(`                    Z: ${n4(Math.sqrt(Math.max(0, Io[2][2]) / vol))}`)
   const { values, vectors } = symEigen(Icu)
-  const dir = (v: Vec3) => `[${v.map((x) => n4(x)).join(' ')}]`
+  const dir = (v: number[]) => `[${v.map((x) => n4(x)).join(' ')}]`
   ctx.print('Principal moments and X-Y-Z directions about centroid:')
   for (const [k, name] of ['I', 'J', 'K'].entries()) ctx.print(`                 ${name}: ${n4(values[k])} along ${dir(vectors[k])}`)
 }

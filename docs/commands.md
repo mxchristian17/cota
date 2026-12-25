@@ -39,6 +39,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`SELECTALL`](reference/edit.md#selectall) | — | Select all objects (Ctrl+A) |
 | [`SELECT`](reference/edit.md#select) | `SE` | Select objects |
 | [`SELECTSIMILAR`](reference/edit.md#selectsimilar) | — | Select every object of the same type and layer as the selected ones |
+| [`SELECTLAYER`](reference/edit.md#selectlayer) | — | Select every object on the layers of the selected ones |
 | [`QSELECT`](reference/edit.md#qselect) | — | Quick Select: select objects by type and property (layer, linetype, length, radius, area, text…) in a dialog |
 | [`ERASE`](reference/modify.md#erase) | `E` | Erase selected objects |
 

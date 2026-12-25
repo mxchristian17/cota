@@ -730,7 +730,7 @@ export class CommandEngine {
       this.pending = null
       // Como el CAD clásico: terminado un comando que pidió objetos, la selección se vacía (sigue disponible
       // como `Previous`); SELECT la deja armada para el comando siguiente.
-      if (this.selectionUsed && cmd.name !== 'SELECT' && cmd.name !== 'SELECTSIMILAR') this.deps.onSelectionChange([])
+      if (this.selectionUsed && cmd.name !== 'SELECT' && cmd.name !== 'SELECTSIMILAR' && cmd.name !== 'SELECTLAYER') this.deps.onSelectionChange([])
       // Sin ruido de punto flotante en lo que quedó guardado (1 y no 0.9999999999995453).
       this.ctx.doc.cleanNumbers()
       if (this.picked.length) {

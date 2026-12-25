@@ -1,9 +1,16 @@
 import type { Vec3 } from '../math'
 import type { MeshProps } from '../document/types'
+import { movedMapping } from '../materials/mapping'
+
+/** Lleva por `fn` (en su lugar) los vértices de una malla y el mapeo de su textura. */
+export function mapMesh(p: MeshProps, fn: (v: Vec3) => Vec3): void {
+  p.vertices = p.vertices.map(fn)
+  if (p.mapping) p.mapping = movedMapping(p.mapping, fn)
+}
 
 /** Traslada (in-place) todos los vértices de la malla en 3D. */
 export function translateMesh(p: MeshProps, dx: number, dy: number, dz = 0): void {
-  p.vertices = p.vertices.map((v) => [v[0] + dx, v[1] + dy, v[2] + dz] as Vec3)
+  mapMesh(p, (v) => [v[0] + dx, v[1] + dy, v[2] + dz])
 }
 
 /** Vértices de la malla (para snap/selección). */
