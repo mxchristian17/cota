@@ -506,6 +506,7 @@ export class Viewport {
     ghost: this.agentMaterials(0x34d399),
     remove: this.agentMaterials(0xf87171),
     touched: this.agentMaterials(0xfbbf24),
+    context: this.agentMaterials(0x8b93a1, 0.55, 0.05),
   }
   private lastOverlay: AgentOverlay | null = null
   private lastOverlayRev = -1
@@ -4932,10 +4933,10 @@ export class Viewport {
   }
 
   /** Materiales de un tono del agente: líneas y caras, siempre encima. */
-  private agentMaterials(color: number): { line: THREE.LineBasicMaterial; fill: THREE.MeshBasicMaterial } {
+  private agentMaterials(color: number, line = 0.9, fill = 0.3): { line: THREE.LineBasicMaterial; fill: THREE.MeshBasicMaterial } {
     return {
-      line: new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false }),
-      fill: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false, side: THREE.DoubleSide }),
+      line: new THREE.LineBasicMaterial({ color, transparent: true, opacity: line, depthTest: false }),
+      fill: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: fill, depthTest: false, depthWrite: false, side: THREE.DoubleSide }),
     }
   }
 
@@ -4950,7 +4951,7 @@ export class Viewport {
       const layerMap = new Map(data.layers.map((l) => [l.id, l]))
       const want = new Set(o.marks)
       if (want.size) this.addAgentObjects((this.expanded ?? []).filter((e) => want.has(e.id)), layerMap, o.tone === 'preview' ? this.agentMats.remove : this.agentMats.touched)
-      if (o.ghosts.length) this.addAgentObjects(expandEntities(o.ghosts, data.blocks, { attdisp: data.attdisp }), layerMap, this.agentMats.ghost)
+      if (o.ghosts.length) this.addAgentObjects(expandEntities(o.ghosts, data.blocks, { attdisp: data.attdisp }), layerMap, o.tone === 'context' ? this.agentMats.context : this.agentMats.ghost)
     }
     this.invalidate()
   }

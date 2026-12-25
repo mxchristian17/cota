@@ -706,8 +706,12 @@ SOLIDPARAM "" L "" depth 80
 - A node is named by the indices of its children from the root (the operands of a boolean, or the solid under a
   shell, fillet or chamfer); a path that does not exist is asked again, with the valid ones. A value that does not
   fit (a radius of 0, a negative height) is refused.
-- Angles (REVOLVE angle, PRISM rotation) are in degrees. Profiles of EXTRUDE, REVOLVE and SWEEP are not editable
-  here: change their height or angle, or rebuild them. Imported solids have no history to edit.
+- Angles (REVOLVE angle, PRISM rotation, taper) are in degrees.
+- Parameters are read from the shape itself, so older drawings have them too. Every operation has a position; a
+  rectangular profile has `width` and `depth`, a round one `radius`; an extrusion has `height`, `taper` or, when it is
+  oblique, `direction.x`, `direction.y` and `direction.z`; a cut made with [SLICE](#slice) has `offset`. For any other
+  change of a profile, use [EDITFEATURE](#editfeature).
+- An imported solid is one operation with its position. What you do to it in Cota has its own parameters.
 - Fillet and chamfer edges are found again by their kind, convexity, the normals of their faces and their position,
   carried with the solid's box. When no similar edge is left the reference is reported as lost: pick that edge again
   with [FILLETEDGE](#filletedge). With two edges alike, the one closest to where it was wins.
@@ -716,8 +720,9 @@ SOLIDPARAM "" L "" depth 80
 
 ## SOLIDHISTORY
 
-Opens the history panel of the selected 3D solid: its operations in the order they were made, with their
-parameters, a switch to suppress each one, roll back to an operation and forward again, and rebuild errors.
+Opens the history panel of the selected 3D solid: its operations in the order they were made. Open one to change its
+name, its dimensions, its position or its sketch, move it, suppress it, delete it or roll back to it. The same list is
+the *History* category of [PROPERTIES](#properties).
 
 **Aliases** `SHISTORY` · **Menu** Modify › Solid editing
 
@@ -727,26 +732,29 @@ parameters, a switch to suppress each one, roll back to an operation and forward
    and follows the selection; with nothing selected it keeps the last solid.
 2. Read the list from top to bottom: the base (the first primitive or profile) is step 1 and the last operation is
    at the bottom. The tools of each union, subtraction or intersection are nested below it, with their own steps.
-3. Click an operation to show its parameters as number fields; <kbd>Enter</kbd> applies the new value (it runs
-   [SOLIDPARAM](#solidparam)).
-4. Clear the check box of an operation to suppress it, check it again to make it active.
-5. Click **Roll back to here** on an operation of the main chain: the operations after it are not built until you
+3. Click an operation to open it. It is marked in the drawing, and its name and parameters are fields: type a value or
+   a calculation (`80/2`) and press <kbd>Enter</kbd> (it runs [SOLIDPARAM](#solidparam)). A boolean also has its kind:
+   union, subtract or intersect.
+4. **Edit sketch**, **Edit this tool** and **Pick edges** open the operation for editing (see
+   [EDITFEATURE](#editfeature)).
+5. The arrows move the operation one step earlier or later, and the bin deletes it.
+6. Clear the check box of an operation to suppress it, check it again to make it active.
+7. Click **Roll back to here** on an operation of the main chain: the operations after it are not built until you
    click **Roll forward** at the top of the panel.
 
 **Notes**
 
-- Each change (a parameter, suppress, roll back, roll forward) is one undo step and is saved in the `.cota` file.
+- Each change (a parameter, a name, the order, suppress, delete, roll back, roll forward) is one undo step and is saved in the `.cota` file.
 - Suppressing an operation replaces it with the solid below it; suppressing a tool takes it out of its boolean. The
-  base of the solid cannot be suppressed. A suppressed or rolled-back operation stays in the history, and moving,
+  base of the solid cannot be suppressed or deleted. A suppressed or rolled-back operation stays in the history, and moving,
   copying, rotating, mirroring or scaling the solid keeps it.
 - Suppressing and unsuppressing does not move fillet and chamfer edges: if a fillet above loses its edge while an
   operation is suppressed, its row shows the error (`1 of 1 edge(s) not found`) and it comes back when you make the
   operation active again. A failure of the exact kernel is shown on the row of the operation that failed.
-- A new operation on a rolled-back solid goes on top of the rolled-back ones.
-- Operations are not reordered: two subtractions or two unions in a row give the same solid in any order, and
-  other swaps change the result and lose the edges of the fillets and chamfers above.
-- Profiles of EXTRUDE, REVOLVE and SWEEP are not editable from the history: change their height or angle, or
-  rebuild them. Imported solids have no history.
+- A new operation on a rolled-back solid goes in at that point, before the rolled-back ones.
+- A fillet or a chamfer cannot be moved before the operation that made its edges: Cota says why and changes nothing.
+- An imported solid (STEP, DWG) brings its final shape and not its steps: it is the base, and what you do to it in Cota
+  is listed after it.
 - A file with suppressed or rolled-back operations opened by an earlier version of Cota builds the whole tree; no
   data is lost.
 
@@ -760,8 +768,8 @@ The solid history in the command line, for scripts and the keyboard. It is what 
 
 1. `Solid handle or <Select>:` type the solid's handle (as `LIST` shows it), or press <kbd>Enter</kbd> to pick it
    (with one solid already selected it takes it without asking).
-2. `Enter an option [List/Suppress/Unsuppress/Rollback/Forward] <List>:` the prompt repeats after `List`; any other
-   option ends the command.
+2. `Enter an option [List/Suppress/Unsuppress/Rollback/Forward/Delete/Earlier/Later/Operation/Name] <List>:` the
+   prompt repeats after `List`; any other option ends the command.
 
 **Options**
 
@@ -771,6 +779,10 @@ The solid history in the command line, for scripts and the keyboard. It is what 
 | `Suppress` / `Unsuppress` | `Node path:` suppresses or activates the operation at that path. |
 | `Rollback` | `Roll back to node path:` keeps active only the operations of the main chain up to that one (the main chain is `""`, `0`, `0.0`…). |
 | `Forward` | Makes the rolled-back operations active again. A suppression made by hand is kept. |
+| `Delete` | `Node path:` removes the operation: the solid below takes its place, and a tool leaves its boolean. |
+| `Earlier` / `Later` | `Node path:` moves the operation one step in the history. |
+| `Operation` | `Node path:` and then `Union`, `Subtract` or `Intersect`: changes the kind of a boolean. |
+| `Name` | `Node path:` and the name shown in the history. An empty name goes back to the one of its kind. |
 
 **Example**: drill a hole in a plate, round one edge, list the history and suppress the hole.
 
@@ -781,6 +793,53 @@ SUBTRACT 1,1,10 "" L ""
 FILLETEDGE R 2 50,0,10 "" ""
 -SOLIDHISTORY "" L "" List Suppress 0
 ```
+
+## EDITFEATURE
+
+Opens an operation of a 3D solid to edit it the way it was made: its sketch, the tool of a boolean, or the edges of a
+fillet or chamfer. **Edit sketch**, **Edit this tool** and **Pick edges** in the solid's history run it.
+
+**Aliases** none · **Menu** Modify › Solid editing
+
+**Steps**
+
+1. `Solid handle or <Select>:` type the solid's handle, or press <kbd>Enter</kbd> to pick it (with one solid already
+   selected it takes it without asking).
+2. `Node path:` the operation, as [-SOLIDHISTORY](#-solidhistory) `List` shows it.
+3. `Edit [Edges/Sketch/Tool]:` only when the operation has more than one of them.
+4. For `Sketch` and `Tool`, change what appears in the drawing with any command and finish with
+   [ENDFEATURE](#endfeature), or with the bar at the top of the drawing area. For `Edges`, pick edges to add them or
+   take them out and press <kbd>Enter</kbd>.
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `Sketch` | Puts the outlines (and the path of a sweep, or the axis of a revolution) in the drawing as 2D objects. A sketch in one plane is seen from the front, with the solid faint behind it. |
+| `Tool` | Takes the tool of a boolean out as a loose solid, to move it, change it or replace it with another one. |
+| `Edges` | Shows the solid as it was before the fillet or chamfer, with its edges marked. |
+
+**Notes**
+
+- While an operation is open, the drawing can be saved and closed: it is still open when you come back.
+- An operation of a part inside a block is edited in the block ([BEDIT](insert.md#bedit)) and changes all its inserts.
+
+## ENDFEATURE
+
+Finishes what [EDITFEATURE](#editfeature) opened and rebuilds the solid.
+
+**Aliases** none · **Menu** Modify › Solid editing
+
+**Steps**
+
+1. `Enter an option [Save/Discard] <Save>:`
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `Save` | Rebuilds the solid with what is in the drawing. Objects that are not part of the sketch stay in the drawing. When the sketch does not work (an open outline, for example) Cota says why and it stays open. |
+| `Discard` | Leaves the solid as it was. |
 
 ## EXPLODE
 
@@ -834,8 +893,8 @@ the properties of the selected objects below it, grouped in collapsible categori
   shows `Layer locked: Yes`.
 - Dimensions add, below *General*, their style, text and the categories of the dimension style.
 - The palette can be moved and docked. A double click on an object opens it for that object.
-- Parametric solids (box, cylinder, extrusion…) show their dimensions here; changing them rebuilds the solid and
-  everything made from it.
+- With one 3D solid selected, the first category is its *History*: every operation, with its parameters. Changing
+  one rebuilds the solid (see [SOLIDHISTORY](#solidhistory)).
 
 ## MATCHPROP
 

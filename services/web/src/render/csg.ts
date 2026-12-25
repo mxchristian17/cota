@@ -4,7 +4,9 @@ import type { Vec3 } from '../core/math'
 import type { BrepProps, EdgeBlendProps, Entity, MeshProps, RevolveProps, SolidBasis, SolidProps } from '../core/document/types'
 import type { Mesh } from '../core/projection/orthographic'
 import type { OcctMesh } from '../core/occt/occtEval'
-import { revolveMesh } from '../core/editing/revolve'
+import { earClip, revolveMesh } from '../core/editing/revolve'
+import { profileNormal } from '../core/editing/extrude'
+import { vcross, vdot, vnorm, vsub } from '../core/geom/vec3'
 import { sweepStartRef } from '../core/editing/solid'
 import { positiveLeaf } from '../core/editing/solidLeaf'
 import { buildTopology, forgetAllSolidTopologies, forgetSolidTopology, registerSolidMesher, registerSolidPending, solidTopology, type SurfShape, type Topology } from '../core/editing/topology'
@@ -402,6 +404,15 @@ function sweepGeometry(props: {
   return g
 }
 
+/** Triángulos de una tapa plana, también si el contorno es cóncavo, en el sentido del contorno. */
+function capTriangles(ring: Vec3[]): Array<[number, number, number]> {
+  const n = profileNormal(ring)
+  const o = ring[0]
+  const x = vnorm(vsub(ring[1], o))
+  const y = vcross(n, x)
+  return earClip(ring.map((p) => [vdot(vsub(p, o), x), vdot(vsub(p, o), y)]))
+}
+
 /** Loft custom: une secciones (anillos) con caras laterales + tapas (fan). */
 function loftGeometry(sections: Vec3[][]): THREE.BufferGeometry {
   if (sections.length < 2) return new THREE.BufferGeometry()
@@ -421,16 +432,14 @@ function loftGeometry(sections: Vec3[][]): THREE.BufferGeometry {
     for (let j = 0; j < n; j++) {
       const jn = (j + 1) % n
       // 2 triángulos por segmento del anillo.
-      indices.push(a + j, b + j, b + jn)
-      indices.push(a + j, b + jn, a + jn)
+      indices.push(a + j, b + jn, b + j)
+      indices.push(a + j, a + jn, b + jn)
     }
   }
-  // Tapa inicial (fan) — orientada hacia afuera (-, invertida respecto de la final).
-  const first = 0
-  for (let j = 1; j < n - 1; j++) indices.push(first, first + j + 1, first + j)
-  // Tapa final (fan).
+  // Tapas: la inicial mira hacia atrás y la final hacia adelante.
   const last = (sections.length - 1) * n
-  for (let j = 1; j < n - 1; j++) indices.push(last, last + j, last + j + 1)
+  for (const [i, j, k] of capTriangles(sections[0].slice(0, n))) indices.push(i, k, j)
+  for (const [i, j, k] of capTriangles(sections[sections.length - 1].slice(0, n))) indices.push(last + i, last + j, last + k)
   // El sentido de las caras depende del de los anillos respecto del avance del loft: si el volumen sale negativo
   // (anillos horarios vistos desde la última sección), se dan vuelta todas para que miren hacia afuera.
   let vol = 0

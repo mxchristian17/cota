@@ -3403,6 +3403,14 @@ div.lt-row {
 .block-editor-bar button:hover {
   background: var(--accent-hover);
 }
+.block-editor-bar button.quiet {
+  background: transparent;
+  color: var(--c-text-2);
+}
+.block-editor-bar button.quiet:hover {
+  background: var(--c-hover);
+  color: var(--c-text);
+}
 
 /* --- Vista completa en un celular: todo entra en el ancho de la pantalla --- */
 /* Nada puede ensanchar la página: el navegador del celular la achicaría y la correría para mostrarla entera. */
@@ -3962,98 +3970,149 @@ div.lt-row {
   font-size: var(--fs-micro);
   margin-right: auto;
 }
-.hist-empty,
-.hist-note,
-.hist-params-none {
+.hist-empty {
   color: var(--c-text-2);
   margin: var(--sp-2) 0;
 }
-.hist-note {
-  font-size: var(--fs-micro);
-  color: var(--c-text-3);
-}
+/* La historia: la usan este panel y la paleta de Propiedades. */
 .hist-list {
   list-style: none;
   margin: 0;
   padding: 0;
+  font-size: var(--fs-sm);
 }
 .hist-item {
-  border-bottom: 1px solid var(--c-line);
+  border-bottom: 1px solid color-mix(in srgb, var(--c-line) 60%, transparent);
 }
 .hist-row {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  min-height: 30px;
+  gap: var(--sp-1);
+  min-height: 28px;
+}
+.hist-row:hover {
+  background: var(--c-hover);
+}
+.hist-open > .hist-row {
+  background: var(--c-press);
+}
+.hist-row input[type='checkbox'] {
+  flex: none;
+  margin: 0 2px;
 }
 .hist-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
   background: none;
   border: 0;
-  padding: 0;
+  padding: 0 var(--sp-1) 0 0;
   color: inherit;
   font: inherit;
-  font-weight: 600;
   cursor: pointer;
   text-align: left;
 }
-.hist-name:hover {
-  text-decoration: underline;
+.hist-name > svg {
+  flex: none;
 }
-.hist-step {
-  color: var(--c-text-3);
-  font-weight: 400;
-}
-.hist-summary {
-  color: var(--c-text-2);
-  font-size: var(--fs-micro);
-  margin-right: auto;
+.hist-label {
+  flex: none;
+  max-width: 60%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 600;
+}
+.hist-summary {
+  flex: 1;
+  min-width: 0;
+  color: var(--c-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .hist-tag {
-  display: inline-block; /* no hereda el tachado de la fila suprimida */
+  flex: none;
   font-size: var(--fs-micro);
-  color: var(--c-text-3);
+  color: var(--c-text-2);
   border: 1px solid var(--c-line);
   border-radius: var(--r-1);
   padding: 0 var(--sp-1);
-  margin-left: var(--sp-1);
-  font-weight: 400;
 }
-.hist-suppressed .hist-name,
-.hist-rolledBack .hist-name,
-.hist-off .hist-name {
+.hist-suppressed .hist-label,
+.hist-rolledBack .hist-label,
+.hist-off .hist-label {
   color: var(--c-text-3);
   text-decoration: line-through;
 }
-.hist-error {
+.hist-suppressed .hist-summary,
+.hist-rolledBack .hist-summary,
+.hist-off .hist-summary {
+  color: var(--c-text-3);
+}
+.hist-error,
+.hist-field-error {
   color: var(--c-danger);
   margin: 0 0 var(--sp-2);
-  font-size: var(--fs-micro);
+  overflow-wrap: anywhere;
 }
-.hist-rollback {
+.hist-error {
+  padding-left: 22px;
+}
+.hist-field-error {
+  grid-column: 1 / -1;
+  margin: 0 0 var(--sp-1);
+}
+.hist-field .field[aria-invalid='true'] {
+  border-color: var(--c-danger);
+}
+.hist-details {
+  padding: 0 0 var(--sp-2);
+}
+.hist-details .prop-row:last-of-type {
+  border-bottom: 0;
+}
+.hist-note {
+  margin: var(--sp-1) 0 0 14px;
+  color: var(--c-text-2);
+}
+.hist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) 0 0 14px;
+}
+.hist-order {
+  display: inline-flex;
+  margin-left: auto;
+}
+/* Hasta dónde se construye la pieza: divide la lista en lo que se ve y lo que no. */
+.hist-marker {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
   background: var(--c-sunken);
-  border-radius: var(--r-2);
+  border-top: 1px solid var(--c-line-strong);
+  border-bottom: 1px solid var(--c-line-strong);
   padding: var(--sp-1) var(--sp-2);
-  margin-bottom: var(--sp-2);
-  color: var(--c-warn);
+  color: var(--c-text);
 }
-.hist-params {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-1) var(--sp-2);
-  padding: 0 0 var(--sp-2) 26px;
+.hist-marker .btn {
+  flex: none;
 }
-.hist-param {
-  display: flex;
-  flex-direction: column;
-  font-size: var(--fs-micro);
-  color: var(--c-text-2);
+/* Con el dedo: filas y botones más altos. */
+.app-phone .hist-row {
+  min-height: 40px;
+}
+.app-phone .hist-actions :is(.btn, .icon-btn) {
+  min-height: 36px;
+  min-width: 36px;
 }
 
 /* --- Celular (pasada 2): barra superior y dock inferior con la misma vara que el escritorio --- */

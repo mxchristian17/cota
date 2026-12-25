@@ -408,6 +408,10 @@ export type SolidLeaf =
 export interface BooleanProps {
   op: 'UNION' | 'SUBTRACT' | 'INTERSECT'
   operands: SolidProps[]
+  /**
+   * La booleana salió de una sola operación: extruir o revolucionar una región con agujeros, o un corte con SLICE. El historial la muestra como esa operación.
+   */
+  from?: 'EXTRUDE' | 'REVOLVE' | 'SLICE'
 }
 
 /**
@@ -442,6 +446,8 @@ export type EdgeBlendProps = FilletEdgeProps | ChamferEdgeProps
 /** Árbol paramétrico de un sólido: hojas (extrusión/primitivas) combinadas por booleanas, vaciado (SHELL) o redondeo/chaflán de aristas. */
 export type SolidProps = (SolidLeaf | BooleanProps | ShellProps | EdgeBlendProps) & {
   threads?: SolidThread[]
+  /** Nombre que le puso el usuario a la operación; ausente = el de su tipo. */
+  name?: string
   /** Operación suprimida desde el historial: no se evalúa (ver `activeSolid`), pero queda en el árbol. */
   suppressed?: boolean
   /** Operación posterior al punto de retroceso del historial: no se evalúa hasta avanzar. */
@@ -457,6 +463,28 @@ export interface SolidThread {
   b: Vec3
   rim: Vec3
   info: import('../thread/tables').ThreadInfo
+}
+
+/**
+ * Edición a medio hacer de una operación de un sólido (EDITFEATURE): su boceto o su herramienta están en el dibujo como objetos sueltos hasta ENDFEATURE. Va en el dibujo para
+ * que deshacer y guardar la lleven.
+ */
+export interface FeatureEdit {
+  /** Id del sólido y ruta de la operación en su árbol. */
+  solid: string
+  path: string
+  kind: 'sketch' | 'tool'
+  /** Objetos que se sacaron del sólido. */
+  ids: string[]
+  /** Los que ya estaban en el dibujo: lo que no esté acá se dibujó durante la edición. */
+  before: string[]
+  /** Nombre de la operación, para la barra. */
+  label: string
+  /** UCS y vista de antes, para volver al terminar. */
+  ucs?: { origin: Vec3; xAxis: Vec3; yAxis: Vec3 }
+  view?: import('../view').ViewState
+  /** Plano del boceto: la UCS mientras se edita. */
+  plane?: { origin: Vec3; xAxis: Vec3; yAxis: Vec3 }
 }
 
 /** Malla poligonal no paramétrica (p. ej. importada de OBJ): vértices + caras por índices. */
@@ -1086,6 +1114,8 @@ export interface DocumentData {
   joints?: JointDef[]
   /** Componentes fijos del ensamble (ids de inserciones de primer nivel). */
   grounded?: string[]
+  /** Edición de una operación de un sólido a medio hacer (EDITFEATURE). */
+  featureEdit?: FeatureEdit
   /** Animaciones del ensamble y de la cámara (ANIMATE), en el orden del panel. */
   animations?: AnimationDef[]
   /** Tipos de línea cargados; `.cota` previos: se cargan los que usen sus capas. */

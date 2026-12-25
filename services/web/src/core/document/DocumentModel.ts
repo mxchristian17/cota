@@ -14,7 +14,7 @@ import { modelToPaperEntity, parseProxyId } from '../layout/transspatial'
 import { setModelAnnoScale } from '../dimension/dimGeometry'
 import { annoScaleOf, paperPerModel } from '../layout/scale'
 import { refreshBreaks } from '../dimension/breaks'
-import type { AnimationDef, AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, HatchEntity, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef, JointDef } from './types'
+import type { AnimationDef, AttDisp, BlockDef, BrepModel, DimAssocRef, DimensionProps, DocumentData, DrawingVars, Entity, EntityInput, FeatureEdit, HatchEntity, Layer, LayoutDef, LinetypeDefData, PageSetup, UcsDef, GroupDef, JointDef } from './types'
 import { loopsSignature, rebuildHatchLoops, sourceSignature } from '../hatch/assoc'
 import { BYBLOCK, BYLAYER, CONTINUOUS, CONTINUOUS_DEF, isSpecialLinetype, libraryLinetype, type LinetypeContext } from '../linetype/linetypes'
 import { defaultPageSetup } from '../layout/paper'
@@ -607,6 +607,20 @@ export class DocumentModel {
     yield* this.data.entities
     for (const l of this.layouts) yield* l.entities
     for (const b of this.blocks) yield* b.entities
+  }
+  /** Edición de una operación de un sólido a medio hacer; null si no hay. */
+  get featureEdit(): FeatureEdit | null {
+    return this.data.featureEdit ?? null
+  }
+  setFeatureEdit(f: FeatureEdit | null): void {
+    if (f) this.data.featureEdit = f
+    else delete this.data.featureEdit
+    this._rev++
+  }
+  /** El sólido cuyo boceto se está editando no se ve ni se elige: en su lugar está el boceto. */
+  underEdit(id: string): boolean {
+    const f = this.data.featureEdit
+    return f?.kind === 'sketch' && f.solid === id
   }
   /** Componentes fijos del ensamble que existen todavía. */
   get grounded(): string[] {

@@ -1,3 +1,4 @@
+import { FeatureEditBar } from './FeatureEditBar'
 import { openContextMenu } from './DimContextMenu'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { MODEL_LW_PX_PER_MM, Viewport } from '../render/Viewport'
@@ -158,8 +159,8 @@ function ViewportPane({ paneKey, view, style }: { paneKey: string; view?: ViewNa
         // Lo oculto con ISOLATEOBJECTS/HIDEOBJECTS no se dibuja ni da snaps (la revisión cambia con el aislamiento).
         revision: s.doc.revision - quietRevisions() + isolation.rev * 1e-6 + (s.textEdit?.hideId ? 0.5 : 0),
         entities:
-          isolation.hidden.size || s.textEdit?.hideId
-            ? s.doc.entities.filter((e) => !isolation.hidden.has(e.id) && e.id !== s.textEdit?.hideId)
+          isolation.hidden.size || s.textEdit?.hideId || s.doc.featureEdit
+            ? s.doc.entities.filter((e) => !isolation.hidden.has(e.id) && !s.doc.underEdit(e.id) && e.id !== s.textEdit?.hideId)
             : s.doc.entities,
         blocks: s.doc.blocks,
         layers: viewLayers(s.doc.layers),
@@ -241,6 +242,7 @@ function ViewportPane({ paneKey, view, style }: { paneKey: string; view?: ViewNa
           <button onClick={() => runMacro(['BCLOSE'])}>Close</button>
         </div>
       )}
+      <FeatureEditBar />
       {viewCubeOn && (
       <ViewNet
         az={cam.az}

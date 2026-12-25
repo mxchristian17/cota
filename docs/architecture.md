@@ -121,7 +121,10 @@ plus screen-space tests), grips, the crosshair, snap glyphs and previews of the 
   and `rolledBack` flags live inside the tree, so every transform keeps them; `activeSolid`
   (`core/editing/solidActive.ts`) gives the tree that is evaluated by the mesh, the topology and the exact kernel
   (the same object when nothing is flagged, so cache keys do not change). A kernel failure carries the path of the
-  node that failed.
+  node that failed. Parameters are read from the geometry of each node (`solidParams.ts`, `solidShape.ts`) and never
+  stored apart, so they work in older files and stay right after moving or rotating the solid. `solidSketch.ts` turns
+  an operation into 2D entities and back; an open edit lives in the document (`featureEdit`), so it is saved and undone
+  like everything else.
 - **Visual styles:** wireframe 2D/3D, hidden, shaded and shaded with edges, per viewport.
 - **Snapping** (`core/snap/`) is measured in screen pixels through the camera projection, so it works on 3D
   geometry in any view.

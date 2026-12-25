@@ -1,9 +1,9 @@
 import { toVec3, type Pt, type Vec3 } from '../../math'
-import type { Entity, PolylineProps, SolidProps } from '../../document/types'
+import type { Entity, PolylineProps } from '../../document/types'
 import { regionParts } from '../../region/region'
 import { profileOf } from '../../editing/extrude'
 import { polylinePoints } from '../../geom/polyline'
-import { revolveProfile } from '../../editing/revolve'
+import { revolveParts, type RevolvePart } from '../../editing/revolve'
 import { askAngle } from '../ask'
 import type { Command, CommandContext } from '../types'
 import { DEFAULT_SEGMENTS } from './primitives'
@@ -29,8 +29,6 @@ function revolveProfileOf(e: Entity): Vec3[] | null {
 }
 
 /** Contornos a revolucionar: el del perfil o, en una región, cada contorno con sus agujeros. */
-type RevolvePart = { outer: Vec3[]; holes: Vec3[][] }
-
 function profilesOf(e: Entity): RevolvePart[] | null {
   if (e.type !== 'REGION') {
     const p = revolveProfileOf(e)
@@ -141,26 +139,12 @@ export const revolveCommand: Command = {
     const angle = Math.max(-360, Math.min(360, deg)) * DEG * (reverse ? -1 : 1)
     let n = 0
     for (const it of items) {
-      // Una región: cada contorno revolucionado menos sus agujeros revolucionados.
-      const one = (profile: Vec3[]) => revolveProfile(profile, start, end, angle, startDeg * DEG, DEFAULT_SEGMENTS)
-      const solids: SolidProps[] = []
-      let error = ''
-      for (const part of it.parts) {
-        const res = [part.outer, ...part.holes].map(one)
-        const bad = res.find((x) => 'error' in x)
-        if (bad && 'error' in bad) {
-          error = bad.error
-          break
-        }
-        const ok = res.map((x) => ('props' in x ? x.props : null)) as SolidProps[]
-        solids.push(ok.length > 1 ? { op: 'SUBTRACT', operands: ok } : ok[0])
-      }
-      if (error || !solids.length) {
-        ctx.print(error || 'Invalid profile.')
+      const made = revolveParts(it.parts, start, end, angle, startDeg * DEG, DEFAULT_SEGMENTS)
+      if ('error' in made) {
+        ctx.print(made.error)
         continue
       }
-      const props: SolidProps = solids.length > 1 ? { op: 'UNION', operands: solids } : solids[0]
-      ctx.doc.addEntity({ type: 'SOLID3D', layer: ctx.currentLayerId(), props })
+      ctx.doc.addEntity({ type: 'SOLID3D', layer: ctx.currentLayerId(), props: made.props })
       ctx.doc.removeEntity(it.id)
       n++
     }

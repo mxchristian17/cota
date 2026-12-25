@@ -269,6 +269,8 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`CHAMFEREDGE`](reference/modify.md#chamferedge) | — | Bevel the edges of solid objects |
 | [`SOLIDPARAM`](reference/modify.md#solidparam) | — | Change one parameter of a solid's history by its path (a primitive size, a hole position, a fillet radius); fillet and chamfer edges follow the change |
 | [`SOLIDHISTORY`](reference/modify.md#solidhistory) | `SHISTORY` | History panel of the selected solid: its operations in order, edit their parameters, suppress, roll back and see rebuild errors |
+| [`EDITFEATURE`](reference/modify.md#editfeature) | — | Edit an operation of a solid: its sketch, the tool of a boolean, or the edges of a fillet or chamfer |
+| [`ENDFEATURE`](reference/modify.md#endfeature) | — | Finish editing an operation of a solid: rebuild the solid with the changes, or discard them |
 | [`EXPLODE`](reference/modify.md#explode) | `X` | Explode block references, polylines and hatches into their component objects |
 
 ## Help menu
@@ -287,7 +289,7 @@ Dash versions run without dialogs, for scripts and power users.
 
 | Command | Aliases | What it does |
 | --- | --- | --- |
-| [`-SOLIDHISTORY`](reference/modify.md#-solidhistory) | — | Show a solid's history (operations, paths, errors), suppress or unsuppress an operation, roll back to one or forward |
+| [`-SOLIDHISTORY`](reference/modify.md#-solidhistory) | — | Show a solid's history (operations, paths, errors); suppress, delete, move, rename or change an operation; roll back to one or forward |
 | [`-GROUP`](reference/command-line.md#-group) | `-G` | Groups from the command line [?/Add/Remove/Explode/REName/Selectable/Create] |
 | [`-XATTACH`](reference/insert.md#-xattach) | `-XA` | Attach an external reference from the command line: path, Attachment/Overlay, path type, point, scale and rotation |
 | [`-XREF`](reference/insert.md#-xref) | `-XR` | External references from the command line: ? (list), Bind, Detach, Path, Unload, Reload, Overlay, Attach |

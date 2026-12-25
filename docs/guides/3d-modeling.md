@@ -15,7 +15,7 @@ the model.
 - **Cutting:** `SLICE` cuts solids with a plane, keeping one side or both.
 - **Threads:** `THREAD` adds a cosmetic ISO/IRAM thread to a cylindrical face; it also shows in the drawing views.
 
-Primitives and extrusions stay parametric: select one and change its dimensions in Properties.
+Solids stay parametric: select one and change any of its operations in Properties (see [Solid history](#solid-history)).
 
 Object snaps work on the real edges of solids: endpoints at the corners, midpoints of the edges, and the center
 and quadrants of round edges, also after booleans and fillets. Profiles with arcs keep them when extruded.
@@ -23,22 +23,29 @@ and quadrants of round edges, also after booleans and fillets. Profiles with arc
 ## Solid history
 
 Every solid keeps the operations it was made with: the base primitive or profile, then each union, subtraction,
-intersection, shell, fillet and chamfer. `SOLIDHISTORY` (alias `SHISTORY`, Modify › Solid editing) opens a panel
-with that list for the selected solid, the base at the top and the last operation at the bottom; the solids
-subtracted or added by each boolean are nested below it.
+intersection, shell, fillet and chamfer. Select a solid and open Properties to see that list under *History*, the base
+at the top and the last operation at the bottom; the solids subtracted or added by each boolean are nested below it.
+`SOLIDHISTORY` (alias `SHISTORY`, Modify › Solid editing) shows the same list in a panel over the drawing.
 
-- **Edit a parameter:** click an operation, type the new value (a radius, a size, a position) and press
-  <kbd>Enter</kbd>. Fillets and chamfers above it find their edges again.
+- **Edit a parameter:** click an operation, type the new value (a radius, a size, a position, or a calculation such as
+  `80/2`) and press <kbd>Enter</kbd>. Fillets and chamfers above it find their edges again. It works in drawings you
+  already had.
+- **Edit the sketch:** **Edit sketch** puts the profile back in the drawing as 2D objects. Change it with any command
+  and press **Finish** in the bar at the top.
+- **Edit the tool of a boolean:** **Edit this tool** takes it out as a loose solid, to move it or replace it.
+- **Choose the edges again:** **Pick edges** on a fillet or a chamfer.
+- **Name, move or delete** an operation, and turn a union into a subtraction or an intersection.
 - **Suppress:** clear the check box of an operation and the solid is rebuilt without it; check it again to bring it
   back exactly as it was. The base cannot be suppressed.
 - **Roll back:** **Roll back to here** shows the solid as it was at that operation; **Roll forward** builds the rest
-  again. A new operation on a rolled-back solid goes on top.
+  again. A new operation on a rolled-back solid goes in at that point.
 - **Errors:** a fillet or chamfer whose edge is gone (for example, the edge of a suppressed hole) or an operation
   the exact kernel cannot build is shown in red on its row.
 
-Each change is one undo step and is saved in the `.cota` file. Operations are not reordered, and the profiles of
-extrusions and revolutions are edited by redrawing them. `-SOLIDHISTORY` does the same in the command line and in
-scripts. See [SOLIDHISTORY](../reference/modify.md#solidhistory) and
+Each change is one undo step and is saved in the `.cota` file. Two limits today: an imported solid (STEP, DWG) has no
+steps before the import, and a calculation keeps its result, so dimensions do not depend on one another.
+`-SOLIDHISTORY` does the same in the command line and in scripts. See
+[SOLIDHISTORY](../reference/modify.md#solidhistory), [EDITFEATURE](../reference/modify.md#editfeature) and
 [-SOLIDHISTORY](../reference/modify.md#-solidhistory).
 
 ## Regions

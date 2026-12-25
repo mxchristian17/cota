@@ -97,6 +97,7 @@ import { dashToolbarCommand, fullscreenCommand, gridCommand, layerCommand, prope
 import { promptCommand } from './impl/ai'
 import { agentboxCommand } from './impl/agentbox'
 import { solidparamCommand } from './impl/solidparam'
+import { editFeatureCommand, endFeatureCommand } from './impl/editfeature'
 import { solidhistoryCliCommand, solidhistoryCommand } from './impl/solidhistory'
 import { clipboardCommands } from './impl/clipboard'
 import { sliceCommand } from './impl/slice'
@@ -173,7 +174,7 @@ export function registerDefaultCommands(engine: CommandEngine): void {
   engine.register(filletEdgeCommand)
   engine.register(solidparamCommand)
   // Historial paramétrico de sólidos.
-  for (const c of [solidhistoryCommand, solidhistoryCliCommand]) engine.register(c)
+  for (const c of [solidhistoryCommand, solidhistoryCliCommand, editFeatureCommand, endFeatureCommand]) engine.register(c)
   engine.register(chamferEdgeCommand)
   engine.register(undoCommand)
   engine.register(redoCommand)

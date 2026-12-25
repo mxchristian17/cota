@@ -9,7 +9,8 @@ export interface AgentOverlay {
   ghosts: Entity[]
   /** Objetos del dibujo a marcar: los que el lote borraría o cambiaría, o los que tocó el turno. */
   marks: string[]
-  tone: 'preview' | 'touched'
+  /** `context`: la pieza, tenue, detrás del boceto que se edita. */
+  tone: 'preview' | 'touched' | 'context'
 }
 
 let held = false

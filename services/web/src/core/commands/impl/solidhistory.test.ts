@@ -40,7 +40,7 @@ describe('-SOLIDHISTORY', () => {
     const r = await h.engine.runScript(parseScript(`-SOLIDHISTORY ${e.id} S 0.0`), { finish: 'cancel' })
     expect(r.transcript.join('\n')).toContain('The base of the solid cannot be suppressed')
     const u = await h.engine.runScript(parseScript(`-SOLIDHISTORY ${e.id} X`), { finish: 'cancel' })
-    expect(u.transcript.join('\n')).toContain('Unknown option "X". Options: [List/Suppress/Unsuppress/Rollback/Forward].')
+    expect(u.transcript.join('\n')).toContain('Unknown option "X". Options: [List/Suppress/Unsuppress/Rollback/Forward/Delete/Earlier/Later/Operation/Name].')
     expect(JSON.stringify(h.doc.getEntity(e.id)!.props)).toBe(JSON.stringify(PLATE))
   })
 

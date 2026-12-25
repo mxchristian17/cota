@@ -1,5 +1,5 @@
 import type { Vec3 } from '../math'
-import type { RevolveProps } from '../document/types'
+import type { RevolveProps, SolidProps } from '../document/types'
 
 /**
  * REVOLVE con eje cualquiera: construcción de la hoja a partir de un perfil y un eje, marco del
@@ -92,6 +92,25 @@ export function revolveProfile(profile: Vec3[], start: Vec3, end: Vec3, angle: n
       ...(ang !== undefined ? { angle: ang } : {}),
     },
   }
+}
+
+/** Un contorno a revolucionar con sus agujeros. */
+export type RevolvePart = { outer: Vec3[]; holes: Vec3[][] }
+
+/** Revoluciona los contornos de un perfil (cada uno menos sus agujeros); varios quedan marcados como una sola operación. */
+export function revolveParts(parts: RevolvePart[], start: Vec3, end: Vec3, angle: number, startAngle = 0, segments = 48): { props: SolidProps } | { error: string } {
+  const solids: SolidProps[] = []
+  for (const part of parts) {
+    const made: SolidProps[] = []
+    for (const ring of [part.outer, ...part.holes]) {
+      const r = revolveProfile(ring, start, end, angle, startAngle, segments)
+      if ('error' in r) return r
+      made.push(r.props)
+    }
+    solids.push(made.length > 1 ? { op: 'SUBTRACT', operands: made, from: 'REVOLVE' } : made[0])
+  }
+  if (!solids.length) return { error: 'Invalid profile.' }
+  return { props: solids.length > 1 ? { op: 'UNION', operands: solids, from: 'REVOLVE' } : solids[0] }
 }
 
 /** Área con signo de un polígono 2D. */

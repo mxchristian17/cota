@@ -24,7 +24,7 @@ import { registerDefaultCommands } from '../core/commands/registry'
 import { applySysvars, persistedSysvars, sysvars, type PersistedSysvars } from '../core/commands/sysvars'
 import type { AppHooks, Command, ImportedModel, Measure, XrefChoice, XrefDefaults, XrefOp, XrefPick, XrefRow } from '../core/commands/types'
 import type { XrefPathType } from '../core/document/types'
-import type { AnimationDef, DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, ImageEntity, ImageProps, LayoutDef, LineType, NoteColor, PageSetup } from '../core/document/types'
+import type { AnimationDef, DimensionProps, DocumentData, DrawingVars, Entity, HatchIsland, InsertProps, SolidProps, EntityProps, FeatureEdit, ImageEntity, ImageProps, LayoutDef, LineType, NoteColor, PageSetup } from '../core/document/types'
 import { IMAGE_EXTS, imageFileName, isImageFile } from '../core/geom/image'
 import { drawingImages } from '../core/commands/impl/image'
 import { rebuildHatchLoops } from '../core/hatch/assoc'
@@ -1872,14 +1872,26 @@ export const useStore = create<AppState>((set, get) => {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  const afterRestore = () => {
+  /** Deshacer o rehacer entró o salió de la edición de una operación (EDITFEATURE): la UCS y la vista van con ella. */
+  const followFeatureEdit = (before: FeatureEdit | null) => {
+    const now = doc.featureEdit
+    if (!before === !now) return
+    const ucs = now ? now.plane : before?.ucs
+    if (ucs) app.setUcs(normalizeUcs(ucs))
+    if (before?.view) app.restoreViewState?.(before.view)
+  }
+  const afterRestore = (edit = doc.featureEdit) => {
     const stillThere = doc.layers.some((l) => l.id === get().currentLayerId)
+    // Un sólido solo sigue seleccionado: así su historia queda abierta y se ve volver lo que se deshizo.
+    const picked = get().selection
+    const keep = picked.length === 1 && doc.getEntity(picked[0])?.type === 'SOLID3D' && !doc.underEdit(picked[0])
     selQuiet = true
     set({
-      selection: [],
+      selection: keep ? picked : [],
       currentLayerId: stillThere ? get().currentLayerId : doc.firstLayerId,
     })
     selQuiet = false
+    followFeatureEdit(edit)
     bump()
   }
 
@@ -3274,7 +3286,7 @@ export const useStore = create<AppState>((set, get) => {
     boxSelect: (rect, crossing, project, subtract = false) => {
       const selectable = doc.entities.filter((e) => {
         const l = layerSvc.get(e.layer)
-        return layerEditable(l) && !isHidden(e.id)
+        return layerEditable(l) && !isHidden(e.id) && !doc.underEdit(e.id)
       })
       const area = engine.selectionArea
       const cross = area ? area === 'crossing' : crossing
@@ -4462,10 +4474,11 @@ export const useStore = create<AppState>((set, get) => {
           return
         }
         const label = undoLabels.get(e)
+        const edit = doc.featureEdit
         const redoSnap = doc.swap(e, true) // el guardado pasa a ser el dibujo y el de ahora queda para rehacer
         if (label) undoLabels.set(redoSnap, label)
         redoStack.push(redoSnap)
-        afterRestore()
+        afterRestore(edit)
         print(stepMessage('Undo', label))
         return
       }
@@ -4487,10 +4500,11 @@ export const useStore = create<AppState>((set, get) => {
           return
         }
         const label = undoLabels.get(e)
+        const edit = doc.featureEdit
         const undoSnap = doc.swap(e, true)
         if (label) undoLabels.set(undoSnap, label)
         undoStack.push(undoSnap)
-        afterRestore()
+        afterRestore(edit)
         print(stepMessage('Redo', label))
         return
       }

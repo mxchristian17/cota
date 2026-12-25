@@ -1,5 +1,6 @@
 import type { Entity, SolidProps } from '../../document/types'
 import { toVec3, type Pt, type Vec3 } from '../../math'
+import { insertOperation } from '../../editing/solidHistory'
 import { solidTopology } from '../../editing/topology'
 import { WORLD_UCS } from '../../ucs'
 import type { Command, CommandContext } from '../types'
@@ -34,7 +35,7 @@ export function halfSpaceBox(plane: Plane, size: number, center: Vec3 = plane.p)
 
 /** Parte de `solid` del lado `side` (+1 o −1) del plano. */
 export function slicedSide(solid: SolidProps, plane: Plane, side: 1 | -1, size: number, center?: Vec3): SolidProps {
-  return { op: 'SUBTRACT', operands: [solid, halfSpaceBox({ p: plane.p, n: mul(plane.n, -side) }, size, center)] }
+  return { op: 'SUBTRACT', operands: [solid, halfSpaceBox({ p: plane.p, n: mul(plane.n, -side) }, size, center)], from: 'SLICE' }
 }
 
 function extent(solids: Entity[]): { c: Vec3; diag: number } {
@@ -126,8 +127,9 @@ export const sliceCommand: Command = {
     }
     for (const s of solids) {
       const original = s.props
-      s.props = slicedSide(original, plane, sides[0], size, c)
-      if (sides.length > 1) ctx.doc.addEntity({ type: 'SOLID3D', layer: s.layer, props: slicedSide(original, plane, -1, size, c) })
+      const cut = (side: 1 | -1): SolidProps => insertOperation(original, (below) => slicedSide(below, plane, side, size, c))
+      s.props = cut(sides[0])
+      if (sides.length > 1) ctx.doc.addEntity({ type: 'SOLID3D', layer: s.layer, props: cut(-1) })
     }
     ctx.doc.touch()
     ctx.print(`${solids.length} solid(s) sliced${sides.length > 1 ? ' (both sides kept)' : ''}.`)
