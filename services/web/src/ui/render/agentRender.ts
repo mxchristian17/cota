@@ -19,7 +19,7 @@ const STOPPED = 'Stopped before the picture was ready.'
 const BUSY = 'This computer is already rendering an image or an animation. Wait until it ends, or ask the user to stop it.'
 
 /** Lado largo, rayos por píxel y segundos de cálculo como mucho. */
-const QUALITY = { draft: { side: 768, webgpu: 32, webgl2: 64, limit: 25 }, good: { side: 1024, webgpu: 128, webgl2: 200, limit: 75 } } as const
+const QUALITY = { draft: { side: 768, samples: 32, limit: 25 }, good: { side: 1024, samples: 128, limit: 75 } } as const
 
 const busy = (): boolean => ['final', 'film'].includes(useRender.getState().status.mode)
 
@@ -83,7 +83,7 @@ export async function renderPreview(a: PictureArgs, signal?: AbortSignal): Promi
     await session.renderFilm({
       times: [t],
       size: filmSize(base.width, base.height, q.side),
-      samples: q[status.engine],
+      samples: q.samples,
       limit: q.limit,
       transparent: false,
       setupAt: () => (animation ? setupAt(base, evaluateAnimation(animation, t, doc.namedViews(), base.cameras)) : base),

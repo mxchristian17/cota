@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../../store/store'
-import { useRender } from '../../store/render'
 import { videoConfig } from '../../core/animation/film'
 import { frameCount, MAX_DURATION, MAX_FPS, MIN_DURATION, MIN_FPS } from '../../core/animation/timeline'
 import type { AnimationDef } from '../../core/document/types'
@@ -27,7 +26,6 @@ export function AnimationSettings({ onRender }: { onRender: () => void }) {
   const a = currentAnimation()
   const list = doc.animations
   const size = frameSize(s)
-  const engine = useRender((r) => r.status.engine)
   const [video, setVideo] = useState(true)
   const { width, height } = size
   useEffect(() => {
@@ -84,7 +82,6 @@ export function AnimationSettings({ onRender }: { onRender: () => void }) {
       <h3 className="rv-sub">Quality</h3>
       <Pick label="Quality" value={s.animSamples} options={QUALITY} testId="film-quality" onChange={(animSamples) => setSetup('look', { animSamples })} />
       <Slider label="Light rays per pixel" hint="More rays, less noise, more time." value={s.animSamples} min={4} max={1000} step={1} testId="film-samples" onChange={(animSamples, live) => setSetup('look', { animSamples }, live)} />
-      {engine === 'webgl2' && <p className="rv-note">This browser has no WebGPU, so the frames are not cleaned at the end. Use High or Best.</p>}
       <button className="btn primary rv-film-go" disabled={!a.tracks.length || (s.animFormat === 'webm' && !video)} onClick={onRender} data-testid="film-render">
         Render {frameCount(a)} frames
       </button>

@@ -118,6 +118,23 @@ describe('vista previa a pedido', () => {
     expect([calls, s.status.mode]).toEqual([['rebuild', 'final'], 'final'])
     vi.useRealTimers()
   })
+  it('el motor de respaldo limpia la vista previa una vez, al terminar; el de WebGPU, en cada parada', () => {
+    const run = (kind: string): unknown[] => {
+      const { session, s } = make()
+      const asked: unknown[] = []
+      const inside = session as unknown as { engine: object; live(): void; onProgress(p: object): void; keepStill(): void }
+      delete (inside as { live?: unknown }).live
+      inside.keepStill = () => {}
+      Object.assign(inside, { still: {} })
+      Object.assign(inside.engine, { kind, setTarget: (...a: unknown[]) => asked.push(a), pause: () => {} })
+      inside.live()
+      for (let i = 0; i < 3; i++) inside.onProgress({ stage: 'done', samples: 8, maxSamples: 8 })
+      expect(s.status.stage).toBe('done')
+      return asked
+    }
+    expect(run('webgl2')).toEqual([[8, false], [32, false], [128, true]])
+    expect(run('webgpu')).toEqual([[8, true], [32, true], [128, true]])
+  })
   it('una imagen final no se toca: queda vieja', () => {
     const { calls, s, edit } = make(true)
     s.status.mode = 'result'
