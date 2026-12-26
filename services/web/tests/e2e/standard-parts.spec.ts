@@ -124,6 +124,8 @@ test('un tornillo hace su agujero con alojamiento y trae las arandelas y la tuer
   await page.getByTestId('parts-set').check()
   await page.getByTestId('parts-hole').selectOption('Through')
   await page.getByTestId('parts-place').click()
+  // Recién ahora el comando espera el punto: un clic antes elegiría la placa.
+  await expect(page.locator('body')).toContainText('Match (on)/Set (on)/Hole (through)')
   const [x, y] = await screenOf(page, { x: 12, y: -6, z: 20 })
   await page.mouse.move(x, y)
   await page.mouse.click(x, y)

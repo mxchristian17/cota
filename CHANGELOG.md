@@ -19,6 +19,9 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 - In a hole with a counterbore, a part goes to the bottom of it.
 - A search such as `nut`, `washer` or `allen` alone picks the common one.
 
+### Fixed
+- <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the parts placed from the `PARTS` panel. A command that a script left waiting had no undo step.
+
 ## [2.87.0] — 2026-12-26
 
 ### Added
