@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import '../render/csg'
 import { makeEngine } from '../test/engineHarness'
 import { parseScript } from '../core/commands/script'
+import type { Entity } from '../core/document/types'
+import { faceMaterials, ownFaceMappings } from '../core/editing/faceLooks'
+import { frameOf } from '../core/materials/mapping'
 import { evalHost } from './eval/harness'
 import { askFirst } from './loop'
 import { SCENE_TOOLS, sceneProposal } from './sceneTools'
@@ -123,6 +126,60 @@ describe('edit_materials', () => {
     await run('edit_materials', { assign: [{ material: null, ids: [door.id] }], purge: true })
     expect(h.doc.getEntity(door.id)!.material).toBeUndefined()
     expect(h.doc.materials.map((m) => m.name)).toEqual(['Walnut melamine'])
+  })
+
+  const solid = (id: string) => (h.doc.getEntity(id) as Entity & { type: 'SOLID3D' }).props
+  const box = () => h.doc.modelEntities.filter((e) => e.type === 'SOLID3D')[1].id
+
+  it('un material sólo en unas caras: por dirección, por forma y por un punto', async () => {
+    const id = box()
+    const r = await run('edit_materials', { assign: [{ material: 'Walnut melamine', ids: [id] }, { material: 'White melamine', ids: [id], faces: ['+z', '300,20,350'] }] })
+    expect(r.isError).toBeFalsy()
+    expect(r.text).toContain('2 face(s) of 1 object(s)')
+    expect(r.touched).toEqual([id])
+    expect([...faceMaterials(solid(id)).values()].map((m) => named(m)!.name)).toEqual(['White melamine', 'White melamine'])
+    expect(named(h.doc.getEntity(id)!.material)!.name).toBe('Walnut melamine')
+    expect((await run('get_render_scene', {})).text).toContain(`faces of ${id}`)
+    await run('edit_materials', { assign: [{ material: null, ids: [id], faces: ['flat'] }] })
+    expect(faceMaterials(solid(id)).size).toBe(0)
+    expect(undone()).toBe(2)
+  })
+
+  it('mapeo de un objeto y de una cara; lo que no se dice queda y reset lo saca', async () => {
+    const id = box()
+    expect((await run('edit_materials', { map: [{ ids: [id], type: 'cylinder', facing: '-X', repeats: [4, 2], flatEnds: true }, { ids: [id], faces: ['+Z'], type: 'planar', size: [100, 50], repeats: [1, 1], center: [10, 30, 700], rotation: 30 }] })).isError).toBeFalsy()
+    expect(solid(id).mapping).toMatchObject({ kind: 'cylinder', copies: [4, 2], caps: true })
+    const [face] = ownFaceMappings(solid(id)).values()
+    const f = frameOf(face.box!)
+    expect([face.kind, face.rotation, f.at.map(Math.round), f.half.slice(0, 2).map(Math.round)]).toEqual(['planar', 30, [10, 30, 700], [50, 25]])
+    await run('edit_materials', { map: [{ ids: [id], repeats: null }] })
+    expect(solid(id).mapping).toMatchObject({ kind: 'cylinder', caps: true })
+    expect(solid(id).mapping!.copies).toBeUndefined()
+    expect((await run('get_render_scene', {})).text).toContain(`Own mapping of the texture: ${id} cylinder + 1 face(s)`)
+    await run('edit_materials', { map: [{ ids: [id], reset: true }, { ids: [id], faces: ['+Z'], reset: true }] })
+    expect([solid(id).mapping, ownFaceMappings(solid(id)).size]).toEqual([undefined, 0])
+    expect(undone()).toBe(3)
+  })
+
+  it('caras y mapeos que no se pueden: se dice por qué y no cambia nada', async () => {
+    const id = box()
+    const before = JSON.stringify(solid(id))
+    for (const [args, why] of [
+      [{ assign: [{ material: 'White melamine', ids: [id], faces: ['top'] }] }, 'faces takes flat, round, holes'],
+      [{ assign: [{ material: 'White melamine', ids: [id], faces: ['round'] }] }, 'has no face like that (it has 6)'],
+      [{ assign: [{ material: 'White melamine', layers: ['Doors'], faces: ['+Z'] }] }, 'not with layers'],
+      [{ map: [{ type: 'box' }] }, 'map needs ids'],
+      [{ map: [{ ids: [id], type: 'cube' }] }, 'type must be one of'],
+      [{ map: [{ ids: [id], facing: 'X' }] }, 'need a type with a place'],
+      [{ map: [{ ids: [id], type: 'box', facing: 'up' }] }, 'facing must be X, Y, Z'],
+      [{ map: [{ ids: [id], type: 'box', repeats: [0, 1] }] }, 'repeats are two numbers'],
+      [{ map: [{ ids: [id], type: 'box', size: [-1] }] }, 'size is a list of positive numbers'],
+      [{ map: [{ ids: [id], repeats: [2, 2] }] }, 'auto goes at real size'],
+    ] as const) {
+      const r = await run('edit_materials', args)
+      expect([r.isError, r.text.includes(why) || r.text]).toEqual([true, true])
+    }
+    expect(JSON.stringify(solid(id))).toBe(before)
   })
 })
 

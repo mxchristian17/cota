@@ -76,17 +76,21 @@ export function pieceUv(pos: Float32Array, nor: Float32Array, projection: MapPro
   return { uv, tangent: tangents(pos, nor, uv) }
 }
 
-/** Proyección de caja: cada triángulo, sobre el plano de su cara dominante, con U a lo largo del eje más largo. */
-function boxUv(pos: Float32Array, uv: Float32Array, planar: boolean): void {
-  const { order, min } = axesByLength(pos)
-  for (let t = 0, w = 0; t < pos.length; t += 9, w += 6) {
-    const n = planar ? order[2] : dominant(pos, t)
-    const [a, b] = order.filter((k) => k !== n)
-    for (let k = 0; k < 3; k++) {
-      uv[w + 2 * k] = pos[t + 3 * k + a] - min[a]
-      uv[w + 2 * k + 1] = pos[t + 3 * k + b] - min[b]
-    }
+/** Ejes de una proyección de caja: del más largo al más corto, y dónde empieza cada uno. */
+export const boxAxes = (pos: Float32Array): { order: number[]; min: number[] } => axesByLength(pos)
+
+/** Un triángulo sobre el plano de su cara dominante (o el eje `n`), con U a lo largo del eje más largo. */
+export function boxTriangle(pos: Float32Array, t: number, uv: Float32Array, w: number, { order, min }: { order: number[]; min: number[] }, n: number = dominant(pos, t)): void {
+  const [a, b] = order.filter((k) => k !== n)
+  for (let k = 0; k < 3; k++) {
+    uv[w + 2 * k] = pos[t + 3 * k + a] - min[a]
+    uv[w + 2 * k + 1] = pos[t + 3 * k + b] - min[b]
   }
+}
+
+function boxUv(pos: Float32Array, uv: Float32Array, planar: boolean): void {
+  const box = axesByLength(pos)
+  for (let t = 0, w = 0; t < pos.length; t += 9, w += 6) boxTriangle(pos, t, uv, w, box, planar ? box.order[2] : undefined)
 }
 
 function dominant(p: Float32Array, o: number): Axis {

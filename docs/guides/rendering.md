@@ -21,7 +21,7 @@ appear.
 
 | Where | What it does |
 | --- | --- |
-| Center, **Scene** | Your model, with the navigation of Model and approximate materials. A click picks a part, more clicks add parts, <kbd>Shift</kbd>+click takes one out. Cameras and lights appear here and are moved by dragging them. |
+| Center, **Scene** | Your model, with the navigation of Model and approximate materials. A click picks a part, more clicks add parts, <kbd>Shift</kbd>+click takes one out. **Faces** picks single faces instead. Cameras and lights appear here and are moved by dragging them. |
 | Center, **Image** | The last picture. If the scene changed since, **Update** makes it again; with **Auto update** it follows every change. |
 | Left | The scene: cameras, environment, lights, image and animation. Below, the material library. |
 | Right | The settings of what you picked: a material, a camera, a light, the environment, the image or the animation. |
@@ -45,6 +45,57 @@ sheen, iridescence, own light and cutout, each with its texture. The basic ones 
 
 You can do the same without leaving the drawing: [`MATERIALS`](../reference/insert.md#materials) opens the library and
 the editor as a panel, and Properties has a **Render material** row.
+
+### Single faces
+
+![A turned bolt with a knurled head and a bronze bushing](../images/render-machined.jpg)
+
+Switch from **Parts** to **Faces**, pick the faces and choose a material, or drag one onto a face. The bolt of the picture is
+[`perno-torneado.cota`](../../examples/perno-torneado.cota): one material on the part and another on the side of its head.
+
+- **Similar faces** adds the faces of the same part with the same shape and size, such as all the holes of a diameter.
+- The material follows its face when the part changes a dimension, moves, is copied, cut or joined. When a part is
+  subtracted from another, the hole takes the material of the face that made it.
+- Changing a parameter on a face that uses the material of the part gives that face its own. The part stays as it was.
+- A new material on the part leaves alone the faces that already have theirs.
+- Faces are picked in Render and only on solids. A mesh, a region or a block has one material.
+
+### Machined finishes
+
+**Machining › Finish** puts tool marks on a material. The library has them ready in *Metal* (turned steel, milled aluminum,
+knurled steel…).
+
+| Finish | What it leaves | What you set |
+| --- | --- | --- |
+| **Turned** | A helix on the side and a spiral on the end, which looks like rings | Feed per turn, depth, direction |
+| **Milled** | The arcs of the cutter, pass by pass | Feed, cutter, step over, direction |
+| **Ground** | Fine, irregular lines | Grain, depth, direction |
+| **Knurled** | Diamonds, or lines along the part with the angle at 0 | Pitch, depth, angle |
+
+They exist only in the picture: the volume, the drawings and the size of the file stay the same. From far away the marks are
+too small to tell apart and what remains is the stretched reflection, as on real metal.
+
+### Mapping: how a texture is laid
+
+The **Mapping** section belongs to the parts or faces you picked, not to the material, so two parts with the same material
+can have it laid in different ways.
+
+| Type | Use it for |
+| --- | --- |
+| **Automatic** | The initial one. Flat faces are laid straight, and shafts, holes, cones and fillets are unrolled at real size |
+| **Planar** | A logo or a label on a face |
+| **Box** | Parts with straight sides |
+| **Cylindrical** | Around an axis; *Flat ends* keeps the ends flat |
+| **Spherical**, **Shrink wrap** | Balls and rounded shapes, with two poles or only one |
+| **Rings** | Rings around a center, with any texture |
+| **One per face** | A whole copy on each face |
+
+- **Real size** uses the millimeters of the material; **Repeats**, as many copies as you say.
+- **Move**, **Rotate** and **Resize** are dragged on the model. Rotation stops every 45° and goes free with <kbd>Shift</kbd>.
+- **Facing** turns it to an axis, to a face you click or to the view. **Fit** adjusts it to what you picked, **Center** centers
+  it, **Undistort** gives the texture its proportions back and **Region…** puts it in a rectangle you drag.
+- **Copy from…** takes the mapping of another part. **Reset** goes back to the automatic one, or to the one of the part.
+- With several parts or faces picked, one mapping goes around all of them and the texture continues from one to the next.
 
 ### The library
 
@@ -109,7 +160,9 @@ is the agent, if you use it: its previews go to the AI provider you chose, like 
 ## Limits
 
 - No caustics (light focused by glass or water), hair or particles.
-- Materials go on whole parts, not on single faces.
+- Meshes, regions and blocks have one material each; only solids can have one per face.
+- When a drawing has more than 30,000 textured triangles, the Scene view lays the textures without a mapping of their own as
+  a box. The image is always right.
 - The whole image is kept in the memory of the graphics card: very large sizes may not fit on a small one.
 - Phones and small computers use smaller textures, a smaller preview and a smaller final picture (about 2.5 megapixels
   on a phone; Cota tells you when it reduces the size). Each part carries only the detail that can be told apart in the

@@ -147,7 +147,7 @@ export function riseOf(kind: 'camera' | RenderLight['kind'], box: SceneBox, floo
 }
 
 /** Todo lo que un arrastre puede mover. */
-export type HandleRole = 'body' | 'target' | 'height' | 'targetHeight' | 'focus' | 'size' | 'angle' | 'sun'
+export type HandleRole = 'body' | 'target' | 'height' | 'targetHeight' | 'focus' | 'size' | 'angle' | 'sun' | 'map'
 
 type Movable = Pick<RenderSetup, 'cameras' | 'lights'>
 

@@ -1,4 +1,4 @@
-import type { MapSlot, MaterialDef, ProceduralKind, TextureRef } from './types'
+import type { FinishKind, MapSlot, MaterialDef, ProceduralKind, TextureRef } from './types'
 
 /** Materiales de fábrica: todos calculados, sin archivos ni descargas. Al usarlos se copian al dibujo. */
 export type LibraryItem = Omit<MaterialDef, 'id'> & { category: string; group: string }
@@ -7,7 +7,7 @@ export type LibraryItem = Omit<MaterialDef, 'id'> & { category: string; group: s
 export const LIBRARY_FAMILIES = {
   Wood: ['Light', 'Medium', 'Dark', 'Lacquered'],
   'Melamine & boards': ['Wood grain', 'Solid colors', 'Stone & concrete', 'Raw boards'],
-  Metal: ['Steel & iron', 'Aluminum', 'Brass, bronze & copper', 'Precious', 'Coated'],
+  Metal: ['Steel & iron', 'Aluminum', 'Brass, bronze & copper', 'Precious', 'Coated', 'Machined'],
   Glass: ['Clear', 'Frosted', 'Tinted', 'Liquids'],
   'Stone & ceramic': ['Marble', 'Granite & quartz', 'Tiles & porcelain'],
   'Fabric & leather': ['Fabric', 'Velvet', 'Leather'],
@@ -34,6 +34,8 @@ const worn = { mapWidth: 420, mapHeight: 420, maps: maps('wear', 1, ['roughness'
 const metal = (name: string, color: string, roughness: number, more: Look = {}): Entry => [name, { color, metalness: 1, roughness, ...worn, ...more }]
 /** Cepillado a lo largo de la pieza: el reflejo se estira de través. */
 const brushed = { anisotropy: 0.55, anisotropyRotation: 90, bump: 0.035, mapWidth: 220, mapHeight: 220, maps: maps('brushed', 1, ['color', 'bump']) }
+/** Metal con las marcas de la máquina que lo hizo. */
+const machined = (name: string, color: string, roughness: number, finish: FinishKind, more: Look = {}): Entry => [name, { color, metalness: 1, roughness, finish, ...more }]
 const powder = (name: string, color: string): Entry => [name, { color, roughness: 0.55, bump: 0.03, mapWidth: 40, mapHeight: 40, maps: maps('plaster', 4, ['bump']) }]
 const glass = (name: string, more: Look): Entry => [name, { color: '#ffffff', transmission: 1, roughness: 0, ior: 1.52, ...more }]
 const marble = (name: string, color: string, seed: number, roughness: number, size = 1400): Entry => [name, { color, roughness, mapWidth: size, mapHeight: size, maps: maps('marble', seed, ['color']) }]
@@ -120,6 +122,17 @@ export const MATERIAL_LIBRARY: readonly LibraryItem[] = [
   ...group('Metal', 'Aluminum', metal('Polished aluminum', '#e3e4e5', 0.12), metal('Brushed aluminum', '#dcdcdb', 0.27, brushed), metal('Anodized aluminum', '#c3c5c8', 0.46), metal('Anodized black', '#2c2d30', 0.5)),
   ...group('Metal', 'Brass, bronze & copper', metal('Polished brass', '#e8c27a', 0.16), metal('Brushed brass', '#dbb46c', 0.25, brushed), metal('Aged brass', '#a98a52', 0.5), metal('Copper', '#f0a98a', 0.26), metal('Bronze', '#a0764f', 0.42), metal('Dark bronze', '#5b4636', 0.46)),
   ...group('Metal', 'Precious', metal('Gold', '#ffd88a', 0.18), metal('Rose gold', '#eebda4', 0.18), metal('Silver', '#eceae4', 0.14)),
+  ...group(
+    'Metal',
+    'Machined',
+    machined('Turned steel', '#c2c1be', 0.22, 'turned'),
+    machined('Turned aluminum', '#dfe0e0', 0.24, 'turned', { finishPitch: 0.15 }),
+    machined('Turned brass', '#dfb870', 0.2, 'turned', { finishPitch: 0.15 }),
+    machined('Milled steel', '#bfbfbd', 0.24, 'milled'),
+    machined('Milled aluminum', '#dcdddd', 0.26, 'milled', { finishPitch: 0.8, finishTool: 80, finishStep: 60 }),
+    machined('Ground steel', '#c6c6c4', 0.18, 'ground'),
+    machined('Knurled steel', '#bcbbb8', 0.26, 'knurled'),
+  ),
   ...group('Metal', 'Coated', powder('Powder coat black', '#1d1e20'), powder('Powder coat gray', '#77797c'), powder('Powder coat white', '#e4e4e1')),
 
   ...group('Glass', 'Clear', glass('Clear glass', { attenuationColor: '#d8efe6', attenuationDistance: 400 }), glass('Window glass', { thinWalled: true }), glass('Crystal', { ior: 1.62, dispersion: 0.35 })),

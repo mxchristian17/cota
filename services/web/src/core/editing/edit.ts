@@ -6,7 +6,7 @@ import { commonOf } from '../document/common'
 import type { Vec3 } from '../math'
 import type { Entity, EntityInput } from '../document/types'
 import { scaleSolid, translateSolid } from './solid'
-import { translateMesh } from './mesh'
+import { mapMesh, translateMesh } from './mesh'
 import { mapNote } from '../geom/note'
 
 /** Traslada las coordenadas de una entidad in-place (3D). */
@@ -135,7 +135,7 @@ export function scaleEntity(e: Entity, c: Vec3, f: number): void {
       scaleSolid(e.props, c, f)
       break
     case 'MESH3D':
-      e.props.vertices = e.props.vertices.map(s)
+      mapMesh(e.props, s)
       break
     case 'DIMENSION':
       e.props.points = e.props.points.map(s)

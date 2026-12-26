@@ -6,12 +6,20 @@ import { deviceBudget, finalSize } from './budget'
 import { backdropCovers, backdropFor, backdropsFor, sameBackdrop, type Backdrop } from './backdrop'
 import { closeAll } from './build'
 import { defaultCamera, engineCamera, orbitOf, orbitPosition, type Orbit, type P3 } from './camera'
-import { needsDetail, prepareScene, sceneSpace, SceneTooBig, toDrawing, toRender, type SceneSpace } from './convert'
+import { isLaid, needsDetail, prepareScene, sceneSpace, SceneTooBig, toDrawing, toRender, type SceneSpace } from './convert'
+import { layingKey, wrapping } from './physical'
 import { environmentKey } from './environment'
 import { encodeExr } from './exr'
 import { limitImages, loadImages, loadSky } from './images'
 import { Preparer } from './preparer'
 import type { EngineCamera, EngineEvents, EngineProgress, RenderEngine, RenderScene } from './types'
+
+/** Lo que toca un rayo: qué pieza, dónde y hacia dónde mira ahí, en coordenadas del dibujo. */
+interface Hit {
+  id: string
+  point: P3
+  normal: P3
+}
 
 export interface SessionHost {
   doc(): DocumentModel
@@ -22,7 +30,7 @@ export interface SessionHost {
   /** Cambia la cámara guardada en el dibujo. */
   saveCamera(c: RenderCamera): void
   /** La primera pieza que toca un rayo, en coordenadas del dibujo. */
-  cast(origin: P3, dir: P3): { id: string; point: P3 } | null
+  cast(origin: P3, dir: P3): Hit | null
   /** ¿La vista previa sigue sola los cambios? Si no, se avisa que quedó vieja. */
   auto(): boolean
   setStale(on: boolean): void
@@ -402,7 +410,12 @@ export class RenderSession {
     }
     // Valores de los materiales: las piezas siguen usando los mismos.
     const doc = this.host.doc()
+    const changed = doc.materials.filter((m) => s.materials.has(m.id) && layingKey(m) !== layingKey(s.materials.get(m.id)!))
+    // La medida de la textura sola la cambia el motor, salvo en las piezas con un mapeo elegido.
+    const rewrap = changed.some((m) => JSON.stringify(wrapping(m)) !== JSON.stringify(wrapping(s.materials.get(m.id)!))) || (changed.length > 0 && [...doc.everyEntity()].some(isLaid))
     for (const m of doc.materials) if (s.materials.has(m.id)) s.materials.set(m.id, m)
+    // La textura se apoya distinto en las piezas: hay que volver a armarlas.
+    if (rewrap) return void this.rebuild()
     void loadImages(doc)
       .then(async (images) => ({ images, prepared: await this.preparer.all(s.materials.values(), images, setup, () => loadSky(doc)) }))
       .then((ready) => {
@@ -471,7 +484,7 @@ export class RenderSession {
   }
 
   /** Pieza bajo un punto de la imagen (de 0 a 1 desde arriba a la izquierda). */
-  pieceAt(u: number, v: number): { id: string; point: P3 } | null {
+  pieceAt(u: number, v: number): Hit | null {
     if (!this.scene?.parts.length) return null
     const e = this.engineCam()
     const f = [0, 1, 2].map((i) => e.target[i] - e.position[i])

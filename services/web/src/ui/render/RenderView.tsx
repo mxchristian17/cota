@@ -10,7 +10,7 @@ import { sub, unit } from '../../render/scene/handles'
 import type { Viewport } from '../../render/Viewport'
 import { MODEL_TAB } from '../../core/document/DocumentModel'
 import { UiIcon } from '../uiIcons'
-import { addCamera, applyMaterial, patchCamera, pickPiece, removeCamera, removeLight, saveFile, setSetup, importEnvironment, isHdr } from './actions'
+import { addCamera, dropOn, patchCamera, pickAt, pickNothing, pickSimilar, removeCamera, removeLight, saveFile, setSetup, importEnvironment, isHdr, type Touched } from './actions'
 import { duration } from '../../core/animation/film'
 import { AnimationSettings } from './AnimationSettings'
 import { openTimeline, renderAnimation, shotNow, type View } from './animation'
@@ -172,7 +172,7 @@ function Workspace() {
   const renderFilm = async (): Promise<void> => {
     prepare()
     useStore.getState().animStop()
-    useStore.setState({ selection: [] })
+    pickNothing()
     setPick({ kind: 'animation' })
     const e = await engine(true)
     if (e && !(await renderAnimation(e.session, docName))) toScene()
@@ -267,12 +267,13 @@ function Workspace() {
     layer.refresh()
   })
   // Elegir piezas abre sus materiales.
-  const picked = selection.length > 0
+  const faces = useRender((s) => s.faces)
+  const picked = selection.length + faces.length > 0
   useEffect(() => {
     if (!picked) return
     setPick({ kind: 'material' })
     setSheet('material')
-  }, [selection, picked, setPick])
+  }, [selection, faces, picked, setPick])
 
   // Navegación y selección sobre la imagen.
   useEffect(() => {
@@ -285,7 +286,7 @@ function Workspace() {
       viewHeight: () => session.viewHeight(),
       click: (x, y, remove) => {
         const h = session.pieceAt(x / f.clientWidth, y / f.clientHeight)
-        if (!useRender.getState().focusing) return pickPiece(h?.id ?? null, remove)
+        if (!useRender.getState().focusing) return pickAt(h, remove)
         const id = useStore.getState().doc.renderSetup.activeCamera
         if (!h || !id) return
         patchCamera(id, { focus: h.point })
@@ -311,9 +312,10 @@ function Workspace() {
         void useStore.getState().saveDocument()
       } else if (e.key === 'Escape' && !typing) {
         if (layer?.cancel()) return
-        if (r.placing || r.focusing) r.set({ placing: null, focusing: false })
+        if (r.mapPick) r.set({ mapPick: null })
+        else if (r.placing || r.focusing) r.set({ placing: null, focusing: false })
         else if (r.looking) r.set({ looking: null })
-        else useStore.setState({ selection: [] })
+        else pickNothing()
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && 'id' in r.pick) {
         if (r.pick.kind === 'camera') removeCamera(r.pick.id)
         else removeLight(r.pick.id)
@@ -327,13 +329,13 @@ function Workspace() {
   }, [layer])
 
   // Soltar un material sobre una pieza, en el modelo o en la imagen.
-  useEffect(() => (viewport ? acceptMaterial(viewport.host, (x, y) => viewport.surfaceAt(x, y)?.id ?? viewport.pickAt(x, y)) : undefined), [viewport])
+  useEffect(() => (viewport ? acceptMaterial(viewport.host, (x, y) => viewport.surfaceAt(x, y) ?? flatAt(viewport.pickAt(x, y))) : undefined), [viewport])
   useEffect(() => {
     const f = frame.current
     if (!session || !f) return
     return acceptMaterial(f, (x, y) => {
       const r = f.getBoundingClientRect()
-      return session.pieceAt((x - r.left) / r.width, (y - r.top) / r.height)?.id ?? null
+      return session.pieceAt((x - r.left) / r.width, (y - r.top) / r.height)
     })
   }, [session])
 
@@ -382,7 +384,7 @@ function Workspace() {
       <main className="rv-stage" ref={stage}>
         {view === 'scene' && (
           <div className="rv-hud">
-            <SceneBar viewport={viewport} count={selection.length} />
+            <SceneBar viewport={viewport} count={faces.length || selection.length} />
             <figure className="rv-pip" hidden={!cam || looking === cam.id} data-testid="camera-pip">
               <canvas ref={pip} style={{ aspectRatio: `${width} / ${height}` }} />
               <figcaption>
@@ -493,8 +495,11 @@ async function saveImage(session: RenderSession | null, docName: string, kind: '
   return true
 }
 
-/** Un material arrastrado que se suelta sobre una pieza, o un HDRI que se suelta en cualquier parte. */
-function acceptMaterial(el: HTMLElement, at: (x: number, y: number) => string | null): () => void {
+/** Una región no tiene volumen: el rayo no la toca, pero se la puede elegir. */
+const flatAt = (id: string | null): Touched | null => (id ? { id, point: [0, 0, 0], normal: [0, 0, 1] } : null)
+
+/** Un material arrastrado que se suelta sobre una pieza o una cara, o un HDRI que se suelta en cualquier parte. */
+function acceptMaterial(el: HTMLElement, at: (x: number, y: number) => Touched | null): () => void {
   const over = (e: DragEvent): void => {
     if (!dragged.material) return
     e.preventDefault()
@@ -513,12 +518,8 @@ function acceptMaterial(el: HTMLElement, at: (x: number, y: number) => string | 
     if (!m) return
     e.preventDefault()
     e.stopPropagation()
-    const id = at(e.clientX, e.clientY)
-    if (!id) return
-    const sel = useStore.getState().selection
-    // Soltarlo sobre una pieza elegida lo aplica a todas las elegidas.
-    applyMaterial(m, sel.includes(id) ? sel : [id])
-    if (!sel.includes(id)) useStore.setState({ selection: [id] })
+    const h = at(e.clientX, e.clientY)
+    if (h) dropOn(m, h)
   }
   el.addEventListener('dragover', over)
   el.addEventListener('drop', drop)
@@ -536,10 +537,18 @@ const HINT: Record<Placing, [string, string]> = {
   point: [`${CLICK} where the bulb goes`, ''],
 }
 
+/** Lo que el mapeo espera del modelo. */
+const MAP_HINT = {
+  normal: `${CLICK} the face the texture must look out from`,
+  copy: `${CLICK} the part or face to copy the mapping from`,
+  region: 'Drag a rectangle for the texture to fill',
+}
+
 /** Barra sobre el modelo: qué hacer ahora, lo elegido y encuadrar. */
 function SceneBar({ viewport, count }: { viewport: Viewport | null; count: number }) {
-  const { placing, aiming, focusing, looking } = useRender()
+  const { placing, aiming, focusing, looking, by, faces, mapPick } = useRender()
   const { set } = useRender.getState()
+  const noun = faces.length ? 'face' : 'part'
   const camera = useStore((s) => s.doc.renderSetup.cameras.find((c) => c.id === looking)?.name)
   const done = (label: string, onClick: () => void): ReactNode => (
     <button className="btn btn-sm" onClick={onClick} data-testid="hud-done">{label}</button>
@@ -550,6 +559,11 @@ function SceneBar({ viewport, count }: { viewport: Viewport | null; count: numbe
         <>
           <strong>{HINT[placing][aiming ? 1 : 0]}</strong>
           {done('Cancel', () => set({ placing: null, aiming: false }))}
+        </>
+      ) : mapPick ? (
+        <>
+          <strong>{MAP_HINT[mapPick]}</strong>
+          {done('Cancel', () => set({ mapPick: null }))}
         </>
       ) : focusing ? (
         <>
@@ -563,11 +577,12 @@ function SceneBar({ viewport, count }: { viewport: Viewport | null; count: numbe
         </>
       ) : count ? (
         <>
-          <strong>{count === 1 ? '1 part selected' : `${count} parts selected`}</strong>
-          <button className="btn btn-sm" onClick={() => pickPiece(null, false)} data-testid="render-deselect">Clear</button>
+          <strong>{count === 1 ? `1 ${noun} selected` : `${count} ${noun}s selected`}</strong>
+          {faces.length > 0 && <button className="btn btn-sm" onClick={pickSimilar} title="Add the faces of the same part with the same shape and size" data-testid="faces-similar">Similar faces</button>}
+          <button className="btn btn-sm" onClick={pickNothing} data-testid="render-deselect">Clear</button>
         </>
       ) : (
-        <span>{CLICK} parts to give them a material. Drag cameras and lights to move them.</span>
+        <span>{CLICK} {by === 'face' ? 'faces' : 'parts'} to give them a material. Drag cameras and lights to move them.</span>
       )}
       <button className="icon-btn" title="Show the whole model" aria-label="Show the whole model" onClick={() => viewport?.zoomExtents()} data-testid="scene-fit">
         <UiIcon name="expand" />

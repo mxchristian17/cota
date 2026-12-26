@@ -14,6 +14,9 @@ On a phone Cota opens a reduced view made for the field (tablets and computers k
 - **Measure** runs DIST: press, drag the ring that sits above your finger onto the point (object snap catches ends,
   midpoints and centers) and lift; then the second point. The card shows the distance, ΔX, ΔY, ΔZ and the angle,
   and the measured segment stays drawn until you close it.
+- **Agent** opens the whole [agent](agent.md): write, attach files, approve or reject changes, choose the model and the key, and
+  see your conversations. It takes the full screen to write and half of it when there is something to see in the drawing.
+  **⋮ ▸ Save…** and **⋮ ▸ Undo** keep or take back what it did.
 - **⋮ ▸ Full editor** goes to the complete editor and **MOBILEVIEW** (View menu) comes back; the choice is saved with
   your preferences. `?mobile=1` in the address forces the phone view in that tab.
 

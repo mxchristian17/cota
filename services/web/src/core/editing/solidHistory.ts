@@ -1,5 +1,6 @@
 import type { SolidProps } from '../document/types'
 import { activePathMap, activeWithOrigin, isInactive, isWhole } from './solidActive'
+import { takeMarks } from './solidShape'
 import { getParam, nodeAt, reanchorAbove, short, solidChildren, type RefReport } from './solidParams'
 import { nearestEdge, solidTopology } from './topology'
 
@@ -234,9 +235,9 @@ const parentOf = (path: string): { path: string; i: number } => {
   return { path: parts.slice(0, -1).join('.'), i: Number(parts[parts.length - 1]) }
 }
 
-/** Pone `node` en `path` (la raíz incluida). Las roscas cuelgan de la raíz: quedan en la que haya. */
+/** Pone `node` en `path` (la raíz incluida). Las marcas cuelgan de la raíz: quedan en la que haya. */
 function putAt(root: SolidProps, path: string, node: SolidProps): SolidProps {
-  if (path === '') return root.threads && !node.threads ? { ...node, threads: root.threads } : node
+  if (path === '') return takeMarks(node, root)
   const up = parentOf(path)
   const parent = nodeAt(root, up.path) as SolidProps
   if ('operands' in parent) parent.operands[up.i] = node
@@ -295,13 +296,15 @@ export function moveOperation(root: SolidProps, path: string, earlier: boolean):
   const low = before(top)
   const base = low && before(low)
   if (!low || !base) return { ok: false, error: earlier ? 'It is already the first operation after the base.' : 'The base of the solid stays first.' }
-  const { threads, ...bare } = top
+  const { threads, looks, mapping, ...bare } = top
   const lower = over(bare as SolidProps, base)
   const upper = over(low, lower)
   const [a, b] = [opLabel(top), opLabel(low)]
   if (lostEdges(lower) > lostEdges(top)) return { ok: false, error: `${a} cannot go before ${b}: it uses edges that ${b} creates or changes.` }
   if (lostEdges(upper) > lostEdges(low)) return { ok: false, error: `${b} cannot go after ${a}: it uses edges that ${a} removes or changes.` }
   if (threads) upper.threads = threads
+  if (looks) upper.looks = [...(upper.looks ?? []), ...looks]
+  if (mapping) upper.mapping = mapping
   // El punto de retroceso no se mueve con las operaciones.
   mark(lower, 'rolledBack', !!low.rolledBack)
   mark(upper, 'rolledBack', !!top.rolledBack)

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { useStore } from '../store/store'
 import { agentVisible } from '../core/ui/phone'
-import { isPhone } from '../ui/appWindow'
+import { isPhone, mobileActive } from '../ui/appWindow'
 import { idbGet, idbSet } from '../core/io/idb'
 import { agentBridge } from '../core/agentBridge'
 import { OPENAI_BASE, PROVIDERS, usesBaseUrl, type ChatMessage, type ProviderConfig, type ProviderId } from './providers'
@@ -310,11 +310,16 @@ function browserHost(withContext = true): AgentHost {
   }
 }
 
+/** Pantalla chica, o la vista de celular elegida a mano: ahí el agente arranca cerrado. */
+const small = (): boolean => {
+  const { viewForce, viewMode } = useStore.getState()
+  return isPhone() || (viewForce ?? mobileActive(viewMode))
+}
 /** Abre el panel si no se ve: lo que se pregunta ahí tiene que verse, también desde la vista de Render. */
 function revealPanel(): void {
   const r = useRender.getState()
   if (r.open) r.set({ agent: true })
-  else if (!agentVisible(useStore.getState(), isPhone())) useStore.getState().setAgentPanel({ open: true })
+  else if (!agentVisible(useStore.getState(), small())) useStore.getState().setAgentPanel({ open: true })
 }
 
 /** Las cajas de una conversación (las vistas las dibujan). */
@@ -608,7 +613,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
     // Abierto/cerrado es una preferencia de la interfaz (se guarda con las demás, por usuario): vive en el store.
     toggle: (open) => {
-      const next = open ?? !agentVisible(useStore.getState(), isPhone())
+      const next = open ?? !agentVisible(useStore.getState(), small())
       useStore.getState().setAgentPanel({ open: next })
     },
     load: async () => {

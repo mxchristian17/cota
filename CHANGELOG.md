@@ -4,6 +4,28 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.86.0] — 2026-12-25
+
+### Added
+- **Materials on single faces.** In Render, switch from **Parts** to **Faces** and pick the faces of a solid; **Similar faces**
+  adds the ones with the same shape and size. The material follows its face when the part changes, is copied, cut or joined.
+- **Mapping:** how a texture is laid on each part or face. Automatic, planar, box, cylindrical, spherical, shrink wrap,
+  rings or one per face, moved, rotated and resized on the model.
+- **Machined finishes:** turned, milled, ground and knurled, with their feed, depth and direction. Seven are ready in the
+  library.
+- The agent can choose faces and lay textures with `edit_materials`.
+- **The whole agent in the phone view**, with **Save…** and **Undo** in its menu.
+- `SELECTLAYER`, also in the right-click menu as **Select All on Layer**: selects everything on the layers of what is
+  selected.
+
+### Changed
+- Without a mapping of its own, a texture is unrolled on shafts, holes, cones and fillets at real size. Before, they were
+  covered as a box and the grain was cut.
+- The Scene view shows textures in the same place as the final image.
+
+### Fixed
+- **File › Open recent** closed with a quick click or a tap right after opening.
+
 ## [2.85.0] — 2026-12-25
 
 ### Added

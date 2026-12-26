@@ -16,7 +16,7 @@ vi.mock('../store/store', async () => {
     })),
   }
 })
-vi.mock('../ui/appWindow', () => ({ isPhone: () => false }))
+vi.mock('../ui/appWindow', () => ({ isPhone: () => false, mobileActive: () => false }))
 vi.mock('../core/ui/phone', () => ({ agentVisible: () => false }))
 
 const { useStore } = await import('../store/store')

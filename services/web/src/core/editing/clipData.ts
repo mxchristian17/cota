@@ -120,10 +120,10 @@ function withBreps(trees: SolidProps[]): { breps?: Record<string, BrepModel> } {
 }
 
 /** Huella de una definición para compararla con otra de otro dibujo: sin ids y con las capas por nombre. */
-function blockSignature(b: BlockDef, layerName: (id: string) => string, materialId: (id: string) => string | undefined): string {
+function blockSignature(b: BlockDef, layerName: (id: string) => string, mats?: ReadonlyMap<string, string>): string {
   return JSON.stringify(
     // `undefined` no se escribe: la huella no lleva el id ni el id de la capa.
-    b.entities.map((e) => [layerName(e.layer), { ...e, id: undefined, layer: undefined, material: e.material && materialId(e.material) }]),
+    b.entities.map((e) => [layerName(e.layer), { ...(mats ? remapMaterial(structuredClone(e), mats) : e), id: undefined, layer: undefined }]),
   )
 }
 
@@ -184,7 +184,7 @@ export function pasteClip(doc: DocumentModel, clip: ClipData, d: { x: number; y:
       taken.add(b.name)
       continue
     }
-    if (blockSignature(have, docLayerName, (id) => id) === blockSignature(b, clipLayerName, (id) => mats.get(id))) continue // la misma: se usa la del dibujo
+    if (blockSignature(have, docLayerName) === blockSignature(b, clipLayerName, mats)) continue // la misma: se usa la del dibujo
     if (b.name.startsWith('*')) {
       const name = freeAnonymousName(b.name, taken)
       taken.add(name)

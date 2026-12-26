@@ -5,10 +5,13 @@ import { MODEL_TAB } from '../../core/document/DocumentModel'
 import { unitToMm } from '../../core/layout/scale'
 import { loadImages } from '../../render/realistic/images'
 import { SceneLayer } from '../../render/scene/SceneLayer'
+import { sourceOf } from '../../render/realistic/convert'
+import { pickedTriangles } from '../../render/faceLooks'
 import { touchConfig } from '../../render/touchGesture'
 import type { Viewport } from '../../render/Viewport'
-import { addCamera, addLight, patchCamera, setSetup } from './actions'
+import { addCamera, addLight, byPart, patchCamera, pickFace, pickNothing, setSetup } from './actions'
 import { cameraRoute, keySun, shotNow } from './animation'
+import { current, dragMapping, mappingPicked, undragMapping } from './mapping'
 
 const mm = (): number => unitToMm(useStore.getState().doc.units)
 
@@ -54,7 +57,7 @@ export function useSceneViewport(stage: RefObject<HTMLElement | null>): { viewpo
       mm,
       pick: () => r().pick,
       setPick: (p) => {
-        useStore.setState({ selection: [] })
+        pickNothing()
         r().setPick(p)
       },
       save: (kind, patch) => patch.sunAzimuth !== undefined && patch.sunElevation !== undefined && keySun(patch.sunAzimuth, patch.sunElevation) ? undefined : setSetup(kind, patch, false, kind === 'camera' && r().looking ? null : undefined),
@@ -63,7 +66,7 @@ export function useSceneViewport(stage: RefObject<HTMLElement | null>): { viewpo
       place: (kind, position, target) => {
         r().set({ placing: null, aiming: false })
         const id = kind === 'camera' ? addCamera({ position, target, focalLength: 35 }) : addLight(kind, position, target, mm())
-        useStore.setState({ selection: [] })
+        pickNothing()
         r().setPick({ kind: kind === 'camera' ? 'camera' : 'light', id })
       },
       focusing: () => r().focusing,
@@ -73,17 +76,31 @@ export function useSceneViewport(stage: RefObject<HTMLElement | null>): { viewpo
         if (id) patchCamera(id, { focus: p })
         r().set({ focusing: false })
       },
+      picksFaces: () => r().by === 'face',
+      pickFace,
       looking: () => r().looking,
       look: (id) => r().set({ looking: id }),
       shot: () => (r().looking ? null : shotNow()),
       route: () => (r().timeline ? cameraRoute() : null),
+      mapping: () => {
+        const map = r().mapping ? current() : null
+        return map && { map, mode: r().gizmo }
+      },
+      mapPick: () => r().mapPick,
+      mapPicked: mappingPicked,
+      remap: dragMapping,
+      unmap: undragMapping,
     })
     setLayer(l)
     const offFrames = useStore.subscribe((s, was) => {
       if (s.anim.t !== was.anim.t || s.anim.previewing !== was.anim.previewing || s.anim.id !== was.anim.id) l.refresh()
     })
+    const offMap = useRender.subscribe((s, was) => {
+      if (s.mapping !== was.mapping || s.gizmo !== was.gizmo || s.mapPick !== was.mapPick || s.faces !== was.faces) l.refresh()
+    })
     return () => {
       offFrames()
+      offMap()
       cancelAnimationFrame(settle)
       l.dispose()
       setLayer(null)
@@ -108,6 +125,20 @@ export function useSceneViewport(stage: RefObject<HTMLElement | null>): { viewpo
       live = false
     }
   }, [viewport, version])
+
+  // Las caras elegidas, resaltadas.
+  const faces = useRender((s) => s.faces)
+  useEffect(() => {
+    if (!viewport || !faces.length) return
+    const { doc } = useStore.getState()
+    const tris = [...byPart(faces)].flatMap(([id, picks]) => {
+      const e = doc.getEntity(id)
+      const soup = e?.type === 'SOLID3D' ? sourceOf(e) : null
+      return soup && e?.type === 'SOLID3D' ? pickedTriangles(e.props, soup, picks) : []
+    })
+    viewport.markFaces(tris)
+    return () => viewport.markFaces([])
+  }, [viewport, faces, version])
 
   // Mirar por una cámara y volver a donde se estaba.
   const looking = useRender((s) => s.looking)

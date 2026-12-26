@@ -100,9 +100,18 @@ export function findArcs(ring: Vec3[]): Array<[number, number]> {
   return out
 }
 
+/** `next` con las roscas, las caras pintadas y el mapeo del nodo cuyo lugar toma. */
+export function takeMarks(next: SolidProps, from: SolidProps): SolidProps {
+  const threads = next.threads ?? from.threads
+  // Primero lo pintado más arriba en el historial: es lo que se ve.
+  const looks = from.looks && next.looks ? [...next.looks, ...from.looks] : (from.looks ?? next.looks)
+  const mapping = from.mapping ?? next.mapping
+  return threads === next.threads && looks === next.looks && mapping === next.mapping ? next : { ...next, ...(threads ? { threads } : {}), ...(looks ? { looks } : {}), ...(mapping ? { mapping } : {}) }
+}
+
 /** Pasa el nodo `p` (en su lugar) a ser `next`, con su nombre y sus marcas del historial. */
 export function become(p: SolidProps, next: SolidProps): void {
-  const { name, suppressed, rolledBack, threads } = p
+  const { name, suppressed, rolledBack, threads, looks, mapping } = p
   for (const k of Object.keys(p)) delete (p as never as Record<string, unknown>)[k]
-  Object.assign(p, next, name ? { name } : {}, suppressed ? { suppressed } : {}, rolledBack ? { rolledBack } : {}, threads ? { threads } : {})
+  Object.assign(p, next, name ? { name } : {}, suppressed ? { suppressed } : {}, rolledBack ? { rolledBack } : {}, threads ? { threads } : {}, looks ? { looks } : {}, mapping ? { mapping } : {})
 }

@@ -3,13 +3,20 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { paramOf } from '../../core/materials/material'
 import type { MaterialDef, TextureRef } from '../../core/materials/types'
 import { pattern, patternPixels } from '../realistic/procedural'
+import type { Entity, Layer, SolidEntity } from '../../core/document/types'
+import { lookIds } from '../../core/editing/faceLooks'
+import type { Vec3 } from '../../core/math'
+import { isLaid, laidParts, trianglesOf, type LaidPart } from '../realistic/convert'
+import { layingKey } from '../realistic/physical'
 import type { Pixels } from '../realistic/types'
 
 /** Materiales del visor en la vista de Render: parecidos a los del render, a precio de visor. */
 
 /** Alcanza para reconocer la veta y pesa 16 veces menos que la del render. */
 const DETAIL = 256
-/** Atributo de cada vértice de un lote con textura: el orden de los ejes de su pieza (`axisCode`) y su esquina menor. */
+/** Triángulos de piezas sin mapeo elegido que se apoyan una por una: con más, abrir la vista se hace esperar. */
+const LAY_MAX = 30_000
+/** Atributo de cada vértice de un lote con textura: el orden de los ejes de su pieza (`axisCode`) y su esquina menor; o −1 y sus coordenadas. */
 export const GRAIN_ATTR = 'grain'
 
 /** Ejes de una caja, del más largo al más corto, en un número: así la veta corre a lo largo de cada pieza. */
@@ -18,14 +25,14 @@ export function axisCode(size: readonly [number, number, number]): number {
   return o[0] + 3 * o[1]
 }
 
-/** Un `grain` por vértice de una pieza, desde sus posiciones. */
-export function writeGrain(out: Float32Array, at: number, pos: ArrayLike<number>): void {
+/** Un `grain` por vértice de una pieza, desde sus posiciones; si es una parte, desde las de la pieza entera (`like`). */
+export function writeGrain(out: Float32Array, at: number, pos: ArrayLike<number>, like = pos): void {
   const lo = [Infinity, Infinity, Infinity]
   const hi = [-Infinity, -Infinity, -Infinity]
-  for (let i = 0; i < pos.length; i++) {
+  for (let i = 0; i < like.length; i++) {
     const k = i % 3
-    if (pos[i] < lo[k]) lo[k] = pos[i]
-    if (pos[i] > hi[k]) hi[k] = pos[i]
+    if (like[i] < lo[k]) lo[k] = like[i]
+    if (like[i] > hi[k]) hi[k] = like[i]
   }
   const code = axisCode([hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]])
   for (let v = 0; v < pos.length / 3; v++) {
@@ -35,6 +42,11 @@ export function writeGrain(out: Float32Array, at: number, pos: ArrayLike<number>
     out[w + 2] = lo[1]
     out[w + 3] = lo[2]
   }
+}
+
+/** Un `grain` por vértice de una pieza que ya trae sus coordenadas. */
+export function writeUv(out: Float32Array, at: number, uv: ArrayLike<number>): void {
+  for (let v = 0; v < uv.length / 2; v++) out.set([-1, uv[2 * v], uv[2 * v + 1], 0], 4 * (at + v))
 }
 
 const VERTEX = `attribute vec4 ${GRAIN_ATTR};
@@ -50,14 +62,15 @@ varying vec3 vMapPos;
 varying vec3 vMapNormal;
 flat varying float vAxes;
 vec4 sceneTexel() {
-  int a = int(mod(vAxes + 0.5, 3.0));
-  int b = int(floor((vAxes + 0.5) / 3.0));
+  float axes = max(vAxes, 1.0);
+  int a = int(mod(axes + 0.5, 3.0));
+  int b = int(floor((axes + 0.5) / 3.0));
   int c = 3 - a - b;
   vec3 n = abs(vMapNormal);
   int f = n.x > n.y && n.x > n.z ? 0 : n.y >= n.z ? 1 : 2;
   int u = f == a ? b : a;
   int v = f == c ? b : c;
-  vec2 q = vec2(vMapPos[u], vMapPos[v]);
+  vec2 q = vAxes < -0.5 ? vMapPos.xy : vec2(vMapPos[u], vMapPos[v]);
   vec2 r = vec2(q.x * sceneMapTurn.x + q.y * sceneMapTurn.y, q.y * sceneMapTurn.x - q.x * sceneMapTurn.y);
   return texture2D(sceneMap, r * sceneMapSize.xy + sceneMapSize.zw);
 }
@@ -89,11 +102,14 @@ export class ScenePaint {
     gen.dispose()
   }
 
-  /** Los valores de los materiales del dibujo; `mm`: milímetros por unidad. No hace falta rehacer ningún lote. */
-  set(defs: readonly MaterialDef[], images: ReadonlyMap<string, Pixels>, mm: number): void {
+  /** Los valores de los materiales del dibujo; `mm`: milímetros por unidad. Devuelve si hay que rehacer los lotes. */
+  set(defs: readonly MaterialDef[], images: ReadonlyMap<string, Pixels>, mm: number): boolean {
     this.defs = new Map(defs.map((d) => [d.id, d]))
     this.images = images
     this.mm = mm
+    const laying = `${mm}|${defs.map(layingKey).join()}`
+    const moved = this.anyLaid && laying !== this.laying
+    this.laying = laying
     for (const [id, m] of this.made) this.dress(this.defs.get(id), m.mat, m.uniforms)
     const used = new Set(defs.flatMap((d) => (d.maps?.color ? [refKey(d.maps.color)] : [])))
     for (const [k, t] of this.textures)
@@ -101,8 +117,42 @@ export class ScenePaint {
         t.dispose()
         this.textures.delete(k)
       }
+    return moved
   }
   private mm = 1
+  /** Lo que mueve una textura ya apoyada. */
+  private laying = ''
+  /** ¿Alguna pieza trae sus coordenadas? Dependen de las medidas del material. */
+  anyLaid = false
+  private left = 0
+  private readonly laidBy = new WeakMap<object, { at: string; parts: LaidPart[]; cost: number }>()
+  /** Se van a armar los lotes de nuevo. */
+  begin(): void {
+    this.anyLaid = false
+    this.left = LAY_MAX
+  }
+  /**
+   * Una pieza con la textura apoyada como en la imagen: las que tienen un mapeo elegido y, mientras alcance `LAY_MAX`, las
+   * demás. null: sobre las caras de una caja, que lo hace la placa de video.
+   */
+  laid(e: Entity, origin: Vec3, layers: readonly Layer[]): LaidPart[] | null {
+    const chosen = isLaid(e)
+    if (!chosen && (e.type !== 'SOLID3D' || this.left <= 0 || !this.textured(e, layers))) return null
+    const at = `${origin}|${e.material ?? layers.find((l) => l.id === e.layer)?.material}|${this.laying}`
+    let have = this.laidBy.get(e.props)
+    if (have?.at !== at) {
+      const cost = chosen ? 0 : trianglesOf(e)
+      if (cost > this.left) return null
+      this.laidBy.set(e.props, (have = { at, parts: laidParts(e, this.mm / 1000, origin, layers, this.defs), cost }))
+    }
+    this.left -= have.cost
+    this.anyLaid = true
+    return have.parts
+  }
+  private textured(e: SolidEntity, layers: readonly Layer[]): boolean {
+    const ids = [e.material ?? layers.find((l) => l.id === e.layer)?.material ?? '', ...lookIds(e.props)]
+    return ids.some((id) => this.defs.get(id)?.maps?.color)
+  }
 
   has(id: string): boolean {
     return this.defs.has(id)
@@ -117,7 +167,7 @@ export class ScenePaint {
       const uniforms: Uniforms = { sceneMap: { value: this.blank }, sceneMapSize: { value: new THREE.Vector4() }, sceneMapTurn: { value: new THREE.Vector2(1, 0) } }
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, uniforms)
-        sh.vertexShader = VERTEX + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n  vMapPos = position - ${GRAIN_ATTR}.yzw;\n  vMapNormal = normal;\n  vAxes = ${GRAIN_ATTR}.x;`)
+        sh.vertexShader = VERTEX + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n  vMapPos = ${GRAIN_ATTR}.x < -0.5 ? vec3(${GRAIN_ATTR}.yz, 0.0) : position - ${GRAIN_ATTR}.yzw;\n  vMapNormal = normal;\n  vAxes = ${GRAIN_ATTR}.x;`)
         sh.fragmentShader = FRAGMENT + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= sceneTexel();')
       }
       mat.customProgramCacheKey = () => 'scene-paint'

@@ -1,4 +1,5 @@
 import { insetFace, type Side } from './faceInset'
+import type { RawShape } from './types'
 import { weldRows } from './weld'
 
 /**
@@ -39,9 +40,9 @@ interface Vert {
 }
 
 /** `limit`: con más triángulos que esto, la pieza queda como está. */
-export function softenEdges(pos: Float32Array, nor: Float32Array, width: number, limit = Infinity): { position: Float32Array; normal: Float32Array } {
+export function softenEdges(same: RawShape, width: number, limit = Infinity): RawShape {
+  const { position: pos, normal: nor, face: ids } = same
   const count = pos.length / 9
-  const same = { position: pos, normal: nor }
   if (!(width > 0) || !count) return same
   // Puntos soldados a una millonésima de metro.
   const { ids: vid, count: points } = weldRows(count * 3, 3, (r, c) => pos[3 * r + c] * 1e6)
@@ -91,6 +92,7 @@ export function softenEdges(pos: Float32Array, nor: Float32Array, width: number,
 
   const outP: number[] = []
   const outN: number[] = []
+  const outF: number[] = []
   const put = (v: Vert, near: readonly HardEdge[]): void => {
     outP.push(...v.p)
     outN.push(...softNormal(v, near, width))
@@ -114,6 +116,7 @@ export function softenEdges(pos: Float32Array, nor: Float32Array, width: number,
         put(q[0], near)
         put(q[k], near)
         put(q[k + 1], near)
+        if (ids) outF.push(ids[t])
       }
       if (outP.length / 9 > limit) return same
     }
@@ -121,6 +124,8 @@ export function softenEdges(pos: Float32Array, nor: Float32Array, width: number,
 
   /** Una cara plana se arma por su contorno; false si no es plana o no se puede. */
   function flatFace(tris: readonly number[], edges: readonly HardEdge[]): boolean {
+    // Dos caras a ras, cada una con lo suyo: armadas juntas se perdería dónde termina una y empieza la otra.
+    if (ids && tris.some((t) => ids[t] !== ids[tris[0]])) return false
     const n = unit(N(3 * tris[0]))
     let area = 0
     for (const t of tris) {
@@ -145,9 +150,10 @@ export function softenEdges(pos: Float32Array, nor: Float32Array, width: number,
     const f = insetFace(sides, (v) => at.get(v)!, n, width, area)
     if (!f) return false
     for (const i of f.tris) put({ p: [...f.points[i]], n }, f.touching[i].flatMap((k) => sides[k].edge ?? []))
+    if (ids) for (let i = 0; i < f.tris.length; i += 3) outF.push(ids[tris[0]])
     return true
   }
-  return { position: new Float32Array(outP), normal: new Float32Array(outN) }
+  return { position: new Float32Array(outP), normal: new Float32Array(outN), ...(ids && { face: new Uint32Array(outF) }) }
 }
 
 /** ¿La franja de la arista puede tocar el triángulo? (por sus cajas) */

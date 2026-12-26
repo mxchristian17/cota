@@ -5,12 +5,13 @@ import { imageRing, mapImage } from '../geom/image'
 import { mapShade, shadeOutline } from '../projection/shade'
 import type { Vec3 } from '../math'
 import type { ArcProps, AttdefProps, DimensionProps, Entity, EntityInput, PolylineProps, TextProps } from '../document/types'
-import type { SolidProps } from '../document/types'
+import type { MeshProps, SolidProps } from '../document/types'
+import { mapMesh } from './mesh'
 import { arcEndpoints, arcIsClockwise, arcQuadrants, normAngle } from '../geom/arc'
 import { mapEdgePoints, solidProfiles, sweepStartRef } from './solid'
 import { viewportRing } from '../layout/viewport'
 import { rotationAbout, transformEntity } from './rigid'
-import { mapOwnThreads } from '../thread/geometry'
+import { mapOwnMarks } from '../thread/geometry'
 import { mapNote, noteRing } from '../geom/note'
 import { turnsWithRotation } from '../dimension/annoSymbols'
 
@@ -110,7 +111,7 @@ function entityPoints(e: Entity): Vec3[] {
 }
 
 function rotateSolid(p: SolidProps, cx: number, cy: number, cos: number, sin: number): void {
-  mapOwnThreads(p, (v) => rot(v, cx, cy, cos, sin))
+  mapOwnMarks(p, (v) => rot(v, cx, cy, cos, sin))
   switch (p.op) {
     case 'BREP':
       transformBrepInPlace(p, (v) => rot(v, cx, cy, cos, sin))
@@ -263,8 +264,8 @@ export function rotateEntityInput(e: Entity, center: Vec3, ang: number): EntityI
       return { type: 'SOLID3D', layer: e.layer, props: p }
     }
     case 'MESH3D': {
-      const p = props as { vertices: Vec3[]; faces: number[][] }
-      p.vertices = e.props.vertices.map((v) => rot(v, cx, cy, cos, sin))
+      const p = props as MeshProps
+      mapMesh(p, (v) => rot(v, cx, cy, cos, sin))
       return { type: 'MESH3D', layer: e.layer, props: p }
     }
     case 'DIMENSION': {

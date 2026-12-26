@@ -118,7 +118,8 @@ around the cabinet”*.
 - `get_render_scene` reads the scene: light, cameras, lights, materials and who uses them, animations.
 - `edit_render_scene`, `edit_materials` and `edit_animation` change it. Each call is one undo step, and with **Ask
   before running** it waits for your OK, as a batch of commands does. The agent searches the material library, makes its
-  own materials and saves them in your libraries.
+  own materials and saves them in your libraries. It can also put them on single faces and lay the texture: *“turned on the
+  shaft, brass in the holes and the logo once on the cover”*.
 - `render_preview` makes a quick picture (seconds to a minute) that the agent looks at to correct the light or the
   framing. It uses its own copy of the engine: your view and the drawing stay as they are.
 - `render_image` makes the final image, or the video of an animation, in the Render view. It **always waits for your

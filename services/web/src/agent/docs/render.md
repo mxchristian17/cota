@@ -33,9 +33,18 @@ one from it.
   opacity, anisotropy (brushed), mapWidth and mapHeight (real size of one repeat of the texture), mapRotation.
 - maps: a texture for color, roughness, metalness, bump, normal, opacity or emission. An image must already be in the
   drawing (get_render_scene lists its key).
+- Faces: assign and map take faces, to change only some of a solid: a direction ("+Z"), "flat", "round", "holes" (round and
+  hollow) or a point on the face ("50,0,20"). material null gives a face back the material of its object.
+- Turned, milled and knurled parts: the Metal finishes ("Turned steel"…) already make rings on the ends and lines around the side.
+- map: how the texture sits. type: auto (follows each face, round ones unrolled), planar, box, cylinder, sphere, shrink (one pole,
+  below), polar (rings around a center), face (a whole copy on each face). It fits the object or the faces by itself; facing
+  (X, Y, Z, -X…), center and size (drawing units; diameter first in round ones) move it. repeats [across, up] fits so many
+  copies; null is the real size of the texture. offset (mm, or parts of a copy with repeats), rotation (degrees), mirror
+  [across, up], flatEnds (cylinder). reset goes back to auto, or to that of the object in a face.
 {"tool":"edit_materials","args":{"search":{"text":"walnut"}}}
 {"tool":"edit_materials","args":{"assign":[{"material":"Walnut melamine","layers":["Doors"]}]}}
 {"tool":"edit_materials","args":{"create":[{"name":"Green lacquer","from":"Satin green","params":{"color":"#2f5d46","roughness":0.3}}]}}
+{"tool":"edit_materials","args":{"assign":[{"material":"Walnut melamine","ids":["e1"],"faces":["+Z"]}],"map":[{"ids":["e1"],"faces":["+Z"],"type":"planar","repeats":[1,1]}]}}
 
 ## edit_animation
 Tracks and their keys (seconds:value): camera "0:Camera 1, 4:Camera 2" (moves between cameras of the scene), sun

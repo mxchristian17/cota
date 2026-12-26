@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DocumentModel } from '../../core/document/DocumentModel'
+import type { MaterialDef } from '../../core/materials/types'
 import type { RenderSetup } from '../../core/render/setup'
 import { noteRenderEdit, RENDER_IDLE, type RenderEditKind, type RenderStatus } from '../../store/render'
 import { RenderSession } from './session'
@@ -77,6 +78,27 @@ describe('vista previa a pedido', () => {
     expect(calls).toEqual([])
     session.update()
     expect(calls).toEqual(['rebuild'])
+  })
+  it('un valor que cambia cómo se apoya la textura vuelve a armar las piezas; los demás, no', () => {
+    const { session, doc, calls, s } = make(true)
+    const steel = { id: 'M', name: 'Steel' }
+    doc.setMaterials([steel])
+    Object.assign(session, { rev: doc.revision, scene: { parts: [{}], materials: new Map([['M', { ...steel }]]), images: new Map() }, preparer: { all: () => new Promise(() => {}) } })
+    // El de verdad, no el que anota.
+    delete (session as unknown as { catchUp?: unknown }).catchUp
+    const change = (p: Partial<MaterialDef>): void => {
+      const from = doc.revision
+      doc.setMaterials([{ ...steel, ...p }])
+      noteRenderEdit({ from, to: doc.revision, kind: 'material' })
+      session.sync()
+    }
+    change({ roughness: 0.2 })
+    expect(calls).toEqual([])
+    change({ roughness: 0.2, finish: 'turned' })
+    expect(calls).toEqual(['rebuild'])
+    // El avance sólo cambia la textura.
+    change({ roughness: 0.2, finish: 'turned', finishPitch: 0.4 })
+    expect([calls, s.stale]).toEqual([['rebuild'], false])
   })
   it('una imagen final no se toca: queda vieja', () => {
     const { calls, s, edit } = make(true)

@@ -5,11 +5,12 @@ import { mapShade } from '../projection/shade'
 import { mapHatch } from '../hatch/edit'
 import { mapRegion } from '../region/region'
 import type { Vec3 } from '../math'
+import { movedMapping } from '../materials/mapping'
 import type { AttDisp, AttdefProps, AttributeValue, BlockDef, EdgeRef, Entity, InsertProps, SolidProps } from '../document/types'
 import { attdefText } from '../geom/text'
 import { arcBasis, arcEndpoints, arcFromAngles, arcIsClockwise } from '../geom/arc'
 import { sweepStartRef } from './solid'
-import { mapOwnThreads } from '../thread/geometry'
+import { mapOwnMarks } from '../thread/geometry'
 import { mapNote } from '../geom/note'
 import { meshVerticesRev } from './mesh'
 import { turnsWithRotation } from '../dimension/annoSymbols'
@@ -112,7 +113,7 @@ function dirBy(P: (v: Vec3) => Vec3, d: Vec3): Vec3 {
 
 function transformSolid(p: SolidProps, P: (v: Vec3) => Vec3, sr: number, sz: number, plan = true, flip = false): SolidProps {
   const q = transformNode(p, P, sr, sz, plan, flip)
-  mapOwnThreads(q, P)
+  mapOwnMarks(q, P)
   return q
 }
 
@@ -308,7 +309,7 @@ export function transformEntity(e: Entity, ins: InsertProps, mesh?: MeshMap): En
       return { ...e, props: transformSolid(e.props, P, sr, sz, plan, flip) }
     case 'MESH3D':
       // Espejada (escala negativa): las caras se dan vuelta para seguir mirando hacia afuera.
-      return { ...e, props: { vertices: mesh ? mesh(e.props.vertices, ins, P) : e.props.vertices.map(P), faces: flip ? reversedFaces(e.props.faces) : e.props.faces } }
+      return { ...e, props: { vertices: mesh ? mesh(e.props.vertices, ins, P) : e.props.vertices.map(P), faces: flip ? reversedFaces(e.props.faces) : e.props.faces, ...(e.props.mapping ? { mapping: movedMapping(e.props.mapping, P) } : {}) } }
     case 'INSERT':
       // Inserción anidada: compone la transform (posición y escala) — la recursión se hace en expandInsert.
       return { ...e, props: { ...e.props, position: P(e.props.position), scale: [e.props.scale[0] * ins.scale[0], e.props.scale[1] * ins.scale[1], e.props.scale[2] * ins.scale[2]], rotation: e.props.rotation + ins.rotation } }

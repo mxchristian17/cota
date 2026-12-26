@@ -1,13 +1,14 @@
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useStore } from '../../store/store'
 import { useRender } from '../../store/render'
 import { describeSelection, type MaterialSelection } from '../../core/materials/assign'
-import { MAP_PROJECTIONS, MATERIAL_DEFAULTS, PARAM_RANGE, PROCEDURAL_KINDS, type MapProjection, type MapSlot, type MaterialDef, type TextureRef } from '../../core/materials/types'
+import { FINISHES, MAP_PROJECTIONS, MATERIAL_DEFAULTS, PARAM_RANGE, PROCEDURAL_KINDS, type FinishKind, type MapProjection, type MapSlot, type MaterialDef, type TextureRef } from '../../core/materials/types'
 import { UiIcon } from '../uiIcons'
-import { chosen, clearMaterial, importTexture, keepMaterial, newMaterial, renameMaterial, separateMaterial, setMaterialMap, setMaterialParam } from './actions'
-import { ColorField, MenuButton, Section, Slider, Toggle } from './controls'
+import { clearFaceMaterials, clearMaterial, importTexture, keepMaterial, newMaterial, pickBy, renameMaterial, separateMaterial, setMaterialMap, setMaterialParam, targets } from './actions'
+import { Choice, ColorField, MenuButton, Section, Slider, Toggle } from './controls'
+import { MappingPanel } from './MappingPanel'
 import { MaterialThumb } from './MaterialThumb'
-import { BASIC, GROUPS, TEXTURE_LABEL, type ParamInfo } from './params'
+import { BASIC, FINISH_LABEL, finishParam, GROUPS, TEXTURE_LABEL, TEXTURE_SIZE, type ParamInfo } from './params'
 import { CLICK, TOUCH } from './touch'
 
 /** Editor de los materiales de lo elegido, en la vista de render y en la del modelo. */
@@ -15,42 +16,79 @@ export function MaterialEditor() {
   useStore((s) => s.version)
   const selection = useStore((s) => s.selection)
   const doc = useStore((s) => s.doc)
-  const ents = chosen(selection)
-  if (!ents.length)
+  const faces = useRender((s) => s.faces)
+  const by = useRender((s) => s.by)
+  const picked = targets(selection, faces)
+  const noun = by === 'face' ? 'face' : 'part'
+  if (!picked.length)
     return (
-      <div className="rv-empty" data-testid="material-empty">
-        <UiIcon name="cursor" size={22} />
-        <h3>Pick a part to edit its material</h3>
-        <p>{CLICK} parts in the model or in the image. {CLICK} more parts to edit them together{TOUCH ? '.' : '; Shift+click takes one out.'}</p>
-        <p>Then choose a material from the library{TOUCH ? '' : ', or drag one straight onto a part'}. When it looks right, press Render{TOUCH ? '' : ' image'}.</p>
-      </div>
+      <>
+        <PickBy />
+        <div className="rv-empty" data-testid="material-empty">
+          <UiIcon name="cursor" size={22} />
+          <h3>Pick a {noun} to edit its material</h3>
+          <p>
+            {CLICK} {noun}s in the model or in the image. {CLICK} more {noun}s to edit them together{TOUCH ? '.' : '; Shift+click takes one out.'}
+          </p>
+          <p>Then choose a material from the library{TOUCH ? '' : `, or drag one straight onto a ${noun}`}. When it looks right, press Render{TOUCH ? '' : ' image'}.</p>
+        </div>
+      </>
     )
-  const d = describeSelection(doc, ents)
+  const d = describeSelection(doc, picked)
   return (
     <div className="rv-editor" data-testid="material-editor">
-      <Header d={d} count={ents.length} />
+      <PickBy />
+      <Header d={d} />
       <div className="rv-fields">
         {BASIC.map((p) => (
           <Param key={p.key} p={p} d={d} />
         ))}
       </div>
       {GROUPS.map((g) => (
-        <Section key={g.name} name={g.name} about={g.about} active={g.params.some((p) => inUse(p, d))}>
-          {g.params.map((p) => (
-            <Param key={p.key} p={p} d={d} />
-          ))}
-        </Section>
+        <Fragment key={g.name}>
+          <Section name={g.name} about={g.about} active={g.params.some((p) => inUse(p, d))}>
+            {g.params.flatMap((p) => (p.key.startsWith('finish') ? (finishParam(p, d.value('finish') ?? 'none') ?? []) : p)).map((p) => (
+              <Param key={p.key} p={p} d={d} />
+            ))}
+          </Section>
+          {/* La medida es del material; dónde cae, de la pieza: van juntas. */}
+          {g.name === TEXTURE_SIZE && <MappingPanel />}
+        </Fragment>
       ))}
+    </div>
+  )
+}
+
+/** Qué se elige al tocar el modelo. En la vista del modelo se eligen piezas, como siempre. */
+function PickBy() {
+  const by = useRender((s) => s.by)
+  const open = useRender((s) => s.open)
+  if (!open) return null
+  return (
+    <div className="rv-pick-by">
+      <Choice
+        label="What to pick"
+        value={by}
+        testId="pick-by"
+        onChange={pickBy}
+        options={[
+          { value: 'part', label: 'Parts', hint: 'Give a material to whole parts' },
+          { value: 'face', label: 'Faces', hint: 'Give a material to single faces of a solid' },
+        ]}
+      />
     </div>
   )
 }
 
 const inUse = (p: ParamInfo, d: MaterialSelection): boolean => {
   if (['mapProjection', 'mapWidth', 'mapHeight', 'bump', 'normalScale'].includes(p.key)) return p.map ? d.map(p.map) !== undefined : false
+  if (p.key.startsWith('finish')) return d.value('finish') !== 'none'
   return d.value(p.key) !== MATERIAL_DEFAULTS[p.key]
 }
 
-function Header({ d, count }: { d: MaterialSelection; count: number }) {
+function Header({ d }: { d: MaterialSelection }) {
+  const { count } = d
+  const noun = d.faces ? 'face' : 'part'
   const m = d.materials.length === 1 ? d.materials[0] : undefined
   const [name, setName] = useState<string | null>(null)
   const commit = (): void => {
@@ -70,15 +108,15 @@ function Header({ d, count }: { d: MaterialSelection; count: number }) {
         <MaterialThumb def={m} size={64} />
       )}
       <div className="rv-mat-id">
-        {m ? (
+        {m && !d.bare ? (
           <input className="field rv-mat-name" value={name ?? m.name} aria-label="Material name" onChange={(e) => setName(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} data-testid="material-name" />
         ) : (
-          <strong data-testid="material-name">{many ? `${d.materials.length} different materials` : 'Layer color'}</strong>
+          <strong data-testid="material-name">{many ? `${d.materials.length} different materials` : (m?.name ?? 'Layer color')}</strong>
         )}
         <span>
-          {count === 1 ? '1 part selected' : `${count} parts selected`}
+          {count === 1 ? `1 ${noun} selected` : `${count} ${noun}s selected`}
           {many && '. Changes apply to all of them.'}
-          {!m && !many && '. Any change gives it its own material.'}
+          {!many && d.bare && (d.faces ? `, with the material of ${count === 1 ? 'its' : 'their'} part. Any change makes a separate one.` : '. Any change gives it its own material.')}
         </span>
       </div>
       <MenuButton label={<UiIcon name="more" />} title="More actions" className="icon-btn" testId="material-more">
@@ -86,15 +124,25 @@ function Header({ d, count }: { d: MaterialSelection; count: number }) {
           <>
             <button onClick={() => (newMaterial(), close())} data-testid="material-new">New blank material</button>
             {m && <SaveTo m={m} onDone={close} />}
-            <button disabled={!d.materials.some(Boolean)} onClick={() => (clearMaterial(), close())} data-testid="material-clear">Use the layer color</button>
+            <button disabled={d.faces ? d.bare && !many : !d.materials.some(Boolean)} onClick={() => (clearMaterial(), close())} data-testid="material-clear">
+              {d.faces ? 'Use the material of the part' : 'Use the layer color'}
+            </button>
           </>
         )}
       </MenuButton>
-      {d.others > 0 && (
+      {(d.others > 0 || d.rest) && (
         <p className="rv-shared" data-testid="material-shared">
-          {d.others === 1 ? 'Another part uses it too and will change.' : `${d.others} other parts use it too and will change.`}{' '}
+          {d.rest ? 'Other faces of this part use it too and will change.' : d.others === 1 ? 'Another part uses it too and will change.' : `${d.others} other parts use it too and will change.`}{' '}
           <button className="link-btn" onClick={separateMaterial} data-testid="material-unique">
             Change only the selected
+          </button>
+        </p>
+      )}
+      {d.painted > 0 && (
+        <p className="rv-shared" data-testid="material-painted">
+          {d.painted === 1 ? '1 face keeps its own material.' : `${d.painted} faces keep their own material.`}{' '}
+          <button className="link-btn" onClick={clearFaceMaterials} data-testid="material-painted-clear">
+            Use this one everywhere
           </button>
         </p>
       )}
@@ -149,6 +197,20 @@ function Param({ p, d }: { p: ParamInfo; d: MaterialSelection }) {
   const value = d.value(p.key)
   if (p.kind === 'color') return <ColorField label={p.label} hint={p.hint} value={value as string | null} extra={extra} testId={testId} onChange={(v, live) => setMaterialParam(p.key, v, live)} />
   if (p.kind === 'bool') return <Toggle label={p.label} hint={p.hint} value={value as boolean | null} testId={testId} onChange={(v) => setMaterialParam(p.key, v, false)} />
+  if (p.kind === 'finish')
+    return (
+      <label className="rv-row rv-row-line" title={p.hint}>
+        <span>{p.label}</span>
+        <select className="field" value={(value as FinishKind | null) ?? ''} onChange={(e) => setMaterialParam(p.key, e.target.value as FinishKind, false)} data-testid={testId}>
+          {value === null && <option value="">*VARIES*</option>}
+          {FINISHES.map((x) => (
+            <option key={x} value={x}>
+              {FINISH_LABEL[x]}
+            </option>
+          ))}
+        </select>
+      </label>
+    )
   if (p.kind === 'projection')
     return (
       <label className="rv-row rv-row-line" title={p.hint}>
@@ -171,6 +233,7 @@ function Param({ p, d }: { p: ParamInfo; d: MaterialSelection }) {
       value={value as number | null}
       min={lo}
       max={hi}
+      step={p.step}
       unit={p.unit}
       extra={extra}
       note={off ? 'This browser renders without this effect: it needs WebGPU.' : undefined}

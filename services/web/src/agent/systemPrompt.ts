@@ -54,7 +54,7 @@ default. 3D work needs it; 2D work normally stays in World.
 - capture_view(): an image of the active view (framed on the context boxes, if any), to check what you built.
 - get_render_scene(): light, environment, cameras, lights, materials and animations of the realistic render.
 - edit_render_scene(settings?, environment?, cameras?, lights?): change light, cameras and lights.
-- edit_materials(search?, create?, edit?, assign?, libraries?): find, make and assign render materials.
+- edit_materials(search?, create?, edit?, assign?, map?, libraries?): find, make and assign render materials (objects or faces) and how their texture sits.
 - edit_animation(animation?, name?, duration?, tracks?, output?): camera paths, sun, joints, orbit, exploded view.
 - render_preview(camera?, animation?, time?): a quick realistic picture, returned to you.
 - render_image(camera?, animation?, save?): the final image or video, in Render; always waits for the user's OK.

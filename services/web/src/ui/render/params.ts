@@ -1,13 +1,14 @@
-import type { MapSlot, MaterialParam } from '../../core/materials/types'
+import { FINISH_PARAMS, type FinishKind, type MapSlot, type MaterialParam } from '../../core/materials/types'
 
 /** Cómo se muestra cada parámetro del material: nombre, ayuda y recorrido del deslizador. */
 export interface ParamInfo {
   key: MaterialParam
   label: string
   hint: string
-  kind?: 'color' | 'bool' | 'projection'
+  kind?: 'color' | 'bool' | 'projection' | 'finish'
   /** Recorrido del deslizador (el campo acepta todo el rango). */
   span?: [number, number]
+  step?: number
   unit?: string
   /** Textura que puede manejar este parámetro. */
   map?: MapSlot
@@ -28,6 +29,7 @@ export const BASIC: ParamInfo[] = [
   { key: 'transmission', label: 'Transparency', hint: 'How much light goes through, like glass or water.' },
 ]
 
+export const TEXTURE_SIZE = 'Texture size'
 export const GROUPS: ParamGroup[] = [
   {
     name: 'Relief',
@@ -38,7 +40,20 @@ export const GROUPS: ParamGroup[] = [
     ],
   },
   {
-    name: 'Texture size',
+    name: 'Machining',
+    about: 'Tool marks at their real size. They follow each face: a spiral around a shaft, rings on its end.',
+    params: [
+      { key: 'finish', label: 'Finish', hint: 'Marks left by the lathe, the mill, the grinder or the knurling tool.', kind: 'finish' },
+      { key: 'finishPitch', label: 'Feed per turn', hint: 'Distance between marks.', span: [0.05, 3], unit: 'mm' },
+      { key: 'finishDepth', label: 'Depth', hint: 'How deep the marks are.', span: [0, 0.5], unit: 'mm' },
+      { key: 'finishTool', label: 'Cutter diameter', hint: 'The marks are arcs of this diameter.', span: [5, 200], unit: 'mm' },
+      { key: 'finishStep', label: 'Step between passes', hint: 'How far the cutter moves sideways for the next pass.', span: [2, 150], unit: 'mm' },
+      { key: 'finishAngle', label: 'Direction', hint: 'Turns the marks on flat faces.', span: [-90, 90], unit: '°' },
+      { key: 'finishReverse', label: 'Left-hand spiral', hint: 'The spiral turns the other way.', kind: 'bool' },
+    ],
+  },
+  {
+    name: TEXTURE_SIZE,
     about: 'Real size and placement of every texture of the material.',
     params: [
       { key: 'mapWidth', label: 'Width', hint: 'Real width of one repeat of the texture.', span: [10, 3000], unit: 'mm' },
@@ -46,7 +61,7 @@ export const GROUPS: ParamGroup[] = [
       { key: 'mapRotation', label: 'Rotation', hint: 'Turns the grain or the pattern.', span: [-180, 180], unit: '°' },
       { key: 'mapOffsetX', label: 'Offset X', hint: 'Slides the texture along the part.', span: [-1000, 1000], unit: 'mm' },
       { key: 'mapOffsetY', label: 'Offset Y', hint: 'Slides the texture across the part.', span: [-1000, 1000], unit: 'mm' },
-      { key: 'mapProjection', label: 'Wrapping', hint: 'How the texture wraps the part. Auto picks box or cylinder.', kind: 'projection' },
+      { key: 'mapProjection', label: 'Wrapping', hint: 'How the texture wraps the part. Auto follows the shape of each face.', kind: 'projection' },
     ],
   },
   {
@@ -137,4 +152,16 @@ export const TEXTURE_LABEL: Record<string, string> = {
   chips: 'Chips and grains',
   brick: 'Bricks',
   wear: 'Smudges and scratches',
+}
+
+export const FINISH_LABEL: Record<FinishKind, string> = { none: 'None', turned: 'Turned', milled: 'Milled', ground: 'Ground', knurled: 'Knurled' }
+/** La distancia entre marcas se llama distinto en cada oficio. */
+const PITCH_LABEL: Partial<Record<FinishKind, string>> = { turned: 'Feed per turn', milled: 'Feed per turn', ground: 'Grain', knurled: 'Pitch' }
+/** Un parámetro de mecanizado para la terminación elegida; null si ésa no lo usa. */
+export function finishParam(p: ParamInfo, kind: FinishKind): ParamInfo | null {
+  if (p.key === 'finish') return p
+  if (!(FINISH_PARAMS[kind] as readonly MaterialParam[]).includes(p.key)) return null
+  if (p.key === 'finishPitch') return { ...p, label: PITCH_LABEL[kind] ?? p.label, span: kind === 'ground' ? [0.02, 0.5] : p.span }
+  if (p.key === 'finishDepth') return { ...p, span: kind === 'knurled' ? [0, 1] : [0, 0.1], step: kind === 'knurled' ? 0.01 : 0.001 }
+  return p.key === 'finishAngle' && kind === 'knurled' ? { ...p, label: 'Angle', hint: 'Between the ridges and the axis. 0 gives straight ridges.', span: [0, 60] } : p
 }

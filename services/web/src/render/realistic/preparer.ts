@@ -62,7 +62,7 @@ export class Preparer {
 
   /** `raw` se pide recién cuando le toca, y pasa al worker sin copiarse. */
   shape(key: string, raw: () => RawShape, options: ShapeOptions): Promise<Shape> {
-    const k = `${key}|${options.edge}|${options.projection}|${options.error ?? 0}`
+    const k = `${key}|${options.edge}|${options.projection}|${options.tile ?? 0}|${options.lay ?? ''}|${options.only ?? ''}|${options.unit ?? ''}|${options.error ?? 0}`
     let s = this.shapes.get(k)
     if (!s) this.shapes.set(k, (s = this.convert(raw, options)))
     return s
@@ -70,7 +70,7 @@ export class Preparer {
 
   private async convert(raw: () => RawShape, options: ShapeOptions): Promise<Shape> {
     const r = raw()
-    const done = await this.ask({ kind: 'shape', raw: r, options }, [r.position.buffer, r.normal.buffer] as ArrayBuffer[])
+    const done = await this.ask({ kind: 'shape', raw: r, options }, [r.position, r.normal, r.face, r.look].flatMap((a) => a?.buffer ?? []) as ArrayBuffer[])
     return (done as Extract<PrepareResult, { kind: 'shape' }>).shape
   }
 

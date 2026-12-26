@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useStore } from '../../store/store'
+import { useRender } from '../../store/render'
+import { describeSelection } from '../../core/materials/assign'
 import { LIBRARY_CATEGORIES, LIBRARY_FAMILIES, libraryItem, MATERIAL_LIBRARY, type LibraryFamily } from '../../core/materials/library'
 import { LIBRARY_FILE_EXT, type MaterialLibraryDef } from '../../core/materials/libraries'
 import { UiIcon } from '../uiIcons'
-import { applyMaterial, chosen, createLibrary, deleteLibrary, dropMaterial, exportLibrary, importLibrary, purgeMaterials, renameLibrary, selectByMaterial, type AnyMaterial } from './actions'
+import { applyMaterial, createLibrary, deleteLibrary, dropMaterial, exportLibrary, importLibrary, purgeMaterials, renameLibrary, selectByMaterial, targets, type AnyMaterial } from './actions'
 import { MenuButton } from './controls'
 import { toggleFavorite, useFavorites } from './favorites'
 import { MaterialThumb } from './MaterialThumb'
@@ -43,7 +45,10 @@ export function MaterialLibrary() {
   const [text, setText] = useState('')
   const [hint, setHint] = useState(false)
   const file = useRef<HTMLInputElement>(null)
-  const ready = chosen(selection).length > 0
+  const faces = useRender((s) => s.faces)
+  const noun = useRender((s) => s.by)
+  const picked = targets(selection, faces)
+  const ready = picked.length > 0
   const own = doc.materials
   const libraries = doc.libraries
   const lib = where?.at === 'own' ? libraries.find((l) => l.id === where.id) : undefined
@@ -67,7 +72,7 @@ export function MaterialLibrary() {
   const found = useMemo(() => (q ? all.filter((m) => `${m.name} ${m.category ?? ''} ${groupOf(m)}`.toLowerCase().includes(q)) : all), [all, q])
   const groups = place?.at === 'family' ? [...LIBRARY_FAMILIES[place.family]] : lib ? [...new Set(lib.materials.map(groupOf))].sort() : []
   const sections = groups.length > 1 ? groups.filter((g) => group === null || g === group).map((g) => ({ name: g || OTHER, list: found.filter((m) => groupOf(m) === g) })) : [{ name: '', list: found }]
-  const using = new Set(chosen(selection).map((e) => e.material))
+  const using = new Set(ready ? describeSelection(doc, picked).materials.map((m) => m?.id) : [])
 
   const home = !place && !q
   const card = (m: AnyMaterial): ReactNode => {
@@ -149,7 +154,7 @@ export function MaterialLibrary() {
         </div>
       )}
       <p className={`rv-lib-hint${hint && !ready ? ' is-loud' : ''}`} role="status">
-        {ready ? `${CLICK} a material to apply it to the selected parts.` : TOUCH ? 'Tap parts in the model, then a material.' : 'Select parts first, or drag a material onto one.'}
+        {ready ? `${CLICK} a material to apply it to the selected ${noun}s.` : TOUCH ? `Tap ${noun}s in the model, then a material.` : `Select ${noun}s first, or drag a material onto one.`}
       </p>
       <div className="rv-lib-grid" key={place ? placeName(place, lib) : 'home'}>
         {home && (

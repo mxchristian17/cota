@@ -8,7 +8,7 @@ import { isFullRevolve, openProfile, revolveAngle, revolveFrame, revolvePoint } 
 import { nearestEdge, solidTopology } from './topology'
 import { vdist, vdot, vsub } from '../geom/vec3'
 import { cleanMeshNumber, cleanNumber } from '../geom/clean'
-import { mapAllThreads } from '../thread/geometry'
+import { mapAllMarks } from '../thread/geometry'
 import { activeSolid } from './solidActive'
 
 /** Devuelve las hojas (extrusión/primitivas) de un árbol de sólido. */
@@ -163,7 +163,7 @@ export function translateLeaf(leaf: SolidLeaf, dx: number, dy: number, dz: numbe
 export function translateSolid(p: SolidProps, dx: number, dy: number, dz = 0): void {
   for (const leaf of solidLeaves(p)) translateLeaf(leaf, dx, dy, dz)
   for (const n of edgeBlendNodes(p)) mapEdgePoints(n, (v) => add(v, dx, dy, dz))
-  mapAllThreads(p, (v) => add(v, dx, dy, dz))
+  mapAllMarks(p, (v) => add(v, dx, dy, dz))
 }
 
 /** Escala un punto respecto de `c` por factor `f`. */
@@ -226,7 +226,7 @@ function scaleLeaf(leaf: SolidLeaf, c: Vec3, f: number): void {
 
 /** Escala (in-place) un árbol de sólido respecto de `c` por factor `f` (incluye SHELL). */
 export function scaleSolid(p: SolidProps, c: Vec3, f: number): void {
-  mapAllThreads(p, (v) => sp(v, c, f))
+  mapAllMarks(p, (v) => sp(v, c, f))
   scaleTree(p, c, f)
 }
 

@@ -1,6 +1,7 @@
 import type { Vec3 } from '../math'
 import type { NamedView, VisualStyle } from '../view'
 import type { DimStyleDef, DimVars } from '../dimension/style'
+import type { Mapping } from '../materials/mapping'
 
 export interface Layer {
   id: string
@@ -446,12 +447,28 @@ export type EdgeBlendProps = FilletEdgeProps | ChamferEdgeProps
 /** Árbol paramétrico de un sólido: hojas (extrusión/primitivas) combinadas por booleanas, vaciado (SHELL) o redondeo/chaflán de aristas. */
 export type SolidProps = (SolidLeaf | BooleanProps | ShellProps | EdgeBlendProps) & {
   threads?: SolidThread[]
+  /** Materiales de sus caras; no cambian la forma (ver `activeSolid`). */
+  looks?: FaceLook[]
+  /** Cómo se apoya la textura en la pieza; ausente = cada cara según su forma. */
+  mapping?: Mapping
   /** Nombre que le puso el usuario a la operación; ausente = el de su tipo. */
   name?: string
   /** Operación suprimida desde el historial: no se evalúa (ver `activeSolid`), pero queda en el árbol. */
   suppressed?: boolean
   /** Operación posterior al punto de retroceso del historial: no se evalúa hasta avanzar. */
   rolledBack?: boolean
+}
+
+/**
+ * Material de una cara de un sólido: `at`, un punto de la cara, y `out`, otro afuera, en la dirección a la que mira.
+ * Sólo puntos, como en una rosca. `material` vacío: el de la pieza, aunque la cara venga pintada de más abajo en el historial.
+ */
+export interface FaceLook {
+  at: Vec3
+  out: Vec3
+  material: string
+  /** Cómo se apoya ahí la textura; ausente = como en la pieza. */
+  mapping?: Mapping
 }
 
 /**
@@ -492,6 +509,8 @@ export interface MeshProps {
   vertices: Vec3[]
   /** Cada cara es una lista de índices a `vertices` (triángulos o polígonos convexos). */
   faces: number[][]
+  /** Cómo se apoya la textura. */
+  mapping?: Mapping
 }
 
 /** Tipos de cota soportados (taxonomía el CAD clásico). */

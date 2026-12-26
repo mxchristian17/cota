@@ -2,9 +2,11 @@ import { lightAzimuth, turnFor, type EnvironmentImage } from '../../core/render/
 import type { Vec3 } from '../../core/math'
 import { eyeOfView, viewOfCamera, type Shot } from '../../core/render/lens'
 import type { RenderLight, RenderSetup, SceneCamera } from '../../core/render/setup'
+import { frameOf as mapFrame, type Mapping } from '../../core/materials/mapping'
 import type { Placing, RenderEditKind, ScenePick } from '../../store/render'
-import type { CameraState, Viewport } from '../Viewport'
+import type { CameraState, SurfaceHit, Viewport } from '../Viewport'
 import { add, alongAxis, cone, dragCamera, dragLight, dragPoint, focusDistance, found, frameOf, frustum, gate, len, lensFor, panel, rayPlane, riseOf, sub, sunDirection, sunUnder, unit, type HandleRole, type Ray, type SceneBox } from './handles'
+import { dragGrip, gizmoGrips, gizmoShape, grab, gripId, dragRegion, turnRing, type GizmoMode, type Grip, type GripStart } from './mapGizmo'
 
 /** Lo que la capa le pide a la vista de Render. */
 export interface SceneHost {
@@ -23,17 +25,29 @@ export interface SceneHost {
   place(kind: Placing, position: Vec3, target: Vec3): void
   focusing(): boolean
   focus(p: Vec3): void
+  /** ¿Un clic elige la cara tocada, y no la pieza? */
+  picksFaces(): boolean
+  pickFace(h: SurfaceHit | null, remove: boolean): void
   looking(): string | null
   /** La cámara de una animación que se está mostrando: el visor mira por ella. */
   shot(): Shot | null
   /** Por dónde pasa la cámara de la animación elegida. */
   route(): readonly Vec3[] | null
   look(id: string | null): void
+  /** El mapeo de lo elegido, si se lo está acomodando. */
+  mapping(): { map: Mapping; mode: GizmoMode } | null
+  /** Lo que un clic en el modelo le va a dar al mapeo: hacia dónde mirar, el de otra pieza o un rectángulo. */
+  mapPick(): 'normal' | 'copy' | 'region' | null
+  mapPicked(h: SurfaceHit | null): void
+  /** El mapeo mientras se lo arrastra; `last`, al soltarlo. */
+  remap(m: Mapping, last: boolean): void
+  /** Se dejó a medias: vuelve a como estaba. */
+  unmap(): void
 }
 
 interface Handle {
   role: HandleRole
-  kind: 'camera' | 'light' | 'sun'
+  kind: 'camera' | 'light' | 'sun' | 'map'
   id: string
   at: Vec3
   px: [number, number]
@@ -46,10 +60,23 @@ interface Drag {
   moved: boolean
 }
 
+/** Un manejador del mapeo que se está arrastrando. */
+interface MapDrag {
+  start: GripStart
+  now: Mapping
+  value: number
+  moved: boolean
+}
+
 const REACH = { mouse: 13, touch: 24 }
 const ARROW_PX = 46
 const INK = { camera: '#7db4ff', picked: '#ff8a3d', focus: '#5fe0b7', halo: 'rgba(10, 12, 16, 0.6)', plate: 'rgba(22, 24, 29, 0.92)', text: '#f2f3f5' }
 const UP: Vec3 = [0, 0, 1]
+const AXIS_INK = ['#ff6b6b', '#7ddc7a', '#6fa8ff']
+/** Lo que mide una flecha del mapeo, en la pantalla. */
+const MAP_ARROW_PX = 64
+/** Cada cuánto, a lo sumo, se rehace el modelo mientras se arrastra un mapeo: lo que tarda, por esto. */
+const REST = 2
 
 /**
  * Cámaras, luces y sol encima del visor del modelo: se ven, se eligen y se arrastran ahí mismo. Un canvas
@@ -60,6 +87,10 @@ export class SceneLayer {
   private readonly ctx: CanvasRenderingContext2D
   private handles: Handle[] = []
   private drag: Drag | null = null
+  private mapDrag: MapDrag | null = null
+  private grips = new Map<string, Grip>()
+  /** El rectángulo que se está marcando, en la pantalla de la página. */
+  private region: { x: number; y: number; x1: number; y1: number; id: number } | null = null
   private hover: Handle | null = null
   /** Primer punto de lo que se está poniendo y dónde está el cursor. */
   private first: Vec3 | null = null
@@ -104,6 +135,7 @@ export class SceneLayer {
     this.vp.onDrawn = null
     clearTimeout(this.pipTimer)
     this.flush()
+    clearTimeout(this.remapTimer)
     for (const f of this.off) f()
     this.canvas.remove()
     this.vp.host.style.cursor = ''
@@ -225,15 +257,29 @@ export class SceneLayer {
 
   private readonly down = (e: PointerEvent): void => {
     if (this.overUi(e) || (e.pointerType !== 'touch' && e.button !== 0)) return
-    if (this.host.placing() || this.host.focusing()) {
+    const picking = this.host.mapPick()
+    if (picking === 'region') {
+      swallow(e)
+      this.region = { x: e.clientX, y: e.clientY, x1: e.clientX, y1: e.clientY, id: e.pointerId }
+      return
+    }
+    const h = this.host.placing() || this.host.focusing() || picking ? null : this.hit(e)
+    if (!h && (this.host.placing() || this.host.focusing() || picking || this.host.picksFaces())) {
       this.press = this.press ? null : { x: e.clientX, y: e.clientY, id: e.pointerId }
       // Con un dedo se sigue pudiendo girar la vista mientras se elige el lugar.
       if (e.pointerType !== 'touch') swallow(e)
       return
     }
-    const h = this.hit(e)
     if (!h) return
     swallow(e)
+    if (h.kind === 'map') {
+      const m = this.host.mapping()
+      const grip = this.grips.get(h.id)
+      if (!m || !grip) return
+      this.mapDrag = { start: grab(m.map, grip, this.ray(e), this.vp.viewDir()), now: m.map, value: 0, moved: false }
+      this.press = { x: e.clientX, y: e.clientY, id: e.pointerId }
+      return
+    }
     this.host.setPick(h.kind === 'sun' ? { kind: this.host.photo() ? 'environment' : 'sun' } : { kind: h.kind, id: h.id })
     const at = this.point(h, this.ray(e), h.at)
     this.drag = { h, off: at ? sub(h.at, at) : [0, 0, 0], setup: this.host.setup(), moved: false }
@@ -241,6 +287,13 @@ export class SceneLayer {
   }
 
   private readonly move = (e: PointerEvent): void => {
+    if (this.region) {
+      if (e.pointerId !== this.region.id) return
+      swallow(e)
+      this.region = { ...this.region, x1: e.clientX, y1: e.clientY }
+      return this.vp.invalidate()
+    }
+    if (this.mapDrag) return this.moveMap(this.mapDrag, e)
     const d = this.drag
     if (d) {
       if (e.pointerId !== this.press?.id) return
@@ -252,6 +305,11 @@ export class SceneLayer {
       return
     }
     if (!this.vp.host.contains(e.target as Node)) return
+    if (this.host.mapPick()) {
+      this.hover = null
+      this.vp.host.style.cursor = 'crosshair'
+      return
+    }
     if (this.host.placing() || this.host.focusing()) {
       this.ghost = e.pointerType === 'touch' ? null : this.where(e)
       const kind = this.host.placing()
@@ -265,7 +323,57 @@ export class SceneLayer {
     this.vp.host.style.cursor = h ? (h.role === 'height' || h.role === 'targetHeight' ? 'ns-resize' : 'grab') : ''
   }
 
+  /** Arrastra un mapeo: su forma sigue al cursor siempre; el modelo, tan seguido como dé la máquina. */
+  private moveMap(d: MapDrag, e: PointerEvent): void {
+    if (e.pointerId !== this.press?.id) return
+    swallow(e)
+    if (!d.moved && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) < 3) return
+    const to = dragGrip(d.start, this.ray(e), this.vp.viewDir(), e.shiftKey)
+    if (!to) return
+    Object.assign(d, { now: to.m, value: to.value, moved: true })
+    this.vp.invalidate()
+    this.remapSoon()
+  }
+  private remapTimer: ReturnType<typeof setTimeout> | undefined
+  /** Lo que tardó el último cambio en verse. */
+  private remapCost = 0
+  private remapSoon(): void {
+    this.remapTimer ??= setTimeout(() => {
+      const d = this.mapDrag
+      const from = performance.now()
+      if (d) this.host.remap(d.now, false)
+      // El visor lo dibuja en el cuadro que sigue.
+      requestAnimationFrame(() => requestAnimationFrame(() => (this.remapCost = performance.now() - from)))
+      this.remapTimer = undefined
+    }, Math.min(800, REST * this.remapCost))
+  }
+  private dropMap(): void {
+    clearTimeout(this.remapTimer)
+    this.remapTimer = undefined
+    this.mapDrag = this.press = null
+    this.vp.invalidate()
+  }
+
   private readonly up = (e: PointerEvent): void => {
+    const area = this.region
+    if (area) {
+      if (e.pointerId !== area.id) return
+      swallow(e)
+      this.region = null
+      const to = e.type === 'pointerup' && this.markRegion(area)
+      if (to) this.host.remap(to, true)
+      return this.vp.invalidate()
+    }
+    const md = this.mapDrag
+    if (md) {
+      if (e.pointerId !== this.press?.id) return
+      swallow(e)
+      this.dropMap()
+      if (!md.moved) return
+      if (e.type === 'pointerup') this.host.remap(md.now, true)
+      else this.host.unmap()
+      return
+    }
     const d = this.drag
     const p = this.press
     if (d) {
@@ -292,7 +400,10 @@ export class SceneLayer {
 
   /** Suelta lo que se esté arrastrando o poniendo. true si había algo. */
   cancel(): boolean {
-    const had = !!this.drag || !!this.first
+    const had = !!this.drag || !!this.first || !!this.mapDrag || !!this.region
+    if (this.mapDrag?.moved) this.host.unmap()
+    this.dropMap()
+    this.region = null
     this.drag = this.press = this.first = null
     this.host.aiming(false)
     this.vp.invalidate()
@@ -327,6 +438,8 @@ export class SceneLayer {
   }
 
   private click(e: MouseEvent): void {
+    if (this.host.mapPick()) return this.host.mapPicked(this.vp.surfaceAt(e.clientX, e.clientY))
+    if (!this.host.placing() && !this.host.focusing()) return this.host.pickFace(this.vp.surfaceAt(e.clientX, e.clientY), e.shiftKey)
     const p = this.where(e)
     if (!p) return
     if (this.host.focusing()) return this.host.focus(p)
@@ -394,6 +507,13 @@ export class SceneLayer {
         : { ...base, lights: base.lights.map((l) => (l.id === h.id ? { ...l, ...dragLight(l, h.role, to, this.host.mm()) } : l)) }
   }
 
+  /** El mapeo de esquina a esquina de lo que se está marcando. */
+  private markRegion(a: { x: number; y: number; x1: number; y1: number }): Mapping | null {
+    const m = this.host.mapping()?.map
+    if (!m?.box || Math.hypot(a.x1 - a.x, a.y1 - a.y) < 6) return null
+    return dragRegion(m, this.vp.rayAt(a.x, a.y), this.vp.rayAt(a.x1, a.y1), this.vp.viewDir())
+  }
+
   /** Punto que mueve una flecha de altura. */
   private anchor(s: RenderSetup, h: Handle): Vec3 {
     const o = (h.kind === 'camera' ? found(s.cameras, h.id) : found(s.lights, h.id))!
@@ -448,6 +568,7 @@ export class SceneLayer {
     const route = shot ? null : this.host.route()
     if (route) this.path(route, INK.picked, { width: 2 })
     if (looked ?? shot) this.drawGate((looked ?? shot)!, w, h)
+    this.drawMapping()
     this.drawGhost()
     this.schedulePip(s, pick)
   }
@@ -612,6 +733,29 @@ export class SceneLayer {
     }
     this.path([at, add(c, unit(sub(at, c)), 0.55 * r)], color, { dash: true })
     this.knob({ role: 'sun', kind: 'sun', id: 'sun', at }, 11, '#ffd35c', picked ? INK.picked : INK.plate, sunGlyph)
+  }
+
+  /** La forma del mapeo de lo elegido y los manejadores del modo en uso. */
+  private drawMapping(): void {
+    this.grips.clear()
+    const m = this.host.mapping()
+    if (!m?.map.box) return
+    const map = this.mapDrag?.now ?? (this.region && this.markRegion(this.region)) ?? m.map
+    const mode = this.mapDrag?.start.grip.mode ?? m.mode
+    for (const s of gizmoShape(map)) this.path(s.pts, s.mark ? INK.focus : INK.picked, { width: s.mark ? 2.5 : 1.5 })
+    if (this.host.mapPick()) return
+    const centre = mapFrame(map.box!).at
+    const active = this.mapDrag?.start.grip
+    if (mode === 'turn') for (const k of [0, 1, 2] as const) if (!active || active.axis === k) this.path(turnRing(map, k), AXIS_INK[k], { width: 1.5 })
+    for (const g of gizmoGrips(map, mode, MAP_ARROW_PX * this.vp.unitsPerPx(centre))) {
+      const id = gripId(g)
+      if (active && gripId(active) !== id) continue
+      const ink = g.axis === 'free' ? INK.picked : AXIS_INK[g.axis]
+      if (mode === 'move' && g.axis !== 'free') this.path([centre, g.at], ink, { width: 2 })
+      this.grips.set(id, g)
+      this.knob({ role: 'map', kind: 'map', id, at: g.at }, g.axis === 'free' ? 8 : 7, mode === 'size' ? INK.plate : ink, mode === 'size' ? ink : INK.plate)
+      if (active && this.mapDrag?.moved) this.label(g.at, mode === 'turn' ? `${Math.round(this.mapDrag.value * 10) / 10}°` : `${Math.round(this.mapDrag.value * this.host.mm() * 100) / 100} mm`)
+    }
   }
 
   /** Mirando por la cámara: lo que queda fuera de la imagen, oscurecido. */

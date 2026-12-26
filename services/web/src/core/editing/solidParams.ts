@@ -4,6 +4,7 @@ import { vadd, vcross, vdot, vnorm, vscale, vsub } from '../geom/vec3'
 import { profileNormal } from './extrude'
 import { translateSolid } from './solid'
 import { isWhole } from './solidActive'
+import { followLooks } from './faceLooks'
 import { become, findArcs, loftShape, resizeRect, ringShape, scaleRing, taperedTop } from './solidShape'
 import { reanchorEdge, solidTopology } from './topology'
 
@@ -396,12 +397,15 @@ export function refsNote({ kept, lost }: RefReport): string {
   return ` Edge references: ${kept} followed the change${lost ? `, ${lost} lost (pick those edges again)` : ''}.`
 }
 
-/** Vuelve a anclar las aristas de los empalmes y chaflanes que están encima de `changed` (de abajo hacia arriba). */
+/** Vuelve a anclar las caras pintadas y las aristas de los empalmes y chaflanes que están encima de `changed` (de abajo hacia arriba). */
 export function reanchorAbove(oldRoot: SolidProps, newRoot: SolidProps, changed: string): RefReport {
   const report: RefReport = { kept: 0, lost: 0 }
+  const [inner, outer] = [nodeAt(oldRoot, changed), nodeAt(newRoot, changed)]
+  if (inner && outer) followLooks(inner, outer)
   for (const path of ancestors(changed)) {
     const was = nodeAt(oldRoot, path)
     const now = nodeAt(newRoot, path)
+    if (was && now && inner && outer) followLooks(was, now, { was: inner, now: outer })
     if (!was || !now || (now.op !== 'FILLETEDGE' && now.op !== 'CHAMFEREDGE') || (was.op !== 'FILLETEDGE' && was.op !== 'CHAMFEREDGE')) continue
     const from = solidTopology(was.solid)
     const to = solidTopology(now.solid)

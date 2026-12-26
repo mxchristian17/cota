@@ -200,7 +200,8 @@ export function CommandBar() {
                       className={`command-item command-submenu${recentAt ? ' active' : ''}`}
                       data-recent
                       onMouseEnter={(e) => showRecent(e.currentTarget)}
-                      onClick={(e) => (recentAt ? setRecentAt(null) : showRecent(e.currentTarget))}
+                      // El puntero ya lo abrió al entrar: si el clic lo alternara, lo cerraría.
+                      onClick={(e) => showRecent(e.currentTarget)}
                       title="The last drawings opened or saved, newest first (OPENRECENT)"
                       data-testid="menu-open-recent"
                     >

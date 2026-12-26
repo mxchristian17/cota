@@ -1,6 +1,7 @@
 import type { DocumentModel } from '../core/document/DocumentModel'
 import type { Vec3 } from '../core/math'
 import { parseColor } from '../core/commands/impl/layertools'
+import { bodyMapping, lookIds, ownFaceMappings } from '../core/editing/faceLooks'
 import { trackText } from '../core/animation/timeline'
 import { unitToMm } from '../core/layout/scale'
 import { isRendered } from '../core/materials/assign'
@@ -51,20 +52,28 @@ const idList = (list: readonly string[]): string => `${list.slice(0, MAX_IDS).jo
 function materialLines(doc: DocumentModel): string[] {
   const own = new Map<string, string[]>()
   const bare: string[] = []
+  const faces = new Map<string, string[]>()
+  const mapped: string[] = []
   const layers = new Map(doc.layers.map((l) => [l.id, l.material]))
   const parts = doc.modelEntities.filter(isRendered)
   for (const e of parts) {
     if (e.material) own.set(e.material, [...(own.get(e.material) ?? []), e.id])
     else if (!layers.get(e.layer)) bare.push(e.id)
+    if (e.type === 'SOLID3D') for (const id of lookIds(e.props)) faces.set(id, [...(faces.get(id) ?? []), e.id])
+    const whole = e.type === 'SOLID3D' ? bodyMapping(e.props) : e.type === 'MESH3D' ? e.props.mapping : undefined
+    const some = e.type === 'SOLID3D' && ownFaceMappings(e.props).size
+    if (whole || some) mapped.push(`${e.id} ${[whole?.kind, some ? `${some} face(s)` : ''].filter(Boolean).join(' + ')}`)
   }
   const users = (m: MaterialDef): string => {
     const on = doc.layers.filter((l) => l.material === m.id).map((l) => data(l.name, 60))
     const ids = own.get(m.id) ?? []
-    return [on.length ? `layers ${on.join(', ')}` : '', ids.length ? `${ids.length} object(s): ${idList(ids)}` : ''].filter(Boolean).join('; ') || 'not used in the model'
+    const some = faces.get(m.id) ?? []
+    return [on.length ? `layers ${on.join(', ')}` : '', ids.length ? `${ids.length} object(s): ${idList(ids)}` : '', some.length ? `faces of ${idList(some)}` : ''].filter(Boolean).join('; ') || 'not used in the model'
   }
   return [
     ...(doc.materials.length ? ['Materials in the drawing:', ...doc.materials.map((m) => `- ${materialLine(m)} → ${users(m)}`)] : ['Materials in the drawing: none.']),
     parts.length ? `Objects without a material (they render with their color): ${bare.length ? `${bare.length}: ${idList(bare)}` : 'none'}` : 'There is nothing to render: it shows solids, meshes, regions and blocks with them.',
+    ...(mapped.length ? [`Own mapping of the texture: ${idList(mapped)}`] : []),
   ]
 }
 

@@ -43,7 +43,10 @@ import { BASELINE_DROP, attdefText, cssFontStack, fitToWidth, fontMetrics, lineS
 import { entityGrips, type Grip } from '../core/editing/grips'
 import { viewportRing } from '../core/layout/viewport'
 import { evaluateFields, fieldSegments, hasFields, type FieldContext } from '../core/fields/fields'
-import { GRAIN_ATTR, ScenePaint, writeGrain } from './scene/paint'
+import { GRAIN_ATTR, ScenePaint, writeGrain, writeUv } from './scene/paint'
+import { splitFaces, triangleLooks, type FacePart } from './faceLooks'
+import { hasLooks } from '../core/editing/solidActive'
+import { brepDisplay } from '../core/document/brepStore'
 import type { MaterialDef } from '../core/materials/types'
 import type { Pixels } from './realistic/types'
 import { RANK_ATTR, rankArray, rankScale, rankStep, rankText, ranked } from './drawRank'
@@ -393,9 +396,22 @@ function paint(hex: string): { color: THREE.Color; transparent?: boolean; opacit
  * Lote de caras sombreadas: las piezas se juntan recién al crear la geometría, en arreglos del tamaño justo (antes se
  * copiaban número por número a listas que ocupaban el doble). `n` cuenta índices (tres por triángulo).
  */
-interface FaceBatch { parts: { pos: ArrayLike<number>; nor: ArrayLike<number>; idx?: Uint32Array }[]; ranges: { s: number; id: string }[]; n: number; verts: number }
+interface FaceBatch { parts: FacePart[]; ranges: { s: number; id: string }[]; n: number; verts: number }
 /** Lote de aristas de sólidos y mallas, en tramos que se juntan al crear la geometría. */
 interface EdgeBatch { parts: ArrayLike<number>[]; ranges: { s: number; id: string }[]; n: number }
+/** El contorno de unos triángulos sueltos: los lados que no comparten. */
+function outline(pos: Float32Array): Float32Array {
+  const open = new Map<string, number[]>()
+  const key = (v: number[]): string => v.map((x) => Math.fround(x)).join()
+  for (let t = 0; t < pos.length; t += 9)
+    for (let c = 0; c < 3; c++) {
+      const [a, b] = [c, (c + 1) % 3].map((k) => [pos[t + 3 * k], pos[t + 3 * k + 1], pos[t + 3 * k + 2]])
+      const [ka, kb] = [key(a), key(b)]
+      const id = ka < kb ? `${ka} ${kb}` : `${kb} ${ka}`
+      if (!open.delete(id)) open.set(id, [...a, ...b])
+    }
+  return Float32Array.from([...open.values()].flat())
+}
 const joinParts = (parts: ArrayLike<number>[], size: number): Float32Array => {
   const out = new Float32Array(size)
   let at = 0
@@ -722,7 +738,7 @@ export class Viewport {
     // las caras con distinta orientación nunca quedan del mismo tono, se mire desde donde se mire.
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.45))
     this.scene.add(this.keyLight, this.keyLight.target, this.fillLight, this.fillLight.target)
-    this.scene.add(this.entityGroup, this.selOverlay, this.silhouetteGroup, this.agentGroup, this.boxGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup)
+    this.scene.add(this.entityGroup, this.selOverlay, this.faceMarks, this.silhouetteGroup, this.agentGroup, this.boxGroup, this.previewGroup, this.snapGroup, this.gripGroup, this.ducsGroup)
     this.ducsGroup.renderOrder = 11
     // Overlays por encima de la geometría: preview < glifos de snap < grips.
     this.previewGroup.renderOrder = 10
@@ -1247,8 +1263,9 @@ export class Viewport {
   /** Muestra las piezas con sus materiales (aproximados), o como siempre con null. `mm`: milímetros por unidad. */
   setPaint(p: { materials: readonly MaterialDef[]; images: ReadonlyMap<string, Pixels>; mm: number } | null): void {
     const ids = p ? p.materials.map((m) => m.id).join() : null
-    if (p) (this.paint ??= new ScenePaint(this.renderer)).set(p.materials, p.images, p.mm)
-    if (ids !== this.paintIds) this.lastRevision = -1 // otros lotes; un cambio de valores no rehace ninguno
+    const moved = p && (this.paint ??= new ScenePaint(this.renderer)).set(p.materials, p.images, p.mm)
+    // Otros lotes; un cambio de valores no rehace ninguno, salvo que mueva una textura ya apoyada.
+    if (moved || ids !== this.paintIds) this.lastRevision = -1
     this.paintIds = ids
     this.invalidate()
     if (p || !this.paint) return
@@ -1258,6 +1275,25 @@ export class Viewport {
   }
   private paintIds: string | null = null
   private oldPaint: ScenePaint | null = null
+
+  private readonly faceMarks = new THREE.Group()
+  /** Resalta unas caras encima de sus materiales: sus triángulos, sueltos y en coordenadas del dibujo. Ninguno, nada. */
+  markFaces(tris: ArrayLike<number>): void {
+    this.disposeGroup(this.faceMarks)
+    if (tris.length) {
+      const base = [tris[0], tris[1], tris[2]]
+      const pos = Float32Array.from(tris, (v, i) => v - base[i % 3])
+      this.faceMarks.position.set(base[0], base[1], base[2]) // lejos del origen no se pierde precisión
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+      const fill = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: HIGHLIGHT, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }))
+      const rim = new THREE.BufferGeometry()
+      rim.setAttribute('position', new THREE.BufferAttribute(outline(pos), 3))
+      this.faceMarks.add(fill, new THREE.LineSegments(rim, new THREE.LineBasicMaterial({ color: HIGHLIGHT })))
+      for (const c of this.faceMarks.children) c.renderOrder = 1
+    }
+    this.invalidate()
+  }
 
   /** Material con que se pinta una pieza, si el visor los muestra. */
   private paintOf(layer: Layer | undefined, e: Entity): string | null {
@@ -1371,7 +1407,7 @@ export class Viewport {
     c.radius = view.radius
     c.setSize(w, h)
     c.setLens(lens)
-    const mine = [this.gripGroup, this.selOverlay, this.previewGroup, this.agentGroup, this.boxGroup, this.silhouetteGroup].filter((g) => g.visible)
+    const mine = [this.gripGroup, this.selOverlay, this.faceMarks, this.previewGroup, this.agentGroup, this.boxGroup, this.silhouetteGroup].filter((g) => g.visible)
     for (const g of mine) g.visible = false
     const size = this.renderer.getSize(new THREE.Vector2())
     const dpr = this.renderer.getPixelRatio()
@@ -3208,6 +3244,31 @@ export class Viewport {
     // Grosor de capa (mm; 0 = Default, 0.25 mm) en los layouts y, con LWDISPLAY, en el modelo.
     const lwShown = !!(this.data?.lwUnitsPerMm || this.data?.lwPxPerMm)
     const lwKey = (l: Layer | undefined, own?: number): string => (lwShown ? `|${(own !== undefined && own >= 0 ? own : l?.lineWeight) || 0.25}` : '')
+    /** Las caras de una pieza al lote de su material (`mat`) o su color; las que tienen uno propio, cada una al suyo. */
+    this.paint?.begin()
+    const putFaces = (e: Entity, ro: number, colorHex: string, mat: string | null, whole: () => FacePart, looks?: (w: FacePart) => { ids: string[]; of: Uint8Array } | null): void => {
+      const laid = this.paint?.laid(e, [ox, oy, oz], this.data!.layers)
+      let parts: (FacePart & { own?: string })[]
+      if (laid) parts = laid.map(({ material, ...p }) => ({ ...p, own: material }))
+      else {
+        const w = whole()
+        const l = looks?.(w)
+        parts = l?.ids.length ? splitFaces(w, l.of, l.ids.length).map((p, i) => ({ ...p, own: l.ids[i - 1] })) : [w]
+      }
+      parts.forEach((part) => {
+        if (!part.pos.length) return
+        const own = part.own && this.paint?.has(part.own) ? part.own : mat
+        const b = getMesh(`${ro}|${own ? `${PAINT_EDGE}|m:${own}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
+        const count = part.pos.length / 3
+        b.ranges.push({ s: b.n, id: e.id })
+        b.parts.push(part)
+        b.n += part.idx?.length ?? count
+        b.verts += count
+      })
+    }
+    /** Qué material lleva cada triángulo de un sólido con caras pintadas; null si ninguna, o si no se ven los materiales. */
+    const looksOf = (p: SolidProps, pos: ArrayLike<number>, nor: ArrayLike<number>, index: ArrayLike<number> | null, faces: ArrayLike<number> | undefined): ReturnType<typeof triangleLooks> =>
+      this.paint && faces && hasLooks(p) ? triangleLooks(p, { pos, nor, index, face: (t) => faces[t], origin: [ox, oy, oz] }, (id) => this.paint!.has(id)) : null
     // Transparentes: un lote por tramo seguido del mismo color, en el orden de dibujo; se pintan después de lo opaco y
     // la profundidad (rango) decide qué queda encima.
     let seeSeq = seq0
@@ -3301,11 +3362,7 @@ export class Viewport {
           // rehace: un modelo grande tardaba segundos en cada cambio).
           const m = this.meshBuffers(e.props)
           if (showMesh) {
-            const b = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
-            b.ranges.push({ s: b.n, id: e.id })
-            b.parts.push(m)
-            b.n += m.idx.length
-            b.verts += m.pos.length / 3
+            putFaces(e, ro, colorHex, paint, () => m)
           }
           if (showEdges && m.edges.length && !(paint && m.edges.length > PAINT_EDGE_MAX * 3)) {
             const b = getEdges(`${ro}|${paint ? PAINT_EDGE : this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
@@ -3324,11 +3381,8 @@ export class Viewport {
           if (!m) continue
           drawnBreps.push(e) // candidatas al refinado
           if (showMesh) {
-            const b = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
-            b.ranges.push({ s: b.n, id: e.id })
-            b.parts.push(m)
-            b.n += m.idx.length
-            b.verts += m.pos.length / 3
+            const { ref } = e.props
+            putFaces(e, ro, colorHex, paint, () => m, () => looksOf(e.props, m.pos, m.nor, m.idx, km ? km.triGroup : brepDisplay(ref)?.faceOf))
           }
           if (showEdges && m.edges.length && !(paint && m.edges.length > PAINT_EDGE_MAX * 3)) {
             const b = getEdges(`${ro}|${paint ? PAINT_EDGE : this.edgeHex(colorHex)}${lwKey(layer, e.lineWeight)}`)
@@ -3345,11 +3399,9 @@ export class Viewport {
             if (!ng.getAttribute('normal')) ng.computeVertexNormals()
             const p = ng.getAttribute('position')
             const nr = ng.getAttribute('normal')
-            const b = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
-            b.ranges.push({ s: b.n, id: e.id })
-            b.parts.push({ pos: this.origin.lengthSq() ? this.shifted(p.array as ArrayLike<number>) : (p.array as ArrayLike<number>), nor: nr.array as ArrayLike<number> })
-            b.n += p.count
-            b.verts += p.count
+            const surf = ng.getAttribute('surf')?.array
+            const at = this.origin.lengthSq() ? this.shifted(p.array as ArrayLike<number>) : (p.array as ArrayLike<number>)
+            putFaces(e, ro, colorHex, paint, () => ({ pos: at, nor: nr.array }), () => looksOf(e.props, at, nr.array, null, surf && Array.from({ length: p.count / 3 }, (_, t) => surf[3 * t])))
             if (ng !== g) ng.dispose()
           }
           if (showEdges) {
@@ -3419,11 +3471,7 @@ export class Viewport {
             const n = hatchFrame(e.props).n
             const nor = new Float32Array(tris.length)
             for (let i = 0; i < nor.length; i += 3) nor.set(n, i)
-            const m = getMesh(`${ro}|${paint ? `${PAINT_EDGE}|m:${paint}` : style === 'hidden' ? `${bgHex}|flat` : this.faceHex(colorHex)}`)
-            m.ranges.push({ s: m.n, id: e.id })
-            m.parts.push({ pos: this.origin.lengthSq() ? this.shifted(tris) : tris, nor })
-            m.n += tris.length / 3
-            m.verts += tris.length / 3
+            putFaces(e, ro, colorHex, paint, () => ({ pos: this.origin.lengthSq() ? this.shifted(tris) : tris, nor }))
           }
           continue
         }
@@ -3917,7 +3965,8 @@ export class Viewport {
       const grain = new Float32Array(b.verts * 4)
       let at = 0
       for (const p of b.parts) {
-        writeGrain(grain, at, p.pos)
+        if (p.uv) writeUv(grain, at, p.uv)
+        else writeGrain(grain, at, p.pos, p.like)
         at += p.pos.length / 3
       }
       g.setAttribute(GRAIN_ATTR, new THREE.BufferAttribute(grain, 4))
@@ -5130,6 +5179,7 @@ export class Viewport {
     this.disposeGroup(this.entityGroup)
     this.chunks = []
     this.disposeGroup(this.selOverlay)
+    this.disposeGroup(this.faceMarks)
     for (const t of this.imageTextures.values()) t.tex.dispose()
     this.imageTextures.clear()
     this.disposeGroup(this.previewGroup)

@@ -1,3 +1,4 @@
+import type { LocalMapping } from './mapping'
 import type { MaterialDef } from '../../core/materials/types'
 import type { RenderSetup } from '../../core/render/setup'
 import type { Environment } from './environment'
@@ -27,6 +28,12 @@ export interface Shape {
 export interface RawShape {
   position: Float32Array
   normal: Float32Array
+  /** A qué cara pertenece cada triángulo, desde 0; una malla suelta no lo sabe. */
+  face?: Uint32Array
+  /** Con qué material va cada cara, si la pieza lleva varios. */
+  look?: Uint8Array
+  /** Cómo se apoya la textura en cada cara, si se eligió: su lugar en `list` más uno; 0, según su forma. */
+  maps?: { of: Uint8Array; list: LocalMapping[] }
 }
 
 export interface RenderPart {

@@ -12,7 +12,7 @@ import { positiveLeaf } from '../core/editing/solidLeaf'
 import { buildTopology, forgetAllSolidTopologies, forgetSolidTopology, registerSolidMesher, registerSolidPending, solidTopology, type SurfShape, type Topology } from '../core/editing/topology'
 import { kernelAvailable, kernelResult, onKernelResults, requestKernel, wasBackground, type KernelResult } from './occtKernel'
 import { blendTools } from '../core/editing/edgeBlend'
-import { activeSolid } from '../core/editing/solidActive'
+import { activeSolid, withoutLooks } from '../core/editing/solidActive'
 import { dropStrayTriangles, type BoolOp } from './csgClean'
 import { closeTJunctions } from './tjunctions'
 import { LruCache } from '../core/lru'
@@ -701,6 +701,7 @@ function wantsKernel(p: SolidProps): boolean {
 export function brepKernelMesh(props: BrepProps): OcctMesh | null {
   syncKernel()
   if (sysvars.SOLIDKERNEL !== 'OCCT' || !kernelAvailable()) return null
+  props = withoutLooks(props) as BrepProps
   const key = JSON.stringify(props)
   // Refinada: si se vio grande y ya llegó su teselado fino, ése. Una hoja BREP no tiene operaciones que
   // suprimir: su `viewKernelKey` es la clave más el sufijo (sin otro JSON por pieza en cada redibujo).
@@ -739,7 +740,7 @@ export const isFineMesh = (m: OcctMesh): boolean => fineMeshes.has(m)
 export function brepKernelMeshes(props: BrepProps): Array<{ mesh: OcctMesh; fine: boolean }> {
   if (sysvars.SOLIDKERNEL !== 'OCCT' || !kernelAvailable()) return []
   const out: Array<{ mesh: OcctMesh; fine: boolean }> = []
-  const key = JSON.stringify(props)
+  const key = JSON.stringify(withoutLooks(props))
   const fine = kernelResult(key + FINE_SUFFIX)
   if (fine?.ok) out.push({ mesh: fine.mesh, fine: true })
   const coarse = kernelResult(key)

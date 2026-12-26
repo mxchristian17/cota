@@ -1,3 +1,4 @@
+import type { DocumentModel } from '../../document/DocumentModel'
 import { entityBounds } from '../../editing/bounds'
 import { entityPreviewShapes } from '../../editing/entityPreview'
 import { makeClip, pasteClip, type ClipData } from '../../editing/clipData'
@@ -169,4 +170,26 @@ export const selectsimilarCommand: Command = {
   },
 }
 
-export const clipboardCommands: Command[] = [copyclipCommand, cutclipCommand, copybaseCommand, pasteclipCommand, pasteorigCommand, selectsimilarCommand]
+export const selectlayerCommand: Command = {
+  name: 'SELECTLAYER',
+  aliases: [],
+  description: 'Select every object on the layers of the selected ones',
+  async run(ctx) {
+    const ids = await ctx.getSelection('Select objects: ')
+    if (!ids?.length) return
+    const layers = new Set(ids.flatMap((id) => ctx.doc.getEntity(id)?.layer ?? []))
+    const all = selectableEntities(ctx.doc).filter((e) => layers.has(e.layer)).map((e) => e.id)
+    ctx.app.selectIds?.(all)
+    ctx.print(`${all.length} object(s) selected on ${layers.size === 1 ? `layer ${layerName(ctx.doc, [...layers][0])}` : `${layers.size} layers`}.`)
+  },
+}
+const layerName = (doc: DocumentModel, id: string): string => doc.layers.find((l) => l.id === id)?.name ?? id
+
+/** Cómo nombrar en un menú las capas de lo seleccionado; null si no hay nada. */
+export function selectLayerLabel(doc: DocumentModel, ids: readonly string[]): string | null {
+  const layers = new Set(ids.flatMap((id) => doc.getEntity(id)?.layer ?? []))
+  if (!layers.size) return null
+  return layers.size === 1 ? `Select All on Layer “${layerName(doc, [...layers][0])}”` : `Select All on These ${layers.size} Layers`
+}
+
+export const clipboardCommands: Command[] = [copyclipCommand, cutclipCommand, copybaseCommand, pasteclipCommand, pasteorigCommand, selectsimilarCommand, selectlayerCommand]
