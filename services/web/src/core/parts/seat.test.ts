@@ -97,14 +97,14 @@ describe('dónde se apoya una pieza', () => {
   })
 
   it('en una brida redonda: la tuerca va a la rosca, la arandela al agujero vacío y, lejos de los agujeros, a la cara', () => {
-    const flange: SolidProps = {
+    const flange = (r: number): SolidProps => ({
       op: 'SUBTRACT',
       operands: [
-        { op: 'CYLINDER', base: [0, 0, 0], axis: [0, 0, 1], radius: 80, height: 30, segments: 64 },
+        { op: 'CYLINDER', base: [0, 0, 0], axis: [0, 0, 1], radius: r, height: 30, segments: 64 },
         ...[60, -60].map((x): SolidProps => ({ op: 'CYLINDER', base: [x, 0, -1], axis: [0, 0, 1], radius: 4.5, height: 32, segments: 48 })),
       ],
-    }
-    const { find, put } = scene(flange)
+    })
+    const { find, put } = scene(flange(80))
     put(M8, [60, 0, 30])
     const nut = find.onRay([61, 0, -500], [0, 0, 1], true)!
     expect([nut.kind, nut.thread]).toEqual(['shaft', 'M8'])
@@ -113,6 +113,10 @@ describe('dónde se apoya una pieza', () => {
     expect(empty.kind).toBe('hole')
     close(empty.at, [-60, 0, 30])
     expect(find.onRay([0, 40, 500], DOWN, true)!.kind).toBe('face')
+    // Gruesa como un eje, el agujero igual manda.
+    const thick = scene({ op: 'SUBTRACT', operands: [{ op: 'CYLINDER', base: [0, 0, 0], axis: [0, 0, 1], radius: 25, height: 40, segments: 64 }, { op: 'CYLINDER', base: [14, 0, -1], axis: [0, 0, 1], radius: 4.5, height: 42, segments: 48 }] })
+    expect(thick.find.onRay([15, 0, 500], DOWN, true)!.kind).toBe('hole')
+    expect(thick.find.onRay([-10, 0, 500], DOWN, true)!.kind).toBe('shaft')
   })
 
   it('una coordenada tecleada en el centro de un agujero también lo usa', () => {

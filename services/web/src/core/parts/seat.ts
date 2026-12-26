@@ -225,7 +225,7 @@ export class SeatFinder {
     }
     const shaft = onShaft && front ? this.onShaft(front, near, d) : null
     // Un agujero en una brida: lo que se señala es el agujero, no el canto de la brida.
-    if (shaft && !(best && 2 * best.c.r < 0.97 * shaft.d!)) return shaft
+    if (shaft && !(best && best.seat.d! < 0.97 * shaft.d!)) return shaft
     if (best) return this.deep(best.seat)
     return front && { kind: 'face', at: front.point, n: vdot(front.n, d) > 0 ? vscale(front.n, -1) : front.n }
   }
