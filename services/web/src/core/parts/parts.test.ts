@@ -7,7 +7,7 @@ import { expandEntities } from '../editing/block'
 import { solidThreads } from '../thread/geometry'
 import { solidGeometry } from '../../render/csg'
 import { designation, ensurePart, FAMILIES, partBlock, partOf } from './library'
-import { HEX, METRIC, SOCKET, WASHER } from './tables'
+import { BUTTON, CLEARANCE, COUNTERSUNK, HEX, LARGE_WASHER, LOCKNUT, METRIC, SETSCREW, SOCKET, SPRING_WASHER, THIN_NUT, WASHER, type Metric } from './tables'
 
 const solid = (family: string, size: string, length?: number): SolidProps => {
   const [e] = partBlock({ family, size, length }).entities
@@ -41,6 +41,27 @@ describe('Medidas de las piezas estándar', () => {
       expect(HEX[d].s).toBeLessThan(WASHER[d].d2)
       expect(SOCKET[d].t).toBeLessThan(d)
       expect(SOCKET[d].s).toBeLessThan(d)
+    }
+  })
+  it('las de la fijación completa también, y encajan entre sí', () => {
+    const grows = (t: Partial<Record<Metric, object>>, ...keys: string[]): void => {
+      const rows = METRIC.filter((d) => t[d]).map((d) => t[d] as Record<string, number>)
+      for (const k of keys) for (let i = 1; i < rows.length; i++) expect(rows[i][k]).toBeGreaterThanOrEqual(rows[i - 1][k])
+    }
+    grows(COUNTERSUNK, 'dk', 'edge', 's', 't')
+    grows(BUTTON, 'dk', 'k', 's', 't')
+    grows(SETSCREW, 's', 'flat', 'cone', 'cup')
+    grows(LOCKNUT, 'm', 'h')
+    grows(LARGE_WASHER, 'd1', 'd2', 'h')
+    grows(SPRING_WASHER, 'd1', 'd2', 'h')
+    for (const d of METRIC) {
+      expect(THIN_NUT[d]).toBeLessThan(HEX[d].m)
+      expect(LARGE_WASHER[d].d2).toBeGreaterThan(WASHER[d].d2)
+      expect(CLEARANCE[d][0]).toBeGreaterThan(d)
+      const [csk, button, lock] = [COUNTERSUNK[d], BUTTON[d], LOCKNUT[d]]
+      if (csk) expect([csk.edge < csk.dk, csk.t < (csk.dk - d) / 2]).toEqual([true, true])
+      if (button) expect(button.t).toBeLessThan(button.k)
+      if (lock) expect([lock.m <= HEX[d].m, lock.h > lock.m]).toEqual([true, true])
     }
   })
   it('la designación lleva norma, medida y largo', () => {
@@ -93,6 +114,44 @@ describe('Geometría', () => {
     expect(nut.volume).toBeLessThan(0.866 * 169 * 6.8 - Math.PI * 3.3 ** 2 * 6.8)
     expect(solidThreads(solid('ISO4032', 'M8'))[0].info.internal).toBe(true)
     expect(measured(solid('ISO7089', 'M8')).volume).toBeCloseTo(Math.PI * (64 - 4.2 ** 2) * 1.6, -1)
+  })
+})
+
+describe('Fijación completa', () => {
+  it('Allen fresado M8 x 30: la cabeza queda a ras y el largo la incluye', () => {
+    const p = measured(solid('ISO10642', 'M8', 30))
+    expect([p.min[2], p.max[2]]).toEqual([expect.closeTo(-30, 4), expect.closeTo(0, 4)])
+    expect(p.max[0]).toBeCloseTo(15.24 / 2, 2)
+  })
+  it('Allen de botón M8 x 20: cabeza de 14 por 4,4 que baja en curva', () => {
+    const p = measured(solid('ISO7380', 'M8', 20))
+    expect([p.min[2], p.max[2]]).toEqual([expect.closeTo(-20, 4), expect.closeTo(4.4, 4)])
+    // La malla de la esfera va por adentro; el núcleo exacto da 7.
+    expect(p.max[0]).toBeCloseTo(7, 1)
+  })
+  it('los prisioneros no pasan del diámetro, y cada punta es distinta', () => {
+    const volumes = ['ISO4026', 'ISO4027', 'ISO4029'].map((f) => {
+      const p = measured(solid(f, 'M8', 12))
+      expect([p.min[2], p.max[2], p.max[0]]).toEqual([expect.closeTo(-12, 4), expect.closeTo(0, 4), expect.closeTo(4, 2)])
+      return p.volume
+    })
+    expect(new Set(volumes.map((v) => v.toFixed(1))).size).toBe(3)
+    expect(Math.min(...volumes)).toBe(volumes[1])
+  })
+  it('la autofrenante M8 mide 9,5 y su anillo aprieta; la baja, 4', () => {
+    const lock = solid('ISO7040', 'M8')
+    expect(measured(lock).max[2]).toBeCloseTo(9.5, 4)
+    expect(solidThreads(lock)[0].b[2]).toBeCloseTo(6.44, 4)
+    expect(measured(solid('ISO4035', 'M8')).max[2]).toBeCloseTo(4, 4)
+  })
+  it('la grower va cortada y la varilla roscada de punta a punta', () => {
+    const spring = measured(solid('DIN127', 'M8'))
+    const whole = Math.PI * (7.4 ** 2 - 4.05 ** 2) * 2
+    expect(spring.volume).toBeLessThan(0.99 * whole)
+    expect(spring.volume).toBeGreaterThan(0.9 * whole)
+    const rod = solid('DIN976', 'M8', 1000)
+    expect(measured(rod).min[2]).toBeCloseTo(-1000, 3)
+    expect(solidThreads(rod)[0].b[2] - solidThreads(rod)[0].a[2]).toBeGreaterThan(998)
   })
 })
 

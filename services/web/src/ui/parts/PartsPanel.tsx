@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import type { PartRecipe } from '../../core/document/types'
 import { designation, PART_GROUPS, partFamily } from '../../core/parts/library'
+import { holeKinds, type HoleKind } from '../../core/parts/hole'
+import { takesSet } from '../../core/parts/stack'
 import { recipeFor, sameRecipe, searchParts } from '../../core/parts/search'
 import { shortName, useParts } from '../../store/parts'
 import { useStore } from '../../store/store'
 import { MenuButton } from '../render/controls'
 import { UiIcon } from '../uiIcons'
-import { choosePart, downloadPart, isPlacing, placePart, setMatch, type PartFormat } from './actions'
+import { choosePart, downloadPart, isPlacing, placePart, setHole, setMatch, setSet, type PartFormat } from './actions'
 import { PartThumb } from './PartThumb'
 import './parts.css'
 
@@ -33,8 +35,9 @@ function Panel() {
     const q = searchParts(value)
     // Lo escrito alcanza para saber cuál es: queda elegida, con la medida y el largo pedidos.
     const own = q.families.find((f) => f.id === recipe.family)
-    if (!value.trim() || !(q.families.length === 1 || (own && (q.size || q.length)))) return
-    const next = recipeFor(q.families.length === 1 ? q.families[0] : own!, q.size ?? recipe.size, q.length ?? recipe.length)
+    const family = q.one ?? (own && (q.size || q.length) ? own : undefined)
+    if (!value.trim() || !family) return
+    const next = recipeFor(family, q.size ?? recipe.size, q.length ?? recipe.length)
     if (!sameRecipe(next, recipe)) choosePart(next)
   }
   const chips = [...saved.map((r) => ({ r, star: true })), ...recent.filter((r) => !saved.some((x) => sameRecipe(x, r))).map((r) => ({ r, star: false }))]
@@ -106,9 +109,14 @@ function Panel() {
   )
 }
 
+const HOLES: Record<HoleKind, string> = { None: 'Leave the face as it is', Through: 'Make a clearance hole', Tapped: 'Make a tapped hole' }
+
 function Detail({ recipe }: { recipe: PartRecipe }) {
   const f = partFamily(recipe.family)!
   const match = useParts((s) => s.match)
+  const set = useParts((s) => s.set)
+  const hole = useParts((s) => s.hole)
+  const kinds = holeKinds(recipe)
   const saved = useParts((s) => s.saved.some((x) => sameRecipe(x, recipe)))
   // El pedido de la línea de comandos cambia al empezar y al terminar de poner.
   useStore((s) => s.prompt)
@@ -157,6 +165,24 @@ function Detail({ recipe }: { recipe: PartRecipe }) {
         <input type="checkbox" checked={match} onChange={(e) => setMatch(e.target.checked)} data-testid="parts-match" />
         Take the size from the hole or shaft
       </label>
+      {takesSet(recipe) && (
+        <label className="pt-check">
+          <input type="checkbox" checked={set} onChange={(e) => setSet(e.target.checked)} data-testid="parts-set" />
+          Add the washers and the nut
+        </label>
+      )}
+      {kinds.length > 1 && (
+        <label className="pt-hole">
+          On a face with no hole
+          <select className="field" value={kinds.includes(hole) ? hole : 'None'} onChange={(e) => setHole(e.target.value as HoleKind)} data-testid="parts-hole">
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {HOLES[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="pt-actions">
         <button className={`btn primary${placing ? ' is-on' : ''}`} onClick={() => (placing ? useStore.getState().submitCommand('') : void placePart())} data-testid="parts-place">
           {placing ? 'Done placing' : 'Place'}

@@ -4,6 +4,21 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.88.0] — 2026-12-26
+
+### Added
+- **Ten more standard parts:** countersunk (ISO 10642) and button head (ISO 7380-1) socket screws, set screws (ISO 4026,
+  ISO 4027 and ISO 4029), threaded rod (DIN 976-1), thin (ISO 4035) and lock (ISO 7040) nuts, large (ISO 7093-1)
+  and spring lock (DIN 127 B) washers.
+- **Add the washers and the nut:** a screw brings them in the same click, and its length counts them.
+- **On a face with no hole**, `PARTS` makes it: a clearance hole, with its counterbore or countersink, or a tapped one. The hole
+  is in the history of the solid.
+- `Set` and `Hole` in `-PARTS`.
+
+### Changed
+- In a hole with a counterbore, a part goes to the bottom of it.
+- A search such as `nut`, `washer` or `allen` alone picks the common one.
+
 ## [2.87.0] — 2026-12-26
 
 ### Added

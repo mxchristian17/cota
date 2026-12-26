@@ -296,7 +296,7 @@ Dash versions run without dialogs, for scripts and power users.
 | [`-XATTACH`](reference/insert.md#-xattach) | `-XA` | Attach an external reference from the command line: path, Attachment/Overlay, path type, point, scale and rotation |
 | [`-XREF`](reference/insert.md#-xref) | `-XR` | External references from the command line: ? (list), Bind, Detach, Path, Unload, Reload, Overlay, Attach |
 | [`-ANIMATE`](reference/insert.md#-animate) | `-ANIM` | Animations from the command line: new, track, edit, delete, list, play, show a time, stop (restore or keep the frame), export video |
-| [`-PARTS`](reference/command-line.md#-parts) | — | Place standard parts from the command line, e.g. -PARTS "ISO 4017 M8 x 40"; Match takes the size and length from the hole or shaft |
+| [`-PARTS`](reference/command-line.md#-parts) | — | Place standard parts from the command line, e.g. -PARTS "ISO 4017 M8 x 40"; Match takes the size and length from the hole or shaft, Set adds the washers and the nut, and Hole makes the hole where there is none |
 | [`-TOOLBAR`](reference/command-line.md#-toolbar) | `-TO` | Show, hide, dock or float a toolbar from the command line (or ALL toolbars) |
 | [`-PLOT`](reference/command-line.md#-plot) | `-PRINT` | Plot to PDF right away with the last PLOT settings (no dialog) |
 | [`-TOLERANCE`](reference/dimension.md#-tolerance) | — | Geometric tolerance frame from the command line: rows typed as POS\|D0.1(M)\|A\|B |

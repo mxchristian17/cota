@@ -210,11 +210,13 @@ Places [standard parts](insert.md#parts) without the panel.
 
 1. `Standard part or [?] <ISO 4017 - M8 x 40>:` a designation or a search with one result, such as `nut m8`. `?` lists the
    standards.
-2. `Specify insertion point or [Match (off)/Undo]:` one point per part. **Match** takes the size and the length from the hole
-   or the shaft. **Undo** removes the last one.
+2. `Specify insertion point or [Match (off)/Set (off)/Hole (none)/Undo]:` one point per part. **Match** takes the size and the
+   length from the hole or the shaft. **Set** adds the washers and the nut to a screw. **Hole** makes the hole on a face that
+   has none: `None`, `Through` or `Tapped`. **Undo** removes the last one. Each part shows only the options it has.
 
 In a script, a text with spaces goes between quotes:
 
 ```text
 -PARTS "ISO 4017 - M8 x 40" Match 0,0,20 ""
+-PARTS "ISO 4762 - M8 x 30" Match Set Hole Through 40,25,20 ""
 ```

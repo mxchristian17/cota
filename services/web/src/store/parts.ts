@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { PartRecipe } from '../core/document/types'
 import { designation, isPart } from '../core/parts/library'
+import type { HoleKind } from '../core/parts/hole'
 import { sameRecipe } from '../core/parts/search'
 
 /** El panel de piezas estándar. Lo elegido, lo guardado y lo último que se usó son de la persona: quedan en su navegador. */
@@ -9,11 +10,17 @@ export interface PartsUi {
   recipe: PartRecipe
   /** Tomar la medida del agujero o de la espiga. */
   match: boolean
+  /** Un tornillo trae sus arandelas y su tuerca. */
+  set: boolean
+  /** El agujero que se hace donde la cara no lo tiene. */
+  hole: HoleKind
   saved: PartRecipe[]
   recent: PartRecipe[]
   toggle(on?: boolean): void
   choose(recipe: PartRecipe): void
   setMatch(on: boolean): void
+  setSet(on: boolean): void
+  setHole(kind: HoleKind): void
   /** Guarda la pieza elegida, o la saca si ya estaba. */
   save(recipe: PartRecipe): void
   used(recipe: PartRecipe): void
@@ -21,8 +28,8 @@ export interface PartsUi {
 
 const KEY = 'cota.parts'
 const RECENT = 6
-type Kept = Pick<PartsUi, 'recipe' | 'match' | 'saved' | 'recent'>
-const FIRST: Kept = { recipe: { family: 'ISO4017', size: 'M8', length: 40 }, match: true, saved: [], recent: [] }
+type Kept = Pick<PartsUi, 'recipe' | 'match' | 'set' | 'hole' | 'saved' | 'recent'>
+const FIRST: Kept = { recipe: { family: 'ISO4017', size: 'M8', length: 40 }, match: true, set: false, hole: 'None', saved: [], recent: [] }
 
 /** Lo guardado, sin lo que esta versión no conoce. */
 export function readParts(json: string | null | undefined): Kept {
@@ -32,6 +39,8 @@ export function readParts(json: string | null | undefined): Kept {
     return {
       recipe: isPart(v.recipe as PartRecipe) ? (v.recipe as PartRecipe) : FIRST.recipe,
       match: v.match !== false,
+      set: v.set === true,
+      hole: v.hole === 'Through' || v.hole === 'Tapped' ? v.hole : 'None',
       saved: list(v.saved).slice(0, 60),
       recent: list(v.recent).slice(0, RECENT),
     }
@@ -51,9 +60,9 @@ function stored(): Kept {
 export const useParts = create<PartsUi>((set, get) => {
   const keep = (patch: Partial<Kept>): void => {
     set(patch)
-    const { recipe, match, saved, recent } = get()
+    const { recipe, match, set: whole, hole, saved, recent } = get()
     try {
-      globalThis.localStorage?.setItem(KEY, JSON.stringify({ recipe, match, saved, recent }))
+      globalThis.localStorage?.setItem(KEY, JSON.stringify({ recipe, match, set: whole, hole, saved, recent }))
     } catch {
       // Sin lugar o bloqueado: vale por esta sesión.
     }
@@ -64,6 +73,8 @@ export const useParts = create<PartsUi>((set, get) => {
     toggle: (on) => set((s) => ({ open: on ?? !s.open })),
     choose: (recipe) => keep({ recipe }),
     setMatch: (match) => keep({ match }),
+    setSet: (on) => keep({ set: on }),
+    setHole: (hole) => keep({ hole }),
     save: (r) => {
       const { saved } = get()
       const rest = saved.filter((x) => !sameRecipe(x, r))

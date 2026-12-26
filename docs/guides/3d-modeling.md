@@ -92,6 +92,9 @@ and ROTATE always turns about the vertical axis of World.
 2. Move the cursor over a hole: the bolt is centered on it and takes the size and the length that it needs. Click.
 3. Turn the view around, look for `nut` and click the end of the bolt.
 
+With **Add the washers and the nut** on, one click brings the whole set. If the plate has no hole yet, **On a face with no
+hole** makes it, with the counterbore or the countersink that the head needs.
+
 Each part is a block, so [joints](#joints-between-parts), drawing views, STEP and the parts list of `ASSEMBLY` work with it.
 Its size is changed later in **Properties**, for one part or for all the equal ones.
 

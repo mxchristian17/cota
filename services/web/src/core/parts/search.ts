@@ -7,6 +7,8 @@ import { designation, FAMILIES, partFamily, type PartFamily } from './library'
  */
 export interface PartQuery {
   families: PartFamily[]
+  /** La que se nombra sin lugar a dudas: la única que coincide, o la común de las que coinciden. */
+  one?: PartFamily
   size?: string
   length?: number
 }
@@ -18,6 +20,7 @@ export function searchParts(text: string): PartQuery {
   const out: PartQuery = { families: [...FAMILIES] }
   // `M8x40` y `ISO 4017 - M8 x 40` se escriben de las dos formas.
   const words = plain(text).replace(/(m\d+)\s*x\s*(\d+)/g, '$1 $2').split(/[^\p{L}\d.]+/u).filter(Boolean)
+  const names: string[] = []
   for (const w of words) {
     if (/^m\d+$/.test(w)) {
       out.size = w.toUpperCase()
@@ -26,10 +29,15 @@ export function searchParts(text: string): PartQuery {
     const named = out.families.filter((f) => wordsOf(f).includes(w))
     // Un número que no es de una norma es el largo; con una medida ya escrita, siempre.
     if (/^\d+$/.test(w) && (out.size || !named.length)) out.length = Number(w)
-    else out.families = named
+    else {
+      out.families = named
+      names.push(w)
+    }
   }
   const { size } = out
   if (size) out.families = out.families.filter((f) => f.sizes.includes(size))
+  const usual = (f: PartFamily): boolean => !!f.usual && names.length > 0 && names.every((w) => plain(f.usual!).split(' ').includes(w))
+  out.one = out.families.length === 1 ? out.families[0] : out.families.find(usual)
   return out
 }
 
@@ -47,7 +55,7 @@ export function recipeFor(f: PartFamily, size?: string, length?: number): PartRe
 export function parsePart(text: string, last: PartRecipe): PartRecipe | null {
   const q = searchParts(text)
   const own = q.families.find((f) => f.id === last.family)
-  const f = q.families.length === 1 ? q.families[0] : own && !/[a-z]{2}|\d{4}/.test(plain(text)) ? own : null
+  const f = q.one ?? (own && !/[a-z]{2}|\d{4}/.test(plain(text)) ? own : null)
   return f ? recipeFor(f, q.size ?? last.size, q.length ?? last.length) : null
 }
 

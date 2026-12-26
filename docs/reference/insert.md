@@ -103,15 +103,24 @@ drawing.
 | Hexagon head bolt, partly threaded | ISO 4014 | M3 to M36 |
 | Hexagon head screw, fully threaded | ISO 4017 | M3 to M36 |
 | Hexagon socket head cap screw | ISO 4762 | M3 to M36 |
+| Hexagon socket countersunk head screw | ISO 10642 | M3 to M20 |
+| Hexagon socket button head screw | ISO 7380-1 | M3 to M16 |
+| Set screw with flat, cone or cup point | ISO 4026, ISO 4027, ISO 4029 | M3 to M24 |
+| Threaded rod | DIN 976-1 | M3 to M36 |
 | Hexagon nut | ISO 4032 | M3 to M36 |
+| Hexagon thin nut | ISO 4035 | M3 to M36 |
+| Lock nut with nylon insert | ISO 7040 | M3 to M36 |
 | Plain washer | ISO 7089 | M3 to M36 |
+| Large washer | ISO 7093-1 | M3 to M36 |
+| Spring lock washer | DIN 127 B | M3 to M36 |
 
 **Steps**
 
 1. Find the part. Everything can go in one line: `allen m8 30`, `4017 m10`, `nut m12`.
 2. Choose the **Size** and the **Length**: the lists have the ones that the standard has.
 3. **Place**, and click in the drawing. On a **hole**, the part is centered on it and rests on the face. On a **shaft**, a
-   nut or a washer goes on until it meets what is already there. On a **face**, the part stands on it.
+   nut or a washer goes on until it meets what is already there. On a **face**, the part stands on it. In a hole with a
+   counterbore, the part goes to the bottom; a countersunk screw sits flush.
 4. Keep placing the same part, and press <kbd>Enter</kbd> to end.
 
 **Notes**
@@ -119,6 +128,11 @@ drawing.
 - With **Take the size from the hole or shaft** on, the size is the one of the thread, or the largest one that goes through
   the hole with a normal clearance. The length leaves room for the nut; in a tapped hole, the screw goes in one and a half
   times its diameter without touching the bottom.
+- **Add the washers and the nut** brings what a screw needs in one click: the washer under the head and, when the hole goes
+  through, the washer and the nut on the other side. The length counts them.
+- **On a face with no hole** makes the hole: a clearance hole, with its counterbore or countersink when the head needs one,
+  or a tapped hole. It is one more operation in the history of the solid, with its dimensions. For a solid inside a block,
+  open the block with [BEDIT](#bedit) first.
 - Each part is a block named with its designation, such as `ISO 4017 - M8 x 40`. In **Properties**, **Standard part**
   changes the standard, the size or the length and the part stays in place. **Select all … like this** picks the equal ones.
 - Editing the block with [BEDIT](#bedit) turns it into a common block.
