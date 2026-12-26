@@ -96,6 +96,25 @@ describe('dónde se apoya una pieza', () => {
     close(find.onRay([1, 0, -500], [0, 0, 1], true)!.at, [0, 0, -1.6])
   })
 
+  it('en una brida redonda: la tuerca va a la rosca, la arandela al agujero vacío y, lejos de los agujeros, a la cara', () => {
+    const flange: SolidProps = {
+      op: 'SUBTRACT',
+      operands: [
+        { op: 'CYLINDER', base: [0, 0, 0], axis: [0, 0, 1], radius: 80, height: 30, segments: 64 },
+        ...[60, -60].map((x): SolidProps => ({ op: 'CYLINDER', base: [x, 0, -1], axis: [0, 0, 1], radius: 4.5, height: 32, segments: 48 })),
+      ],
+    }
+    const { find, put } = scene(flange)
+    put(M8, [60, 0, 30])
+    const nut = find.onRay([61, 0, -500], [0, 0, 1], true)!
+    expect([nut.kind, nut.thread]).toEqual(['shaft', 'M8'])
+    close(nut.at, [60, 0, 0])
+    const empty = find.onRay([-59, 0, 500], DOWN, true)!
+    expect(empty.kind).toBe('hole')
+    close(empty.at, [-60, 0, 30])
+    expect(find.onRay([0, 40, 500], DOWN, true)!.kind).toBe('face')
+  })
+
   it('una coordenada tecleada en el centro de un agujero también lo usa', () => {
     const { find } = scene(plate(4.5))
     expect(find.atPoint([0, 0, 0])!.n[2]).toBeCloseTo(-1, 6)

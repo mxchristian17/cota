@@ -224,17 +224,19 @@ export class SeatFinder {
       if (!best || t < best.t) best = { seat, t }
     }
     const shaft = onShaft && front ? this.onShaft(front, near, d) : null
-    if (shaft) return shaft
+    // Un agujero en una brida: lo que se señala es el agujero, no el canto de la brida.
+    if (shaft && !(best && 2 * best.c.r < 0.97 * shaft.d!)) return shaft
     if (best) return this.deep(best.seat)
     return front && { kind: 'face', at: front.point, n: vdot(front.n, d) > 0 ? vscale(front.n, -1) : front.n }
   }
 
-  /** La espiga que se señala: la pieza va contra lo primero que encuentra desde la punta; si no hay nada, donde está el cursor. */
+  /** La espiga que se señala, la más fina si hay varias (un tornillo en una brida redonda): la pieza va contra lo primero que encuentra desde la punta; si no hay nada, donde está el cursor. */
   private onShaft(front: { t: number; point: Vec3 }, near: Cylinder[], d: Vec3): Seat | null {
-    for (const c of near) {
-      if (!c.shaft) continue
+    for (const c of near.filter((x) => x.shaft).sort((a, b) => a.r - b.r)) {
       const ax = vnorm(vsub(c.b, c.a))
       const len = vdist(c.a, c.b)
+      // Un disco no es una espiga: su cara es una cara más.
+      if (len < 0.5 * c.r) continue
       const h = vdot(vsub(front.point, c.a), ax)
       if (h < -c.r || h > len + c.r || offAxis(front.point, c.a, ax) > 1.05 * c.r) continue
       const slope = vdot(ax, d)
