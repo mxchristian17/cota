@@ -1,0 +1,220 @@
+/* Panel de piezas estándar. Comparte el marco del panel de materiales (`.rv-dock`). */
+.pt .rv-lib-tools {
+  padding-bottom: 10px;
+}
+.pt-list {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 0 10px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+.pt-list h3 {
+  margin: 10px 2px 6px;
+  color: var(--c-text-3);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+.pt-list section:first-child h3 {
+  margin-top: 0;
+}
+.pt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 10px;
+}
+.pt-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--c-hover);
+  color: var(--c-text-2);
+  font: 11.5px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pt-chips button:hover {
+  background: var(--c-press);
+  color: var(--c-text);
+}
+.pt-chips [aria-pressed='true'] {
+  background: var(--c-ink);
+  color: var(--c-on-ink);
+}
+.pt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pt-card {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 0 0 6px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--c-text);
+  font: 12px/1.3 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.pt-card:hover {
+  background: var(--c-hover);
+}
+.pt-card .pt-name,
+.pt-card .pt-std {
+  padding: 0 4px;
+}
+.pt-card .pt-thumb {
+  margin-bottom: 4px;
+}
+.pt-card .pt-std {
+  color: var(--c-text-3);
+  font-size: var(--fs-sm);
+}
+.pt-card.is-on .pt-thumb {
+  box-shadow: 0 0 0 2px var(--c-ink-text);
+}
+.pt-card.is-on .pt-name {
+  color: var(--c-ink-text);
+}
+.pt-thumb {
+  display: block;
+  width: 100%;
+  border-radius: var(--r-2);
+  background: #2b2e33;
+  overflow: hidden;
+}
+.pt-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pt-empty {
+  padding: 6px 2px;
+  color: var(--c-text-2);
+}
+.pt-detail {
+  flex: none;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid var(--c-line);
+}
+.pt-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pt-title p {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pt-star {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -4px -4px -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--c-text-2);
+  cursor: pointer;
+}
+.pt-star:hover {
+  background: var(--c-hover);
+  color: var(--c-text);
+}
+.pt-star.is-on {
+  color: var(--c-ink-text);
+}
+.pt-star.is-on polygon,
+.pt-star.is-on path {
+  fill: currentColor;
+}
+.pt-fields {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+.pt-fields label {
+  display: grid;
+  gap: 4px;
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+}
+.pt-fields .field {
+  width: 100%;
+  height: 28px;
+}
+.pt-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.pt-facts dt {
+  color: var(--c-text-3);
+}
+.pt-facts dd {
+  margin: 0;
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+}
+.pt-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.pt-actions {
+  display: flex;
+  gap: 8px;
+}
+.pt-actions .primary {
+  flex: 1;
+}
+.pt-actions .rv-menu-pop {
+  min-width: 140px;
+  bottom: calc(100% + 4px);
+  top: auto;
+}
+.rv-dock .pt-hint {
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+}
+.pt-same {
+  margin: 4px 0 6px;
+}
+.pt-card:focus-visible,
+.pt-chips button:focus-visible,
+.pt-star:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+/* En una ventana baja queda la lista, que ya muestra la pieza, y el detalle sin su imagen. */
+@media (max-height: 760px) {
+  .pt-hero {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .pt-detail {
+    overflow-y: auto;
+    max-height: 62%;
+  }
+}

@@ -249,6 +249,13 @@ flowchart LR
   edit; `render/faceLooks.ts` passes them to the triangles. `realistic/faceUv.ts` lays textures face by face,
   `realistic/mapping.ts` has the other types, `scene/mapGizmo.ts` the handles, and `realistic/finish.ts` calculates the
   machined finishes.
+- **Standard parts** (`core/parts/`): a part is a block (`BlockDef.part` keeps its family, size and length) with common solids
+  built from nominal dimensions. `tables.ts` has the dimensions, `shapes.ts` the solids, `library.ts` the families, `seat.ts`
+  finds the hole, shaft or face under the cursor and `fit.ts` the size for it. The panel writes `-PARTS`, so everything goes
+  through the command line. Two independent sources are compared for every dimension; no table of a standard or of a
+  manufacturer is copied.
+- **Threads in the picture**: `render/threadRelief.ts` replaces the cylindrical face of a cosmetic thread with its helical
+  surface, only in the final image and only when a thread takes 2.5 pixels or more.
 
 ```mermaid
 flowchart LR

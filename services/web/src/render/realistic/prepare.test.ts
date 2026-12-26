@@ -2,10 +2,12 @@ import { readdirSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { registerBrepDisplay } from '../../core/document/brepStore'
 import { DocumentModel } from '../../core/document/DocumentModel'
+import type { SolidProps } from '../../core/document/types'
+import { partBlock } from '../../core/parts/library'
 import { RENDER_DEFAULTS } from '../../core/render/setup'
 import { budgetFor, finalSize } from './budget'
 import { closeAll } from './build'
-import { needsDetail, prepareScene, SceneTooBig } from './convert'
+import { buildScene, needsDetail, prepareScene, SceneTooBig } from './convert'
 import { insetFace } from './faceInset'
 import { run } from './prepare.worker'
 import type { Preparer } from './preparer'
@@ -59,6 +61,26 @@ describe('preparar la escena', () => {
     const tiny = { ...budget, triangles: 5 }
     await expect(prepareScene(docWith([BOX]), options({ budget: tiny }))).rejects.toBeInstanceOf(SceneTooBig)
     expect((await prepareScene(docWith([BOX]), options({ budget: tiny, force: true })))!.parts).toHaveLength(1)
+  })
+
+  it('una rosca lleva sus filetes si se distinguen; de lejos es la cara lisa', async () => {
+    const [bolt] = partBlock({ family: 'ISO4017', size: 'M8', length: 40 }).entities
+    const doc = (away: number): DocumentModel => docWith([(bolt as { props: object }).props], { render: { ...RENDER_DEFAULTS, edgeWidth: 0, lights: [], camera: { position: [0, -away, 0], target: [0, 0, -15], focalLength: 50 } } })
+    const triangles = async (away: number): Promise<number> => (await prepareScene(doc(away), options()))!.parts[0].shape.index.length / 3
+    const [near, far] = [await triangles(120), await triangles(6000)]
+    expect(near).toBeGreaterThan(5000)
+    expect(far).toBeLessThan(1000)
+  })
+
+  it('el material de una cara roscada lo llevan sus filetes', () => {
+    const [bolt] = partBlock({ family: 'ISO4017', size: 'M8', length: 40 }).entities
+    const p = structuredClone((bolt as { props: SolidProps }).props)
+    p.looks = [{ at: [4, 0, -20], out: [5, 0, -20], material: 'B' }]
+    const parts = buildScene(docWith([p], { materials: [{ id: 'B', name: 'Brass' }] })).parts
+    expect(parts).toHaveLength(2)
+    const brass = parts.find((q) => q.material === 'B')!
+    const plain = parts.find((q) => q.material !== 'B')!
+    expect(brass.shape.index.length).toBeGreaterThan(20 * plain.shape.index.length)
   })
 
   it('no sigue si dejó de hacer falta', async () => {

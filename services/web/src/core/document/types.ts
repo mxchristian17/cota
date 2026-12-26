@@ -999,6 +999,18 @@ export interface BlockDef {
    * guardó. El contenido es la copia que viaja en el `.cota`: el dibujo se abre aunque falte la fuente.
    */
   xref?: XrefLink
+  /** Pieza estándar: con qué medidas se armó. El contenido es su geometría: el dibujo se abre igual donde no se conozca la pieza. */
+  part?: PartRecipe
+}
+
+/** Con qué se arma una pieza estándar. */
+export interface PartRecipe {
+  /** Familia, p. ej. `ISO4017`. */
+  family: string
+  /** Medida nominal, p. ej. `M8`. */
+  size: string
+  /** Largo en mm, si la familia lo tiene. */
+  length?: number
 }
 
 /** Tipo de ruta guardada de una referencia externa: desde la carpeta del dibujo, desde la raíz o sólo el nombre. */

@@ -1,4 +1,5 @@
 import type { BlockDef, Entity } from '../document/types'
+import { partFamily, partOf } from '../parts/library'
 
 /**
  * Estructura de un ensamble de bloques e inserciones: el árbol de componentes, el conteo de inserciones por
@@ -147,14 +148,25 @@ export interface BomRow {
   kind: ComponentKind
   qty: number
   solids: number
+  /** Si es una pieza estándar: lo que hace falta para pedirla. */
+  part?: { standard: string; size: string; length?: number; description: string }
+}
+
+/** Norma, medida y descripción de un bloque de la biblioteca de piezas. */
+function standardOf(def: BlockDef | undefined): BomRow['part'] {
+  const r = partOf(def)
+  const f = r && partFamily(r.family)
+  return f ? { standard: f.standard, size: r.size, ...(r.length === undefined ? {} : { length: r.length }), description: f.name } : undefined
 }
 
 /** Lista de piezas: cada bloque con contenido 3D con su cantidad total y, al final, los sólidos sueltos. */
 export function billOfMaterials(entities: Entity[], blocks: BlockDef[] | undefined): BomRow[] {
   const index = assemblyIndex(blocks)
+  const byName = new Map((blocks ?? []).map((b) => [b.name, b]))
   const rows: BomRow[] = [...blockCounts(entities, blocks, true)].map(([name, qty], i) => {
     const info = index.info(name)
-    return { item: i + 1, name, kind: kindOf(info), qty, solids: info.solids }
+    const part = standardOf(byName.get(name))
+    return { item: i + 1, name, kind: kindOf(info), qty, solids: info.solids, ...(part ? { part } : {}) }
   })
   const loose = entities.filter(is3d).length
   if (loose) rows.push({ item: rows.length + 1, name: 'Loose solids', kind: 'loose', qty: loose, solids: 1 })
@@ -163,8 +175,10 @@ export function billOfMaterials(entities: Entity[], blocks: BlockDef[] | undefin
 
 const csvCell = (v: string | number): string => (typeof v === 'string' && /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : String(v))
 
-/** La lista de piezas como CSV (una fila de encabezado). */
+/** La lista de piezas como CSV (una fila de encabezado). Con piezas estándar suma norma, medida, largo en mm y descripción. */
 export function bomCsv(rows: BomRow[]): string {
-  const head = ['Item', 'Name', 'Type', 'Quantity', 'Solids per unit']
-  return [head, ...rows.map((r) => [r.item, r.name, r.kind, r.qty, r.solids])].map((r) => r.map(csvCell).join(',')).join('\n') + '\n'
+  const std = rows.some((r) => r.part)
+  const head = ['Item', 'Name', 'Type', 'Quantity', 'Solids per unit', ...(std ? ['Standard', 'Size', 'Length (mm)', 'Description'] : [])]
+  const extra = ({ part: p }: BomRow): Array<string | number> => (std ? [p?.standard ?? '', p?.size ?? '', p?.length ?? '', p?.description ?? ''] : [])
+  return [head, ...rows.map((r) => [r.item, r.name, r.kind, r.qty, r.solids, ...extra(r)])].map((r) => r.map(csvCell).join(',')).join('\n') + '\n'
 }

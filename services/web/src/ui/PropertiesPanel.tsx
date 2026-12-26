@@ -2,6 +2,8 @@ import { assocState } from '../core/dimension/assoc'
 import { useState } from 'react'
 import { useStore } from '../store/store'
 import type { DimensionEntity, Entity } from '../core/document/types'
+import { partOfEntity } from '../core/parts/change'
+import { PartProps } from './parts/PartProps'
 import { ALL, fieldError, propertyGrid, VARIES, type CommonKey, type GridCat, type GridRow } from '../core/editing/propertyGrid'
 import { ColorSelect } from './ColorSelect'
 import { DIM_TABS, DIM_VAR_INFO, type DimTab } from '../core/dimension/style'
@@ -21,7 +23,9 @@ import { assignMaterial, isRendered } from '../core/materials/assign'
 
 /** Categorías plegadas: se recuerdan mientras dure la sesión. */
 const HISTORY = 'History'
-const collapsed = new Set<GridCat | typeof HISTORY>()
+const PART = 'Standard part'
+type Fold = GridCat | typeof HISTORY | typeof PART
+const collapsed = new Set<Fold>()
 
 const COMMON_TESTID: Record<string, string> = {
   color: 'prop-color',
@@ -275,7 +279,7 @@ function MaterialRow({ ents }: { ents: Entity[] }) {
 }
 
 /** Título de una categoría, que la pliega y la despliega. */
-function CategoryHead({ name, toggle }: { name: GridCat | typeof HISTORY; toggle: () => void }) {
+function CategoryHead({ name, toggle }: { name: Fold; toggle: () => void }) {
   const folded = collapsed.has(name)
   return (
     <div
@@ -323,7 +327,8 @@ export function PropertiesPanel() {
   const ids = grid.ents.map((e) => e.id)
   // Un solo sólido: su historia va primero, que es lo que se viene a cambiar.
   const solid = grid.ents.length === 1 && grid.ents[0].type === 'SOLID3D' && !grid.locked ? grid.ents[0] : null
-  const toggle = (c: GridCat | typeof HISTORY): void => {
+  const isPart = !grid.locked && grid.ents.every((e) => partOfEntity(doc, e))
+  const toggle = (c: Fold): void => {
     if (collapsed.has(c)) collapsed.delete(c)
     else collapsed.add(c)
     setFolds((n) => n + 1)
@@ -349,6 +354,12 @@ export function PropertiesPanel() {
           <section className="prop-section">
             <CategoryHead name={HISTORY} toggle={() => toggle(HISTORY)} />
             {!collapsed.has(HISTORY) && <SolidHistory solid={solid} scope="prop-hist" />}
+          </section>
+        )}
+        {isPart && (
+          <section className="prop-section">
+            <CategoryHead name={PART} toggle={() => toggle(PART)} />
+            {!collapsed.has(PART) && <PartProps ents={grid.ents} />}
           </section>
         )}
         {grid.categories.map((c) => (

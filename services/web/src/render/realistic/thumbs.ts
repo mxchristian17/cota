@@ -99,7 +99,8 @@ class Thumbs {
   private draw(given: MaterialDef, images: ReadonlyMap<string, Pixels>): string | null {
     try {
       const def = shown(given)
-      const r = (this.renderer ??= this.boot())
+      if (!this.renderer) ({ renderer: this.renderer, env: this.env } = studio(SIZE))
+      const r = this.renderer
       const b = new SceneBuilder(THREE)
       b.applyMaterials({ parts: [], materials: new Map([['m', { ...def, id: 'm' }]]), images: new Map(images), bounds: { min: [0, 0, 0], max: [0, 0, 0] }, metersPerUnit: 1, origin: [0, 0, 0] }, 512)
       const mat = b.material('m')!
@@ -136,24 +137,25 @@ class Thumbs {
     this.renderer?.forceContextLoss()
     this.env = this.renderer = null
   }
+}
 
-  private boot(): THREE.WebGLRenderer {
-    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
-    r.setPixelRatio(1)
-    r.setSize(SIZE, SIZE, false)
-    r.toneMapping = THREE.AgXToneMapping
-    r.toneMappingExposure = 1.35
-    const e = makeEnvironment(RENDER_DEFAULTS)
-    const tex = new THREE.DataTexture(e.data as Float32Array<ArrayBuffer>, e.width, e.height, THREE.RGBAFormat, THREE.FloatType)
-    tex.mapping = THREE.EquirectangularReflectionMapping
-    tex.minFilter = tex.magFilter = THREE.LinearFilter
-    tex.needsUpdate = true
-    const pm = new THREE.PMREMGenerator(r)
-    this.env = pm.fromEquirectangular(tex).texture
-    tex.dispose()
-    pm.dispose()
-    return r
-  }
+/** Un motor chico con la luz del estudio, para dibujar muestras. */
+export function studio(width: number, height = width): { renderer: THREE.WebGLRenderer; env: THREE.Texture } {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+  renderer.setPixelRatio(1)
+  renderer.setSize(width, height, false)
+  renderer.toneMapping = THREE.AgXToneMapping
+  renderer.toneMappingExposure = 1.35
+  const e = makeEnvironment(RENDER_DEFAULTS)
+  const tex = new THREE.DataTexture(e.data as Float32Array<ArrayBuffer>, e.width, e.height, THREE.RGBAFormat, THREE.FloatType)
+  tex.mapping = THREE.EquirectangularReflectionMapping
+  tex.minFilter = tex.magFilter = THREE.LinearFilter
+  tex.needsUpdate = true
+  const pm = new THREE.PMREMGenerator(renderer)
+  const env = pm.fromEquirectangular(tex).texture
+  tex.dispose()
+  pm.dispose()
+  return { renderer, env }
 }
 
 function ballGeometry(): THREE.BufferGeometry {

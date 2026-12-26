@@ -82,6 +82,19 @@ Right… views also set their UCS, so in Front the part turns about the axis tha
 relative to it: `UCS W` (or the Top view) goes back to World. With `UCSORTHO` = 0 the views never change the UCS
 and ROTATE always turns about the vertical axis of World.
 
+## Standard parts
+
+![Bolts, socket head screws, nuts and washers rendered in Cota](../images/render-parts.jpg)
+
+[`PARTS`](../reference/insert.md#parts) has bolts, screws, nuts and washers with the sizes of their standard. To bolt a plate:
+
+1. Type `4017` in the search box and choose **Place**.
+2. Move the cursor over a hole: the bolt is centered on it and takes the size and the length that it needs. Click.
+3. Turn the view around, look for `nut` and click the end of the bolt.
+
+Each part is a block, so [joints](#joints-between-parts), drawing views, STEP and the parts list of `ASSEMBLY` work with it.
+Its size is changed later in **Properties**, for one part or for all the equal ones.
+
 ## Joints between parts
 
 Parts of an assembly are blocks with solids and their block references (a STEP file opens that way; with your own

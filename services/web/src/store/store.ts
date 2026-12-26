@@ -93,6 +93,7 @@ import { createXrefController, type XrefNotice, type XrefSource } from './xrefs'
 import { applyJointSolve } from '../core/assembly/joints'
 import { refreshJointRefs } from '../core/assembly/jointRefs'
 import { noteRenderEdit, useRender, type RenderEditKind } from './render'
+import { useParts } from './parts'
 import { setupAt, shotOf, startShot, viewOfCamera } from '../core/render/lens'
 import type { RenderSetup } from '../core/render/setup'
 import type { AnimFrame } from '../core/animation/timeline'
@@ -606,6 +607,11 @@ export interface AppState {
    * render qué rehacer.
    */
   editRender: (label: string | null, kind: RenderEditKind, fn: (doc: DocumentModel) => void, gesture?: string) => void
+  /**
+   * Un cambio del dibujo hecho desde un módulo, en un paso de deshacer. Si `fn` lanza, el dibujo queda como estaba y el
+   * error sigue; si no cambia nada, no queda ningún paso. Devuelve si cambió.
+   */
+  editDoc: (label: string, fn: (doc: DocumentModel) => void) => boolean
   /** Panel de animaciones (ANIMATE): abierto y estado de la reproducción. */
   animOpen: boolean
   anim: AnimUiState
@@ -1980,6 +1986,8 @@ export const useStore = create<AppState>((set, get) => {
       if (inLayout) get().setActiveTab(MODEL_TAB)
       useRender.getState().toggleMaterials(inLayout || undefined)
     },
+    partsPanel: () => useParts.getState().toggle(),
+    partUsed: (r) => useParts.getState().used(r),
     animatePanel: () => get().openAnimate(),
     // Después de que termina el comando: la vista previa no deja un paso de deshacer (el comando no cambió el dibujo).
     animatePreview: (id, t) =>
@@ -2736,6 +2744,25 @@ export const useStore = create<AppState>((set, get) => {
       anim.during(() => editScene(label, kind, fn, gesture))
       // Volver a mostrar el cuadro de una animación no corta el gesto.
       if (gesture && renderGesture?.key === gesture) renderGesture.rev = doc.revision
+    },
+    editDoc: (label, fn) => {
+      anim.stop()
+      pushSnapshot(label)
+      const from = doc.revision
+      try {
+        fn(doc)
+      } catch (err) {
+        const before = undoStack.pop() as DocumentData // la que se acaba de apilar
+        if (doc.revision !== from) doc.load(before, true)
+        bump()
+        throw err
+      }
+      if (doc.revision === from) {
+        undoStack.pop()
+        return false
+      }
+      bump()
+      return true
     },
     animOpen: false,
     anim: { ...ANIM_IDLE },

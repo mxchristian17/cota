@@ -55,6 +55,9 @@ function SidePanel() {
   )
 }
 
+/** Una pregunta que aparece al pie de los ajustes no puede quedar fuera de la vista. */
+const reveal = (el: HTMLElement | null): void => el?.scrollIntoView({ block: 'nearest' })
+
 /** En la vista de celular: `half` deja ver el dibujo arriba. */
 export interface PhonePanel {
   half: boolean
@@ -541,7 +544,7 @@ function Settings({ onDone, focusKey = 0 }: { onDone: () => void; focusKey?: num
         </p>
       )}
       {s.keyAwaitingDecision ? (
-        <div className="agent-approve" data-testid="agent-key-decision">
+        <div className="agent-approve" ref={reveal} data-testid="agent-key-decision">
           <strong>Remember this key in this browser?</strong>
           <p className="agent-small">
             If you remember it, it is stored unencrypted in this browser’s storage: anyone using this browser profile, or a

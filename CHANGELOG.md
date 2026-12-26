@@ -4,6 +4,23 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.87.0] — 2026-12-26
+
+### Added
+- **Standard parts.** `PARTS` opens a panel with hexagon bolts (ISO 4014 and ISO 4017), socket head screws (ISO 4762), nuts
+  (ISO 4032) and washers (ISO 7089), from M3 to M36. Search by standard, name or size, and see each part before placing it.
+- A click on a hole centers the part on it, and its size and length come from the hole. Nuts and washers go onto shafts.
+- **Properties › Standard part** changes the standard, size or length without moving the part, for one or for all the equal
+  ones.
+- The parts list of `ASSEMBLY` describes each standard part, and its CSV has the standard, size and length in columns.
+- Download a part on its own as a drawing, STEP or DXF. `-PARTS` places parts from the command line and in scripts.
+- **Threads with their real profile in the final image** of Render, on standard parts and on any thread made with `THREAD`.
+
+### Fixed
+- Asking for the final image right after opening Render, or while the scene was loading, gave a preview 960 pixels wide.
+- `THREAD` did not recognize some holes and shafts as cylinders, depending on their diameter and position.
+- **Remember this key?** was cut off at the bottom of the agent settings.
+
 ## [2.86.0] — 2026-12-25
 
 ### Added
