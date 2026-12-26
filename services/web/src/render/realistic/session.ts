@@ -61,20 +61,21 @@ const SPACE_SAMPLES = 13
 
 /** La vista previa limpia el ruido y muestra la imagen en cada parada: enseguida, y después cada vez mejor. */
 const LIVE_PASSES = [8, 32, 128]
-const WEIGHTS = `${import.meta.env.BASE_URL}render/denoise.tza`
+/** La red que limpia el ruido. `guided` es para guías exactas, como las que dibuja el motor de respaldo; las del otro se juntan al azar, con ruido. */
+const WEIGHTS = { usual: `${import.meta.env.BASE_URL}render/denoise.tza`, guided: `${import.meta.env.BASE_URL}render/denoise-guided.tza` }
 
 async function createEngine(events: EngineEvents, skipGpu: boolean, texture: number): Promise<RenderEngine | null> {
   if (!skipGpu && 'gpu' in navigator) {
     try {
       const { GpuEngine } = await import('@cota/render-webgpu')
-      const e = await GpuEngine.create(events, WEIGHTS)
+      const e = await GpuEngine.create(events, WEIGHTS.usual)
       if (e) return e
     } catch (err) {
       console.warn('WebGPU render engine not available:', err)
     }
   }
   const { GlEngine } = await import('./engineGl')
-  return GlEngine.supported() ? new GlEngine(events, texture) : null
+  return GlEngine.supported() ? new GlEngine(events, WEIGHTS.guided, texture) : null
 }
 
 /**
@@ -210,11 +211,8 @@ export class RenderSession {
       }
       if (mode === 'live' && this.pass + 1 < LIVE_PASSES.length) {
         this.pass++
-        const next = LIVE_PASSES[this.pass]
-        const e = this.engine
-        if (e?.kind !== 'webgpu') return e?.setTarget(next, true)
-        this.keepStill(e.canvas)
-        return e.setTarget(next, true)
+        if (this.engine?.kind === 'webgpu') this.keepStill(this.engine.canvas)
+        return this.aim()
       }
     }
     if (p.stage === 'done') this.still.hidden = true
@@ -222,6 +220,12 @@ export class RenderSession {
     const maxSamples = mode === 'live' ? LIVE_PASSES[LIVE_PASSES.length - 1] : p.maxSamples
     const seconds = mode === 'final' ? Math.floor((performance.now() - this.started) / 1000) : s.seconds
     if (s.stage !== p.stage || s.samples !== p.samples || s.maxSamples !== maxSamples || s.seconds !== seconds) this.host.setStatus({ stage: p.stage, samples: p.samples, maxSamples, seconds })
+  }
+
+  /** La parada que sigue de la vista previa. El motor de respaldo tarda más en limpiar: limpia sólo en la última. */
+  private aim(): void {
+    const e = this.engine
+    e?.setTarget(LIVE_PASSES[this.pass], e.kind === 'webgpu' || this.pass === LIVE_PASSES.length - 1)
   }
 
   private loop = (): void => {
@@ -270,7 +274,7 @@ export class RenderSession {
     if (this.host.status().film) this.host.setStatus({ film: null })
     this.pass = 0
     this.still.hidden = true
-    this.engine?.setTarget(LIVE_PASSES[0], true)
+    this.aim()
     if (this.host.status().mode !== 'live') {
       this.host.setStatus({ mode: 'live', paused: false })
       this.engine?.pause(false)

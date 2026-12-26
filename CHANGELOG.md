@@ -4,6 +4,17 @@ All notable changes to Cota are documented here. The project follows [Semantic V
 
 ## [Unreleased]
 
+## [2.89.0] — 2026-12-26
+
+### Added
+- **Clean images in every browser.** Render now cleans the noise at the end in browsers without WebGPU too: the final image,
+  each frame of an animation, the preview when it finishes, PNG and EXR. It runs on your computer, in short steps, so the
+  page keeps responding.
+
+### Changed
+- **Clean the noise at the end** is always in *Image*, and exposure and tone change on the clean image without starting over.
+- In browsers without WebGPU, the quick pictures of the agent ask for fewer light rays, now that they are cleaned.
+
 ## [2.88.0] — 2026-12-26
 
 ### Added

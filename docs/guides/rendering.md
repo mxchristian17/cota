@@ -156,9 +156,12 @@ animations and previews that it looks at to correct them. **Agent** opens its pa
 
 ## What it needs
 
-The main engine uses **WebGPU** and cleans the noise with Open Image Denoise. In a browser without WebGPU, Cota uses
-**WebGL 2** and says so: it does not clean the noise, so it needs more samples, and a few parameters (anisotropy,
-dispersion, translucency and diffuse roughness) have no effect; the editor marks them.
+The main engine uses **WebGPU**. In a browser without WebGPU, Cota uses **WebGL 2**: a few parameters (anisotropy,
+dispersion, translucency and diffuse roughness) have no effect there, and the editor marks them.
+
+Both engines clean the noise at the end with Open Image Denoise, on your computer: the final image, each frame of an animation
+and the preview when it finishes. Turn it off with **Clean the noise at the end**, in *Image*. With very few light rays per
+pixel, very fine texture can be lost with the noise; more rays keep it.
 
 Nothing is uploaded: the drawing, the textures, your HDRI files and the images stay on your computer. The only exception
 is the agent, if you use it: its previews go to the AI provider you chose, like the captures of the view.

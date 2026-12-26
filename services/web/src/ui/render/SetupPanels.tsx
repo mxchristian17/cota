@@ -369,7 +369,6 @@ const TONES: Array<{ value: ToneMapping; label: string; hint: string }> = [
 
 export function ImagePanel() {
   const s = useSetup()
-  const engine = useRender((r) => r.status.engine)
   const long = Math.max(s.width, s.height)
   const ratio = s.width / s.height
   const size = (side: number, r: number): void => setSetup('output', r >= 1 ? { width: side, height: Math.round(side / r) } : { width: Math.round(side * r), height: side })
@@ -414,11 +413,7 @@ export function ImagePanel() {
           ))}
         </div>
         <Slider label="Light rays per pixel" hint="More rays, less noise, more time." value={s.samples} min={8} max={2000} step={1} testId="image-samples" onChange={(v, live) => setSetup('output', { samples: v }, live)} />
-        {engine === 'webgpu' ? (
-          <Toggle label="Clean the noise at the end" hint="Runs on this computer." value={s.denoise} testId="image-denoise" onChange={(v) => setSetup('output', { denoise: v })} />
-        ) : (
-          engine && <p className="rv-note">This browser has no WebGPU, so the image is not cleaned at the end. Use High or Best.</p>
-        )}
+        <Toggle label="Clean the noise at the end" hint="Runs on this computer." value={s.denoise} testId="image-denoise" onChange={(v) => setSetup('output', { denoise: v })} />
       </div>
       <Section name="Tone" about="Developing the picture, as film does. It does not start over." open>
         <Choice label="Tone" value={s.toneMapping} options={TONES} testId="tone" onChange={(v) => setSetup('look', { toneMapping: v })} />

@@ -1413,9 +1413,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-Intel Open Image Denoise trained weights (render/denoise.tza) — Apache-2.0
+Intel Open Image Denoise trained weights (render/denoise.tza and render/denoise-guided.tza) — Apache-2.0
 https://github.com/RenderKit/oidn-weights
-Shipped unmodified as a separate file, loaded by the render view.
+Shipped unmodified as separate files, loaded by the render view.
 
 Apache License
                            Version 2.0, January 2004
