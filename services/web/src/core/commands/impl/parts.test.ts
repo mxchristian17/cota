@@ -1,6 +1,8 @@
+import type { SolidEntity } from '../../document/types'
 import { describe, expect, it, vi } from 'vitest'
 import { makeEngine } from '../../../test/engineHarness'
 import { changeParts, partOfEntity, sameParts } from '../../parts/change'
+import { FAMILIES } from '../../parts/library'
 import { parsePart, searchParts } from '../../parts/search'
 import type { AppHooks } from '../types'
 import type { InsertProps } from '../../document/types'
@@ -54,6 +56,53 @@ describe('PARTS y -PARTS', () => {
     expect(h.prints).toContain('ISO 4032 - M8 placed on the M8 shaft.')
   })
 
+  it('con Set trae las arandelas y la tuerca, y Undo las saca todas juntas', async () => {
+    const h = setup()
+    h.add('SOLID3D', PLATE)
+    view.dir = [0, 0, -1]
+    await h.run('-PARTS', 'iso 4017 m20 60', 'Match', 'Set')
+    await h.click(1, 0)
+    expect(inserts(h).map((p) => [p.name, Math.round(p.position[2] * 10) / 10 + 0])).toEqual([
+      ['ISO 4017 - M8 x 35', 21.6],
+      ['ISO 7089 - M8', 20],
+      ['ISO 7089 - M8', 0],
+      ['ISO 4032 - M8', -1.6],
+    ])
+    expect(h.prints).toContain('ISO 4017 - M8 x 35, ISO 7089 - M8, ISO 7089 - M8, ISO 4032 - M8 placed in the Ø9 hole.')
+    await h.run('Undo')
+    expect([inserts(h), h.doc.blocks]).toEqual([[], []])
+    await h.run('')
+  })
+
+  it('con Hole hace el agujero donde la cara no lo tiene; Undo lo tapa', async () => {
+    const h = setup()
+    const { id } = h.add('SOLID3D', { op: 'BOX', origin: [-40, -40, 0], width: 80, depth: 80, height: 20 })
+    const props = () => (h.doc.getEntity(id) as SolidEntity).props
+    view.dir = [0, 0, -1]
+    await h.run('-PARTS', 'ISO 4762 - M8 x 30', 'Match', 'Set', 'Hole', 'Through')
+    await h.click(10, 5)
+    // El alojamiento es de 15: la arandela común, de 16, no entra bajo la cabeza.
+    expect(inserts(h).map((p) => [p.name, Math.round(p.position[2] * 10) / 10 + 0])).toEqual([
+      ['ISO 4762 - M8 x 25', 11.4],
+      ['ISO 7089 - M8', 0],
+      ['ISO 4032 - M8', -1.6],
+    ])
+    expect(props()).toMatchObject({ op: 'SUBTRACT', operands: [{ op: 'BOX' }, { op: 'CYLINDER' }, { op: 'CYLINDER' }] })
+    expect(h.prints).toContain('ISO 4762 - M8 x 25, ISO 7089 - M8, ISO 4032 - M8 placed in a new Ø9 hole.')
+    await h.run('Undo')
+    expect([inserts(h), props().op]).toEqual([[], 'BOX'])
+    await h.run('')
+  })
+
+  it('con Hole por la línea de comandos, un punto tecleado; donde no hay sólido, lo dice', async () => {
+    const h = setup()
+    h.add('SOLID3D', { op: 'BOX', origin: [-40, -40, 0], width: 80, depth: 80, height: 40 })
+    await h.run('-PARTS', 'ISO 4762 - M8 x 30', 'Hole', 'Tapped', '10,5,40', '200,0,0', '')
+    expect(inserts(h).map((p) => p.name)).toEqual(['ISO 4762 - M8 x 30', 'ISO 4762 - M8 x 30'])
+    expect(h.prints).toContain('ISO 4762 - M8 x 30 placed in a new M8 hole.')
+    expect(h.prints.some((p) => p.startsWith('No hole was made'))).toBe(true)
+  })
+
   it('sin Match respeta la medida pedida; una coordenada libre va parada en la UCS', async () => {
     const h = setup()
     h.add('SOLID3D', PLATE)
@@ -78,7 +127,7 @@ describe('PARTS y -PARTS', () => {
   it('explica lo que no entiende', async () => {
     const h = setup()
     await h.run('-PARTS', 'screw m8', 'gear')
-    expect(h.prints.some((p) => /matches ISO 4017, ISO 4762: add the standard/.test(p))).toBe(true)
+    expect(h.prints.some((p) => /matches ISO 4017, ISO 4762, ISO 10642, ISO 7380-1, .*: add the standard/.test(p))).toBe(true)
     expect(h.prints.some((p) => /No standard part matches "gear"/.test(p))).toBe(true)
   })
 
@@ -124,7 +173,14 @@ describe('PARTS y -PARTS', () => {
 describe('buscar una pieza', () => {
   const ids = (t: string): string[] => searchParts(t).families.map((f) => f.id)
   it('por norma, por nombre, en español o con un nombre de taller', () => {
-    expect([ids('allen'), ids('4014'), ids('ISO 4032'), ids('Tuerca'), ids('bulon hexagonal'), ids('')]).toEqual([['ISO4762'], ['ISO4014'], ['ISO4032'], ['ISO4032'], ['ISO4014', 'ISO4017'], ['ISO4014', 'ISO4017', 'ISO4762', 'ISO4032', 'ISO7089']])
+    expect([ids('4014'), ids('ISO 4032'), ids('bulon hexagonal'), ids('grower'), ids('autofrenante'), ids('')]).toEqual([['ISO4014'], ['ISO4032'], ['ISO4014', 'ISO4017'], ['DIN127'], ['ISO7040'], FAMILIES.map((f) => f.id)])
+    expect(ids('Tuerca')).toEqual(['ISO4032', 'ISO4035', 'ISO7040'])
+  })
+  it('a secas es la común; con algo más, la que se nombra', () => {
+    const one = (t: string): string | undefined => searchParts(t).one?.id
+    expect(['tuerca', 'nut m8', 'arandela', 'allen m8 30', 'tuerca baja', 'arandela ancha m6', 'allen fresada', 'prisionero', 'bolt'].map(one)).toEqual([
+      'ISO4032', 'ISO4032', 'ISO7089', 'ISO4762', 'ISO4035', 'ISO7093', 'ISO10642', undefined, undefined,
+    ])
   })
   it('con la medida y el largo', () => {
     expect(searchParts('allen m8x30')).toMatchObject({ size: 'M8', length: 30 })

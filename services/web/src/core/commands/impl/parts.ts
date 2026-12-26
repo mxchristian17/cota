@@ -1,15 +1,18 @@
 import { pointMap } from '../../editing/block'
 import { solidTopology, type Topology } from '../../editing/topology'
-import type { InsertProps, PartRecipe } from '../../document/types'
+import type { InsertProps, PartRecipe, SolidProps } from '../../document/types'
 import { unitToMm } from '../../layout/scale'
 import { toVec3, type Pt, type Vec3 } from '../../math'
 import { dropUnused } from '../../parts/change'
-import { fitTo } from '../../parts/fit'
 import { designation, ensurePart, FAMILIES, partBlock, partFamily } from '../../parts/library'
 import { parsePart, searchParts } from '../../parts/search'
 import { SeatFinder, type Seat } from '../../parts/seat'
+import { fastenerSet, takesSet, type Placed } from '../../parts/stack'
+import { fitTo } from '../../parts/fit'
+import { drill, holeFor, holeKinds, type HoleKind, type HolePlan } from '../../parts/hole'
 import type { PreviewShape } from '../../preview'
 import { ucsZ, WORLD_UCS } from '../../ucs'
+import { askKeyword } from '../ask'
 import { blockContains } from './bedit'
 import type { Command, CommandContext, PointPick } from '../types'
 
@@ -75,7 +78,7 @@ async function askPart(ctx: CommandContext): Promise<PartRecipe | null> {
 export const partsPlaceCommand: Command = {
   name: '-PARTS',
   aliases: [],
-  description: 'Place standard parts from the command line, e.g. -PARTS "ISO 4017 M8 x 40"; Match takes the size and length from the hole or shaft',
+  description: 'Place standard parts from the command line, e.g. -PARTS "ISO 4017 M8 x 40"; Match takes the size and length from the hole or shaft, Set adds the washers and the nut, and Hole makes the hole where there is none',
   async run(ctx) {
     const chosen = await askPart(ctx)
     if (!chosen) return
@@ -84,27 +87,36 @@ export const partsPlaceCommand: Command = {
     const finder = new SeatFinder(ctx.doc)
     const outline = new Outline(mm)
     const up = ucsZ(ctx.app.getUcs?.() ?? WORLD_UCS)
-    const placed: Array<{ id: string; name: string }> = []
+    const placed: Array<{ parts: Array<{ id: string; name: string }>; cut?: { id: string; before: SolidProps } }> = []
     let match = false
+    let set = false
+    let hole: HoleKind = 'None'
+    const kinds = holeKinds(chosen)
 
     /** Dónde va en ese punto. Un clic mira por el rayo de la vista; una coordenada, si hay un agujero centrado ahí. */
     const seatAt = (p: Pt, pick?: PointPick | true): Seat => {
       const free: Seat = { kind: 'face', at: toVec3(p), n: up }
-      if (!pick) return finder.atPoint(toVec3(p)) ?? free
+      if (!pick) return finder.atPoint(toVec3(p)) ?? (hole === 'None' ? null : finder.faceAt(toVec3(p), up)) ?? free
       const ray = ctx.app.viewRay?.(p)
       return finder.onRay(ray?.origin ?? [p.x, p.y, 1e6], ray?.dir ?? [0, 0, -1], partFamily(chosen.family)!.fits === 'shaft') ?? free
     }
-    const fitted = (seat: Seat): PartRecipe => (match ? fitTo(chosen, seat, mm) : chosen)
+    /** Lo que va en ese lugar y, si hay que hacerlo, su agujero. */
+    const fitted = (seat: Seat): { parts: Placed[]; plan: HolePlan | null } => {
+      const plan = holeFor(chosen, seat, mm, hole, match)
+      const [recipe, where] = plan ? [plan.recipe, plan.seat] : [chosen, seat]
+      // En una rosca hecha para la pieza, el largo ya está elegido.
+      const size = match && !plan?.thread
+      return { plan, parts: set ? fastenerSet(recipe, where, mm, size) : [{ recipe: size ? fitTo(recipe, where, mm) : recipe, seat: where }] }
+    }
+    const keywords = ['Match', ...(takesSet(chosen) ? ['Set'] : []), ...(kinds.length > 1 ? ['Hole'] : []), 'Undo']
+    const asks = (): string => keywords.map((k) => ({ Match: `Match (${match ? 'on' : 'off'})`, Set: `Set (${set ? 'on' : 'off'})`, Hole: `Hole (${hole.toLowerCase()})` })[k] ?? k).join('/')
 
     ctx.print(`${designation(chosen)}: ${partFamily(chosen.family)!.name}.`)
     for (;;) {
-      const r = await ctx.getPoint(`Specify insertion point or [Match (${match ? 'on' : 'off'})/Undo]: `, {
+      const r = await ctx.getPoint(`Specify insertion point or [${asks()}]: `, {
         base: null,
-        keywords: ['Match', 'Undo'],
-        preview: (c) => {
-          const seat = seatAt(c, true)
-          return outline.at(fitted(seat), seat)
-        },
+        keywords,
+        preview: (c) => fitted(seatAt(c, true)).parts.flatMap((p) => outline.at(p.recipe, p.seat)),
       })
       if (r.kind === 'keyword') {
         if (r.keyword === 'Match') {
@@ -112,35 +124,60 @@ export const partsPlaceCommand: Command = {
           ctx.print(match ? 'Match on: the size and length follow the hole or shaft.' : 'Match off.')
           continue
         }
+        if (r.keyword === 'Set') {
+          set = !set
+          ctx.print(set ? 'Set on: the screw brings its washers and, in a through hole, its nut.' : 'Set off.')
+          continue
+        }
+        if (r.keyword === 'Hole') {
+          const kind = await askKeyword(ctx, `Hole where there is none [${kinds.join('/')}] <${hole}>: `, kinds, hole)
+          if (kind === null) break
+          hole = kind as HoleKind
+          continue
+        }
         const back = placed.pop()
         if (!back) ctx.print('Nothing to undo.')
         else {
-          ctx.doc.removeEntity(back.id)
-          dropUnused(ctx.doc, [back.name])
+          for (const p of back.parts) ctx.doc.removeEntity(p.id)
+          dropUnused(ctx.doc, back.parts.map((p) => p.name))
+          const e = back.cut && ctx.doc.getEntity(back.cut.id)
+          if (e?.type === 'SOLID3D') {
+            e.props = back.cut!.before
+            ctx.doc.touch()
+          }
         }
         continue
       }
       if (r.kind !== 'point') break
       const seat = seatAt(r.point, r.pick)
-      const recipe = fitted(seat)
-      const name = designation(recipe)
-      if (ctx.doc.editingBlock && blockContains(ctx.doc, name, ctx.doc.editingBlock)) {
-        ctx.print(`A block cannot contain itself: "${name}".`)
+      const { parts, plan } = fitted(seat)
+      const names = parts.map((p) => designation(p.recipe))
+      const own = names.find((n) => ctx.doc.editingBlock && blockContains(ctx.doc, n, ctx.doc.editingBlock))
+      if (own) {
+        ctx.print(`A block cannot contain itself: "${own}".`)
         continue
       }
       try {
-        ensurePart(ctx.doc, recipe)
+        for (const p of parts) ensurePart(ctx.doc, p.recipe)
       } catch (err) {
         ctx.print(`${err instanceof Error ? err.message : String(err)}: rename it (RENAME) to place this part.`)
         return
       }
-      const e = ctx.doc.addEntity({ type: 'INSERT', layer: ctx.currentLayerId(), props: insertAt(name, seat) })
-      placed.push({ id: e.id, name })
-      last = recipe
-      ctx.app.partUsed?.(recipe)
-      const where = seat.d ? ` ${seat.kind === 'hole' ? 'in the' : 'on the'} ${seat.thread ?? `Ø${num(seat.d)}`} ${seat.kind}` : ''
-      ctx.print(`${name} placed${where}.`)
+      const solid = plan && ctx.doc.getEntity(plan.solid)
+      const cut = solid?.type === 'SOLID3D' ? { id: solid.id, before: solid.props } : undefined
+      if (solid?.type === 'SOLID3D') {
+        solid.props = drill(solid.props, plan!)
+        ctx.doc.touch()
+      }
+      placed.push({ cut, parts: parts.map((p, i) => ({ id: ctx.doc.addEntity({ type: 'INSERT', layer: ctx.currentLayerId(), props: insertAt(names[i], p.seat) }).id, name: names[i] })) })
+      last = parts[0].recipe
+      ctx.app.partUsed?.(last)
+      const s = plan?.seat ?? seat
+      const where = s.d ? ` ${s.kind === 'shaft' ? 'on the' : plan ? 'in a new' : 'in the'} ${s.thread ?? `Ø${num(s.d)}`} ${s.kind}` : ''
+      ctx.print(`${names.join(', ')} placed${where}.`)
+      if (hole !== 'None' && !plan && seat.kind === 'face') ctx.print('No hole was made: click a face of a solid of the drawing (a block is opened with BEDIT).')
     }
-    if (placed.length > 1) ctx.print(`${placed.length} parts placed.`)
+    const total = placed.reduce((n, p) => n + p.parts.length, 0)
+    if (total > 1) ctx.print(`${total} parts placed.`)
   },
 }

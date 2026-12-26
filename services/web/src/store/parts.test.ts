@@ -22,8 +22,8 @@ describe('Lo que recuerda el panel de piezas', () => {
   })
 
   it('lo guardado se lee sin lo que esta versión no conoce', () => {
-    const kept = readParts(JSON.stringify({ recipe: { family: 'ISO9999', size: 'M8' }, match: false, saved: [nut, { family: 'ISO4032', size: 'M7' }, null, 3], recent: 'no' }))
-    expect(kept).toEqual({ recipe: bolt(40), match: false, saved: [nut], recent: [] })
+    const kept = readParts(JSON.stringify({ recipe: { family: 'ISO9999', size: 'M8' }, match: false, set: false, hole: 'None', saved: [nut, { family: 'ISO4032', size: 'M7' }, null, 3], recent: 'no' }))
+    expect(kept).toEqual({ recipe: bolt(40), match: false, set: false, hole: 'None', saved: [nut], recent: [] })
     expect(readParts('{roto')).toEqual(readParts(null))
     expect(readParts('null').recipe).toEqual(bolt(40))
   })

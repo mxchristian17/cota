@@ -65,6 +65,23 @@ describe('dónde se apoya una pieza', () => {
     close(s.at, [0, 0, 20])
   })
 
+  it('avellanado para un tornillo fresado: a ras de la cara; con alojamiento, en su fondo', () => {
+    const box: SolidProps = { op: 'BOX', origin: [-30, -30, 0], width: 60, depth: 60, height: 20 }
+    const hole: SolidProps = { op: 'CYLINDER', base: [0, 0, -1], axis: [0, 0, 1], radius: 4.5, height: 22, segments: 48 }
+    const sunk: SolidProps = { op: 'CONE', base: [0, 0, 20 - 4.46], radius: 4.5, radiusTop: 8.96, height: 4.46, segments: 48 }
+    const bore: SolidProps = { op: 'CYLINDER', base: [0, 0, 11], axis: [0, 0, 1], radius: 7.5, height: 10, segments: 48 }
+    const at = (tool: SolidProps): [number, number] => {
+      const doc = DocumentModel.createDefault()
+      doc.addEntity({ type: 'SOLID3D', layer: '0', props: { op: 'SUBTRACT', operands: [box, hole, tool] } })
+      const s = new SeatFinder(doc).onRay([0.5, 0, 100], [0, 0, -1], false)!
+      return [Math.round(s.at[2] * 1000) / 1000, Math.round(s.d! * 1000) / 1000]
+    }
+    expect(at(sunk)).toEqual([20, 9])
+    expect(at(bore)).toEqual([11, 9])
+    // Un agujero de paso sobre uno roscado no es un alojamiento: la cabeza no entra.
+    expect(at({ ...bore, radius: 5.5 } as SolidProps)).toEqual([20, 11])
+  })
+
   it('en un agujero ciego mide hasta el fondo', () => {
     const tool = { op: 'CYLINDER', base: [0, 0, 8], axis: [0, 0, 1], radius: 4.5, height: 30 } as SolidProps
     const s = scene(plate(4.5, { tool })).find.onRay([1, 0, 500], DOWN, false)!

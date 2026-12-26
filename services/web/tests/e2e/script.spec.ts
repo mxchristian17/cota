@@ -30,6 +30,47 @@ test.describe('Cota scripts (several commands as one operation)', () => {
     await expect.poll(() => count(page, 'CIRCLE')).toBe(2)
   })
 
+  test('the command a script leaves waiting has its own undo step', async ({ page }) => {
+    await page.goto('/')
+    const input = page.getByTestId('command-input')
+    await expect(input).toBeVisible()
+    const run = (text: string) => st(page, `return s.runScript(${JSON.stringify(text)}, { fresh: true }).then(() => null)`)
+    const type = async (text: string) => {
+      await input.fill(text)
+      await input.press('Enter')
+    }
+    const left = async (): Promise<number[]> => [await count(page, 'CIRCLE'), await count(page, 'LINE')]
+
+    // El lote es sólo del comando que espera: un paso para todo, lo del lote y lo que se escribe después.
+    await run('LINE 0,0 10,0')
+    await type('20,0')
+    await type('')
+    expect(await left()).toEqual([0, 2])
+    await type('U')
+    expect(await left()).toEqual([0, 0])
+
+    // Con otros comandos antes: un paso para ellos y otro para el que espera.
+    await run('CIRCLE 50,50 20\nLINE 0,0')
+    await type('10,0')
+    await type('')
+    expect(await left()).toEqual([1, 1])
+    await type('U')
+    expect(await left()).toEqual([1, 0])
+    await type('U')
+    expect(await left()).toEqual([0, 0])
+
+    // Un lote que alimenta al comando en curso: el paso es el del comando.
+    await type('LINE')
+    await type('0,0')
+    await st(page, "return s.runScript('10,0 20,0').then(() => null)")
+    await type('30,0')
+    await type('')
+    expect(await left()).toEqual([0, 3])
+    await type('U')
+    expect(await left()).toEqual([0, 0])
+    await expect(page.locator('body')).not.toContainText('Nothing to undo')
+  })
+
   test('a shared link shows the script and only runs it when confirmed; an invalid input stops the batch', async ({ page }) => {
     await page.goto('/#script=' + B64('CIRCLE 0,0 10\nCIRCLE abc 3\nLINE 0,0 @10,0 ""'))
     await expect(page.getByTestId('script-shared')).toBeVisible()

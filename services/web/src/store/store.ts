@@ -1603,6 +1603,10 @@ export const useStore = create<AppState>((set, get) => {
   }
   let capturedBefore: DocumentData | null = null
   let capturedRev = 0
+  /** El comando en curso arrancó dentro de un lote: si termina ahí, su paso de deshacer es el del lote. */
+  let capturedInBatch = false
+  /** El dibujo antes del lote en curso. */
+  let batch: { before: DocumentData; rev: number } | null = null
   let capturedVars: string | null = null
   /** Resolución pendiente del diálogo de atributos (fuera del estado: no es serializable). */
   let attResolve: ((values: string[] | null) => void) | null = null
@@ -2276,12 +2280,17 @@ export const useStore = create<AppState>((set, get) => {
       if (!VIEW_ONLY_COMMANDS.has(name)) anim.interrupt()
       if (name === 'UNDO' || name === 'REDO') {
         capturedBefore = null
+        capturedInBatch = false
         return
       }
       capturedVars = JSON.stringify(persistedSysvars())
       // Dentro de un lote de multicomandos el paso de deshacer es el del lote entero. Los que sólo miran no dejan paso
       // (copiar un dibujo de decenas de miles de objetos antes de cada ZOOM se notaba en un teléfono).
-      capturedBefore = scriptDepth || VIEW_ONLY_COMMANDS.has(name) ? null : undoCopy()
+      // Con el dibujo como estaba al empezar el lote, esa copia sirve por si el comando queda esperando al usuario.
+      const inBatch = batch && doc.revision === batch.rev ? batch.before : null
+      capturedInBatch = scriptDepth > 0 && !VIEW_ONLY_COMMANDS.has(name)
+      if (VIEW_ONLY_COMMANDS.has(name)) capturedBefore = null
+      else capturedBefore = scriptDepth ? inBatch : undoCopy()
       capturedRev = doc.revision
     },
     onAfterCommand: (name, discard) => {
@@ -2298,6 +2307,10 @@ export const useStore = create<AppState>((set, get) => {
         return
       }
       if (name === 'UNDO' || name === 'REDO' || !capturedBefore) return
+      if (scriptDepth && capturedInBatch) {
+        capturedBefore = null
+        return
+      }
       if (doc.revision !== capturedRev) {
         undoLabels.set(capturedBefore, name)
         undoStack.push(capturedBefore)
@@ -2625,6 +2638,7 @@ export const useStore = create<AppState>((set, get) => {
       const before = undoCopy()
       const rev = doc.revision
       const inputs = parseScript(text)
+      if (!scriptDepth) batch = { before, rev }
       scriptDepth++
       try {
         const r = await engine.runScript(inputs, { finish: opts.finish ?? 'leave', guard: opts.guard })
@@ -2632,12 +2646,22 @@ export const useStore = create<AppState>((set, get) => {
         return r
       } finally {
         scriptDepth--
-        // Todo el lote es un solo paso de deshacer.
-        if (!scriptDepth && doc.revision !== rev) {
-          undoLabels.set(before, 'SCRIPT')
-          undoStack.push(before)
-          if (undoStack.length > MAX_UNDO) undoStack.shift()
-          redoStack.length = 0
+        if (!scriptDepth) {
+          batch = null
+          // El comando que quedó esperando al usuario deja su paso al terminar. Si el lote es sólo suyo, ese paso lo incluye.
+          const covered = engine.isBusy() && !!capturedBefore
+          // Si no, todo el lote es un solo paso de deshacer.
+          if (doc.revision !== rev && !covered) {
+            undoLabels.set(before, 'SCRIPT')
+            undoStack.push(before)
+            if (undoStack.length > MAX_UNDO) undoStack.shift()
+            redoStack.length = 0
+          }
+          if (engine.isBusy() && capturedInBatch && !capturedBefore) {
+            capturedBefore = undoCopy()
+            capturedRev = doc.revision
+          }
+          capturedInBatch = false
         }
       }
     },

@@ -18,9 +18,13 @@ export interface Seat {
   n: Vec3
   /** Diámetro del agujero o de la espiga. */
   d?: number
+  /** Diámetro del alojamiento en cuyo fondo se apoya. */
+  recess?: number
   /** Rosca que ya tiene, p. ej. `M8`. */
   thread?: string
-  /** Lo que hay debajo de un agujero: espesor hasta la salida o el fondo, y dónde empieza la rosca, si la hay. */
+  /** De una cara: el sólido suelto del dibujo del que es. */
+  solid?: string
+  /** Lo que hay debajo de un agujero: espesor hasta la salida o el fondo, y dónde empieza la rosca, si la hay. De una cara, el espesor de la pared. */
   depth?: number
   blind?: boolean
   tapped?: number
@@ -46,10 +50,20 @@ interface Faces {
 }
 
 interface Body {
+  /** Id, si es un sólido suelto del dibujo y no parte de un bloque. */
+  id?: string
   props: SolidProps
   m: Affine
   inv: Affine
   scale: number
+}
+
+/** Lo primero que toca un rayo. */
+interface Front {
+  t: number
+  point: Vec3
+  n: Vec3
+  body: Body
 }
 
 const known = new WeakMap<Topology, Faces>()
@@ -90,13 +104,13 @@ const offAxis = (p: Vec3, o: Vec3, d: Vec3): number => {
 /** Los sólidos a la vista, también los de las inserciones. */
 function bodies(doc: DocumentModel): Body[] {
   const out: Body[] = []
-  const add = (props: SolidProps, m: Affine): void => {
+  const add = (props: SolidProps, m: Affine, id?: string): void => {
     const inv = invertAffine(m)
-    if (inv) out.push({ props, m, inv, scale: Math.cbrt(Math.abs(affineDet(m))) })
+    if (inv) out.push({ id, props, m, inv, scale: Math.cbrt(Math.abs(affineDet(m))) })
   }
   const blocks = new Map<string, ReturnType<typeof blockSolids>>()
   for (const e of visibleEntities(doc) as Entity[]) {
-    if (e.type === 'SOLID3D') add(e.props, IDENTITY_AFFINE)
+    if (e.type === 'SOLID3D') add(e.props, IDENTITY_AFFINE, e.id)
     else if (e.type === 'INSERT' && !e.props.view) {
       let solids = blocks.get(e.props.name)
       if (!solids) blocks.set(e.props.name, (solids = blockSolids(doc.blocks, e.props.name)))
@@ -144,8 +158,8 @@ export class SeatFinder {
   }
 
   /** La primera superficie que toca un rayo. */
-  private front(o: Vec3, d: Vec3, from = this.all()): { t: number; point: Vec3; n: Vec3 } | null {
-    let best: { t: number; point: Vec3; n: Vec3 } | null = null
+  private front(o: Vec3, d: Vec3, from = this.all()): Front | null {
+    let best: Front | null = null
     for (const b of from) {
       const ol = affinePoint(b.inv, o)
       const dl = affineDir(b.inv, d)
@@ -153,12 +167,12 @@ export class SeatFinder {
       const f = facesOf(b.props)
       if (!f || offAxis(f.c, ol, vnorm(dl)) > f.r) continue
       const h = rayFaces(f.topo, ol, dl)[0]
-      if (h && (!best || h.t < best.t)) best = { t: h.t, point: affinePoint(b.m, h.point), n: vnorm(affineDir(b.m, h.normal)) }
+      if (h && (!best || h.t < best.t)) best = { t: h.t, body: b, point: affinePoint(b.m, h.point), n: vnorm(affineDir(b.m, h.normal)) }
     }
     return best
   }
 
-  /** Alto, a lo largo de `n` desde `c`, de la cara plana donde apoya lo que entra en un agujero: con chaflán queda por encima del borde del cilindro. */
+  /** Alto, a lo largo de `n` desde `c`, de la cara plana donde apoya lo que entra en un agujero: con chaflán, o avellanado para una cabeza fresada, queda por encima del borde del cilindro. */
   private rim(cyl: Cylinder, end: Vec3, n: Vec3): number {
     const f = facesOf(cyl.body.props)!
     const [e, k] = [affinePoint(cyl.body.inv, end), vnorm(affineDir(cyl.body.inv, n))]
@@ -168,7 +182,7 @@ export class SeatFinder {
       if (vdot(f.topo.normals[t], k) < 0.9999) continue
       const v = f.topo.tris[t].map((i) => f.topo.verts[i])
       const h = vdot(vsub(v[0], e), k)
-      if (h > -1e-4 * r && h < Math.min(best, r) && v.some((p) => offAxis(p, e, k) < 1.6 * r)) best = h
+      if (h > -1e-4 * r && h < Math.min(best, 1.4 * r) && v.some((p) => offAxis(p, e, k) < 2.2 * r)) best = h
     }
     return best === Infinity ? 0 : Math.max(0, best) * cyl.body.scale
   }
@@ -177,6 +191,13 @@ export class SeatFinder {
   private holeSeat(c: Cylinder, n: Vec3): Seat {
     const end = vdot(vsub(c.b, c.a), n) > 0 ? c.b : c.a
     return { kind: 'hole', at: vadd(end, vscale(n, this.rim(c, end, n))), n, d: 2 * c.r, ...(c.thread ? { thread: c.thread.info.designation } : {}) }
+  }
+
+  /** Con alojamiento para la cabeza, la pieza va en el agujero del fondo: el que empieza donde termina el ancho y deja lugar para una cabeza. */
+  private bottom(c: Cylinder, n: Vec3): Cylinder {
+    const low = vdot(vsub(c.b, c.a), n) > 0 ? c.a : c.b
+    const next = this.coaxial(low, n, c.r).find((x) => !x.shaft && x.body === c.body && c.r >= 1.4 * x.r && Math.abs(Math.max(vdot(vsub(x.a, low), n), vdot(vsub(x.b, low), n))) < 0.1 * c.r)
+    return next ? this.bottom(next, n) : c
   }
 
   private coaxial(o: Vec3, d: Vec3, r: number): Cylinder[] {
@@ -211,27 +232,56 @@ export class SeatFinder {
     const d = vnorm(dir)
     const front = this.front(o, d)
     const near = this.cylinders(o, d, 1.6)
-    let best: { seat: Seat; t: number } | null = null
+    let best: { c: Cylinder; n: Vec3; t: number } | null = null
     for (const c of near) {
       if (c.shaft) continue
       const ax = vnorm(vsub(c.b, c.a))
       const slope = vdot(ax, d)
       if (Math.abs(slope) < 0.05) continue
-      const seat = this.holeSeat(c, slope > 0 ? vscale(ax, -1) : ax)
+      const n = slope > 0 ? vscale(ax, -1) : ax
+      const seat = this.holeSeat(c, n)
       const t = vdot(vsub(seat.at, o), ax) / slope
       if (vdist(vadd(o, vscale(d, t)), seat.at) > 1.5 * c.r) continue
       if (front && t > front.t + 0.02 * c.r) continue
-      if (!best || t < best.t) best = { seat, t }
+      if (!best || t < best.t) best = { c, n, t }
     }
     const shaft = onShaft && front ? this.onShaft(front, near, d) : null
     // Un agujero en una brida: lo que se señala es el agujero, no el canto de la brida.
-    if (shaft && !(best && best.seat.d! < 0.97 * shaft.d!)) return shaft
-    if (best) return this.deep(best.seat)
-    return front && { kind: 'face', at: front.point, n: vdot(front.n, d) > 0 ? vscale(front.n, -1) : front.n }
+    if (shaft && !(best && 2 * best.c.r < 0.97 * shaft.d!)) return shaft
+    if (best) {
+      const low = this.bottom(best.c, best.n)
+      const seat = this.deep(this.holeSeat(low, best.n))
+      return low === best.c ? seat : { ...seat, recess: 2 * best.c.r }
+    }
+    return front && this.face(front, d)
+  }
+
+  private face(front: Front, d: Vec3): Seat {
+    const n = vdot(front.n, d) > 0 ? vscale(front.n, -1) : front.n
+    const { id, props } = front.body
+    const f = id === undefined ? null : facesOf(props)
+    if (!f) return { kind: 'face', at: front.point, n }
+    // Hasta la primera cara por la que se sale; el rayo parte de adentro.
+    const down = vscale(n, -1)
+    const wall = rayFaces(f.topo, vadd(front.point, vscale(down, 1e-5 * f.r)), down).find((h) => vdot(h.normal, down) > 1e-6)
+    return { kind: 'face', at: front.point, n, solid: id, ...(wall ? { depth: vdist(front.point, wall.point) } : {}) }
+  }
+
+  /** La cara que pasa por un punto tecleado: primero la que mira hacia `up`. */
+  faceAt(p: Vec3, up: Vec3): Seat | null {
+    for (const n of [up, ...([[0, 0, 1], [1, 0, 0], [0, 1, 0]] as Vec3[]).flatMap((a) => [a, vscale(a, -1)])]) {
+      const d = vscale(n, -1)
+      for (const b of this.all()) {
+        const gap = 1e-3 * b.scale * (facesOf(b.props)?.r ?? 0)
+        const hit = gap > 0 ? this.front(vadd(p, vscale(n, gap)), d, [b]) : null
+        if (hit && vdist(hit.point, p) < 1e-3 * gap && vdot(hit.n, n) > 0.9999) return this.face(hit, d)
+      }
+    }
+    return null
   }
 
   /** La espiga que se señala, la más fina si hay varias (un tornillo en una brida redonda): la pieza va contra lo primero que encuentra desde la punta; si no hay nada, donde está el cursor. */
-  private onShaft(front: { t: number; point: Vec3 }, near: Cylinder[], d: Vec3): Seat | null {
+  private onShaft(front: Front, near: Cylinder[], d: Vec3): Seat | null {
     for (const c of near.filter((x) => x.shaft).sort((a, b) => a.r - b.r)) {
       const ax = vnorm(vsub(c.b, c.a))
       const len = vdist(c.a, c.b)

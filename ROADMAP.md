@@ -34,8 +34,8 @@ discussion.
 | done | **Solid history**: `SOLIDHISTORY` lists the operations of a solid in order, with editable parameters, suppress and unsuppress, roll back and roll forward, and rebuild errors on the operation that fails; `-SOLIDHISTORY` does the same in scripts (2.58.0). |
 | done | **Parametric control of solids**: the history is in Properties, with every parameter of every operation, also in drawings made before; edit the sketch of an operation, the tool of a boolean or the edges of a fillet, and name, move or delete operations (`EDITFEATURE`, `ENDFEATURE`) (2.85.0). |
 | done | **Materials per face and mapping**: a material for each face of a solid, eight ways to lay a texture, moved on the model, and turned, milled, ground and knurled finishes (2.86.0). |
-| done | **Standard parts**: bolts, socket screws, nuts and washers from M3 to M36, placed on holes and shafts with the size they need, changed later from Properties and counted in the parts list (`PARTS`, `-PARTS`) (2.87.0). |
-| next | More standard parts: countersunk and button screws, set screws, lock nuts, large and spring washers, then retaining rings, keys and bearings. |
+| done | **Standard parts**: fifteen families of bolts, screws, nuts, washers and rods, placed on holes and shafts with the size they need and with the hole when there is none, changed later from Properties and counted in the parts list (`PARTS`, `-PARTS`) (2.87.0, 2.88.0). |
+| next | More standard parts: retaining rings, keys, pins and bearings. |
 | idea | Sketches with geometric and dimensional constraints, and dimensions with a name that depend on one another. |
 
 ## Drawings to standard

@@ -110,3 +110,43 @@ test('la pieza sola se descarga como dibujo, STEP y DXF', async ({ page }) => {
   }
   expect(await inserts(page)).toEqual([])
 })
+
+test('un tornillo hace su agujero con alojamiento y trae las arandelas y la tuerca', async ({ page }) => {
+  await page.evaluate(() => {
+    const s = window.__cotaStore.getState()
+    s.doc.addEntity({ type: 'SOLID3D', layer: '0', props: { op: 'BOX', origin: [-40, -30, 0], width: 80, depth: 60, height: 20 } })
+    s.doc.touch()
+    const v = s.activeViewport
+    v.setCamera({ ...v.getCamera(), target: [0, 0, 10], az: -1.2, el: 0.75, radius: 150 })
+  })
+  await run(page, 'PARTS')
+  await page.getByTestId('parts-search').fill('allen m8 30')
+  await page.getByTestId('parts-set').check()
+  await page.getByTestId('parts-hole').selectOption('Through')
+  await page.getByTestId('parts-place').click()
+  // Recién ahora el comando espera el punto: un clic antes elegiría la placa.
+  await expect(page.locator('body')).toContainText('Match (on)/Set (on)/Hole (through)')
+  const [x, y] = await screenOf(page, { x: 12, y: -6, z: 20 })
+  await page.mouse.move(x, y)
+  await page.mouse.click(x, y)
+  await expect.poll(async () => (await inserts(page)).map(([n]) => n)).toEqual(['ISO 4762 - M8 x 25', 'ISO 7089 - M8', 'ISO 4032 - M8'])
+  await page.keyboard.press('Enter')
+  const solid = () =>
+    page.evaluate(() => {
+      const e = window.__cotaStore.getState().doc.entities.find((v: any) => v.type === 'SOLID3D')
+      return [e.props.op, e.props.operands?.length ?? 0]
+    })
+  expect(await solid()).toEqual(['SUBTRACT', 3])
+
+  // Las opciones que no van con una pieza no se ofrecen.
+  await page.getByTestId('parts-search').fill('grower m8')
+  await expect(page.getByTestId('parts-title')).toHaveText('DIN 127 B - M8')
+  await expect(page.getByTestId('parts-hole')).toHaveCount(0)
+  await page.getByTestId('parts-search').fill('prisionero m8 punta plana')
+  await expect(page.getByTestId('parts-title')).toHaveText(/ISO 4026 - M8/)
+  await expect(page.getByTestId('parts-set')).toHaveCount(0)
+  await expect(page.getByTestId('parts-hole').locator('option')).toHaveText(['Leave the face as it is', 'Make a tapped hole'])
+
+  await page.evaluate(() => window.__cotaStore.getState().undo())
+  expect(await solid()).toEqual(['BOX', 0])
+})

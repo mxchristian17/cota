@@ -28,17 +28,21 @@ export function metricForShaft(shaft: number, thread?: string): Metric | null {
   return !thread && Math.abs(d - shaft) <= 0.03 * d ? d : null
 }
 
-/** El largo de un tornillo para lo que atraviesa: con tuerca, que asome dos filetes; en una rosca, que entre un diámetro y medio sin tocar el fondo. */
-function lengthFor(f: PartFamily, size: string, d: Metric, seat: Seat, mm: number): number | undefined {
+/** El largo de un tornillo para lo que atraviesa: con tuerca, que asome dos filetes; en una rosca, que entre un diámetro y medio sin tocar el fondo. `washers`: las que suma, en mm. */
+export function lengthFor(f: PartFamily, size: string, d: Metric, seat: Seat, mm: number, washers = { under: 0, over: 0 }): number | undefined {
   const all = f.lengths!(size)
   if (seat.depth === undefined) return undefined
   const depth = seat.depth * mm
+  if (f.flush) {
+    const inside = all.filter((l) => l <= depth + 1e-6)
+    return inside[inside.length - 1] ?? all[0]
+  }
   if (seat.tapped === undefined && !seat.blind) {
-    const need = depth + HEX[d].m + 2 * coarse(d).pitch
+    const need = washers.under + depth + washers.over + HEX[d].m + 2 * coarse(d).pitch
     return all.find((l) => l >= need - 1e-6) ?? all[all.length - 1]
   }
-  const limit = seat.blind ? depth - coarse(d).pitch : Infinity
-  const want = Math.min(limit, seat.tapped === undefined ? Infinity : seat.tapped * mm + 1.5 * d)
+  const limit = seat.blind ? washers.under + depth - coarse(d).pitch : Infinity
+  const want = Math.min(limit, seat.tapped === undefined ? Infinity : washers.under + seat.tapped * mm + 1.5 * d)
   const fits = all.filter((l) => l <= want + 1e-6)
   return fits[fits.length - 1] ?? all[0]
 }

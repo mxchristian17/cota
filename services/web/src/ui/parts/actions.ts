@@ -4,6 +4,8 @@ import { unitToMm } from '../../core/layout/scale'
 import { changeParts } from '../../core/parts/change'
 import { partDocument } from '../../core/parts/files'
 import { designation, partFamily } from '../../core/parts/library'
+import { holeKinds, type HoleKind } from '../../core/parts/hole'
+import { takesSet } from '../../core/parts/stack'
 import { DRAWING_EXT } from '../../core/io/paths'
 import { useStore } from '../../store/store'
 import { useParts } from '../../store/parts'
@@ -14,12 +16,12 @@ export const isPlacing = (): boolean => useStore.getState().engine.activeName ==
 
 /** Empieza a poner la pieza elegida en el dibujo; si ya se estaba poniendo otra, sigue con ésta. */
 export async function placePart(): Promise<void> {
-  const { recipe, match } = useParts.getState()
+  const { recipe, match, set, hole } = useParts.getState()
   const s = useStore.getState()
   // Las piezas van en el modelo: desde un plano, primero vuelve.
   if (s.doc.activeLayout) s.setActiveTab(MODEL_TAB)
   ;(document.activeElement as HTMLElement | null)?.blur?.()
-  await s.runScript(`${COMMAND} "${designation(recipe)}"${match ? ' Match' : ''}`, { fresh: true })
+  await s.runScript(`${COMMAND} "${designation(recipe)}"${match ? ' Match' : ''}${set && takesSet(recipe) ? ' Set' : ''}${hole !== 'None' && holeKinds(recipe).includes(hole) ? ` Hole ${hole}` : ''}`, { fresh: true })
 }
 
 /** Elige otra pieza o medida; si se estaba poniendo, lo que sigue es lo nuevo. */
@@ -30,6 +32,16 @@ export function choosePart(recipe: PartRecipe): void {
 
 export function setMatch(on: boolean): void {
   useParts.getState().setMatch(on)
+  if (isPlacing()) void placePart()
+}
+
+export function setHole(kind: HoleKind): void {
+  useParts.getState().setHole(kind)
+  if (isPlacing()) void placePart()
+}
+
+export function setSet(on: boolean): void {
+  useParts.getState().setSet(on)
   if (isPlacing()) void placePart()
 }
 
