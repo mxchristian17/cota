@@ -105,7 +105,7 @@ test('la imagen final sale limpia, se revela de nuevo sin calcular y el interrup
 })
 
 test('sin la red, la imagen queda como estaba y se puede guardar', async ({ page }) => {
-  await page.route('**/render/denoise.tza', (r) => r.abort())
+  await page.route('**/render/denoise-guided.tza', (r) => r.abort())
   await open(page)
   expect(await render(page)).toContain('denoising')
   expect((await picture(page)).light).toBeGreaterThan(5)

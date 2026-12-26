@@ -61,20 +61,21 @@ const SPACE_SAMPLES = 13
 
 /** La vista previa limpia el ruido y muestra la imagen en cada parada: enseguida, y después cada vez mejor. */
 const LIVE_PASSES = [8, 32, 128]
-const WEIGHTS = `${import.meta.env.BASE_URL}render/denoise.tza`
+/** La red que limpia el ruido. `guided` es para guías exactas, como las que dibuja el motor de respaldo; las del otro se juntan al azar, con ruido. */
+const WEIGHTS = { usual: `${import.meta.env.BASE_URL}render/denoise.tza`, guided: `${import.meta.env.BASE_URL}render/denoise-guided.tza` }
 
 async function createEngine(events: EngineEvents, skipGpu: boolean, texture: number): Promise<RenderEngine | null> {
   if (!skipGpu && 'gpu' in navigator) {
     try {
       const { GpuEngine } = await import('@cota/render-webgpu')
-      const e = await GpuEngine.create(events, WEIGHTS)
+      const e = await GpuEngine.create(events, WEIGHTS.usual)
       if (e) return e
     } catch (err) {
       console.warn('WebGPU render engine not available:', err)
     }
   }
   const { GlEngine } = await import('./engineGl')
-  return GlEngine.supported() ? new GlEngine(events, WEIGHTS, texture) : null
+  return GlEngine.supported() ? new GlEngine(events, WEIGHTS.guided, texture) : null
 }
 
 /**

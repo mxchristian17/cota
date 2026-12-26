@@ -236,7 +236,8 @@ flowchart LR
 - **Rendering** (`RENDER`): `src/render/realistic/` turns the model into plain arrays (triangles, UVs in meters, rounded
   edges) and talks to an engine through the `RenderEngine` interface. `engines/webgpu` is a workspace package with its
   own version of three.js: a WebGPU path tracer with Open Image Denoise. `engineGl.ts` is the WebGL 2 fallback, and
-  `denoiseGl.ts` runs the same Open Image Denoise network there: `denoiseNet.ts` reads the weights and cuts the image into
+  `denoiseGl.ts` runs Open Image Denoise there, with the network for guides without noise
+  (`denoise-guided.tza`): `denoiseNet.ts` reads the weights and cuts the image into
   tiles, and `denoiseGuides.ts` draws the color and normals that guide it. Both engines load
   the first time a picture is asked for. The light (studio, sky, night) and the library textures are calculated; the
   photo environments (`public/render/hdri/`) are fetched from the same origin when chosen. The **Scene** view is the

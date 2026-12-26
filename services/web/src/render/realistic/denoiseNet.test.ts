@@ -6,7 +6,7 @@ import { clipFor, crop } from './denoiseGuides'
 import { ALIGN, aligned, exposureFor, fromNet, INPUTS, LAYERS, lensSamples, OVERLAP, packConv, readTza, slices, spans, toNet } from './denoiseNet'
 
 const bytes = (() => {
-  const b = readFileSync(new URL('../../../public/render/denoise.tza', import.meta.url))
+  const b = readFileSync(new URL('../../../public/render/denoise-guided.tza', import.meta.url))
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
 })()
 
