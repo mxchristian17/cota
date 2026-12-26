@@ -201,7 +201,7 @@ export function pasteClip(doc: DocumentModel, clip: ClipData, d: { x: number; y:
       return copy
     })
     const name = rename.get(b.name) ?? b.name
-    doc.setBlock({ name, entities, ...(b.xref ? { xref: { ...b.xref } } : {}) })
+    doc.setBlock({ name, entities, ...(b.xref ? { xref: { ...b.xref } } : {}), ...(b.part ? { part: { ...b.part } } : {}) })
     report.addedBlocks.push(name)
   }
 

@@ -3,7 +3,7 @@ import type { DocumentModel } from '../../core/document/DocumentModel'
 import type { Entity, Layer, MeshProps } from '../../core/document/types'
 import { expandEntities } from '../../core/editing/block'
 import { unitToMm } from '../../core/layout/scale'
-import { hasLooks, hasMapping } from '../../core/editing/solidActive'
+import { activeSolid, hasLooks, hasMapping } from '../../core/editing/solidActive'
 import { materialIdOf } from '../../core/materials/assign'
 import type { RenderSetup } from '../../core/render/setup'
 import type { Mapping } from '../../core/materials/mapping'
@@ -12,8 +12,10 @@ import { MATERIAL_DEFAULTS, type MaterialDef } from '../../core/materials/types'
 import { brepDisplay } from '../../core/document/brepStore'
 import { brepTriangles } from '../brepRender'
 import { triangleLooks, type Soup, type TriangleLooks } from '../faceLooks'
+import { solidThreads } from '../../core/thread/geometry'
 import { brepKernelMesh, solidGeometry } from '../csg'
 import { smoothShading } from '../smoothShading'
+import { finestPitch, withThreads } from '../threadRelief'
 import type { P3 } from './camera'
 import type { RawShape, RenderBounds, RenderPart, RenderScene, Shape } from './types'
 import { finalSize, type Budget } from './budget'
@@ -102,6 +104,8 @@ interface RawPart extends Measure {
   material: MaterialDef
   /** Sus triángulos sueltos, recién cuando se van a usar: en un dibujo grande, todos juntos no entran en un celular. */
   raw(): RawShape
+  /** Si tiene roscas: la misma pieza con los filetes, y el paso más chico en metros. */
+  thread?: { key: string; pitch: number; raw(): RawShape }
 }
 
 /** Las geometrías de los sólidos se comparten y no cambian: lo ya medido sirve hasta que se vayan. */
@@ -184,9 +188,23 @@ const hashOf = (list: ArrayLike<number>, seed = 0): number => {
 function rawParts(e: Entity, material: MaterialDef, k: number, known: ReadonlyMap<string, MaterialDef>): RawPart[] {
   const whole = rawPart(e, material, k)
   if (!whole) return []
+  const threads = e.type === 'SOLID3D' ? solidThreads(activeSolid(e.props)) : []
+  /** La pieza con sus filetes: un triángulo nuevo lleva lo mismo que la cara que reemplaza. */
+  const cut = (key: string, looks?: TriangleLooks): RawPart['thread'] => {
+    if (!threads.length) return undefined
+    const [x, y, z] = whole.corner
+    const local = threads.map((t) => [t.a, t.b, t.rim].map((p) => [p[0] - x, p[1] - y, p[2] - z].map((v) => Math.round(v * k * 1e6))).join() + t.info.designation + t.info.internal)
+    const raw = (): RawShape => {
+      const s = sourceOf(e)!
+      const made = withThreads(s, threads)
+      if (!made) return localShape(s, whole, k, looks)
+      return localShape(made.soup, whole, k, looks && { ...looks, of: Uint8Array.from(made.from, (t) => looks.of[t]), mapOf: Uint8Array.from(made.from, (t) => looks.mapOf[t]) })
+    }
+    return { key: `${key}|t${local.join(';')}`, pitch: finestPitch(threads) * k, raw }
+  }
   const soup = (e.type === 'SOLID3D' && hasLooks(e.props)) || (e.type === 'MESH3D' && e.props.mapping) ? sourceOf(e) : null
   const looks = !soup ? null : e.type === 'SOLID3D' ? triangleLooks(e.props, soup, (id) => known.has(id)) : (wholeMapped(e, soup)?.looks ?? null)
-  if (!looks) return [whole]
+  if (!looks) return [{ ...whole, thread: cut(whole.key) }]
   const count = new Uint32Array(looks.ids.length + 1)
   for (const s of looks.of) count[s]++
   // Las piezas iguales, con lo mismo pintado y apoyado igual, siguen dando una sola forma.
@@ -200,7 +218,7 @@ function rawParts(e: Entity, material: MaterialDef, k: number, known: ReadonlyMa
   return [material, ...looks.ids.map((id) => known.get(id)!)].flatMap((m, only): RawPart[] => {
     if (!count[only]) return []
     const unit: [number, number] | undefined = copies ? [paramOf(m, 'mapWidth') / 1000, paramOf(m, 'mapHeight') / 1000] : undefined
-    return [{ ...whole, key, triangles: count[only], material: m, ...(looks.ids.length ? { only } : {}), ...(unit ? { unit } : {}), raw }]
+    return [{ ...whole, key, triangles: count[only], material: m, ...(looks.ids.length ? { only } : {}), ...(unit ? { unit } : {}), raw, thread: cut(key, looks) }]
   })
 }
 
@@ -274,7 +292,7 @@ export function buildScene(doc: DocumentModel, edgeWidth = 0): RenderScene {
   const byId = new Map(doc.materials.map((m) => [m.id, m]))
   const k = unitToMm(doc.units) / 1000
   const raws = visibleSolids(doc).flatMap((e) => rawParts(e, pickMaterial(e, doc.layers, byId), k, byId))
-  return assemble(doc, raws, arrange(raws, k), k, raws.map((r) => makeShape(r.raw(), { edge: edgeWidth / 1000, only: r.only, unit: r.unit, ...wrapping(r.material) })))
+  return assemble(doc, raws, arrange(raws, k), k, raws.map((r) => makeShape((r.thread ?? r).raw(), { edge: edgeWidth / 1000, only: r.only, unit: r.unit, ...wrapping(r.material) })))
 }
 
 export interface PrepareOptions {
@@ -300,6 +318,10 @@ export class SceneTooBig extends Error {
   }
 }
 
+/** Una rosca con menos píxeles por filete que esto no se distingue de un cilindro. */
+const MIN_PITCH_PX = 2.5
+/** Triángulos que puede tener una pieza roscada con sus filos. */
+const THREAD_LIMIT = 200_000
 /** Un filo que ocupa menos que esto en la imagen no se ve. */
 const MIN_EDGE_PX = 0.45
 /** Cuánto puede correrse una superficie en la imagen al sacarle triángulos: nada que se llegue a ver. */
@@ -377,7 +399,8 @@ export async function prepareScene(doc: DocumentModel, o: PrepareOptions): Promi
     const over = (): boolean => !last && (total > room || (read > ENOUGH * source && (total * source) / read > 1.3 * room))
     const make = async (i: number): Promise<void> => {
       const r = raws[i]
-      const s = (shapes[i] = await o.preparer.shape(r.key, r.raw, { edge: soft.has(i) ? edge : 0, only: r.only, unit: r.unit, ...wrapping(r.material), error: error[i], limit: 5 * r.triangles + 1000 }))
+      const form = r.thread && r.thread.pitch / pixels[i] >= MIN_PITCH_PX ? r.thread : r
+      const s = (shapes[i] = await o.preparer.shape(form.key, form.raw, { edge: soft.has(i) ? edge : 0, only: r.only, unit: r.unit, ...wrapping(r.material), error: error[i], limit: form === r ? 5 * r.triangles + 1000 : THREAD_LIMIT }))
       if (!o.shared || !seen.has(s)) total += count(s)
       seen.add(s)
       read += r.triangles

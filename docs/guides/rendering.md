@@ -75,6 +75,12 @@ knurled steel…).
 They exist only in the picture: the volume, the drawings and the size of the file stay the same. From far away the marks are
 too small to tell apart and what remains is the stretched reflection, as on real metal.
 
+### Threads
+
+The threads of [standard parts](3d-modeling.md#standard-parts) and the ones made with `THREAD` have their real profile, depth
+and pitch in the final image, when they are large enough to be seen. The solid stays the same: for 3D printing, the part still
+has a smooth shaft.
+
 ### Mapping: how a texture is laid
 
 The **Mapping** section belongs to the parts or faces you picked, not to the material, so two parts with the same material

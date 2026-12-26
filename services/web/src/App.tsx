@@ -17,6 +17,7 @@ import { AssemblyDialog } from './ui/AssemblyDialog'
 import { AnimationPanel } from './ui/AnimationPanel'
 import { RenderView } from './ui/render/RenderView'
 import { MaterialsPanel } from './ui/render/MaterialsPanel'
+import { PartsPanel } from './ui/parts/PartsPanel'
 import { useRender } from './store/render'
 import './ui/render/render.css'
 import { ScriptDialog } from './ui/ScriptDialog'
@@ -518,6 +519,7 @@ export default function App() {
         </section>
         {!cleanScreen && palette.open && palette.dock === 'right' && <PropertiesPalette />}
         {!cleanScreen && <MaterialsPanel />}
+        {!cleanScreen && <PartsPanel />}
         {!cleanScreen && <AgentPanel />}
       </div>
 

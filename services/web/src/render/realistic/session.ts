@@ -136,14 +136,21 @@ export class RenderSession {
     clearTimeout(this.solidsTimer)
     this.solidsTimer = setTimeout(() => {
       // Una animación que empezó mientras tanto no se corta: arma su propia escena.
-      if (this.outdated && !this.preparing && !this.film) void this.rebuild()
+      if (!this.outdated || this.preparing || this.film) return
+      // Si en esos instantes se pidió la imagen final, sigue siendo la final la que se calcula.
+      const { mode } = this.host.status()
+      if (mode === 'live') void this.rebuild()
+      else if (mode === 'final') void this.renderFinal()
     }, 400)
   }
+
+  /** El arranque del motor: la imagen final que se pide mientras tanto lo espera. */
+  private booting: Promise<void> | null = null
 
   /** Empieza a mostrar la imagen dentro de `box`; con `idle`, sólo deja el motor listo. */
   async start(box: HTMLElement, idle = false): Promise<void> {
     this.box = box
-    await this.boot(idle)
+    await (this.booting = this.boot(idle))
   }
 
   private async boot(idle = false): Promise<void> {
@@ -512,8 +519,10 @@ export class RenderSession {
 
   /** Calcula la imagen al tamaño final, con el dibujo como está. Sólo mover la cámara desde la imagen la corta. */
   async renderFinal(): Promise<void> {
+    await this.booting
     // Con la imagen del dibujo de ahora, no la de la última vista previa.
-    if (!this.scene || this.pending.size || this.coarse()) await this.rebuild()
+    // Y sin que la termine una escena que todavía se estaba armando: al llegar, volvía a la vista previa.
+    if (!this.scene || this.pending.size || this.preparing || this.outdated || this.coarse()) await this.rebuild()
     if (!this.engine || !this.scene?.parts.length) return
     const s = this.setup()
     this.still.hidden = true

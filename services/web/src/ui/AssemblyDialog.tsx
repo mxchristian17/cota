@@ -290,6 +290,7 @@ export function AssemblyDialog() {
                   <tr>
                     <th>Item</th>
                     <th>Name</th>
+                    {bom.some((r) => r.part) && <th>Description</th>}
                     <th>Type</th>
                     <th>Quantity</th>
                     <th>Solids per unit</th>
@@ -300,6 +301,7 @@ export function AssemblyDialog() {
                     <tr key={r.item}>
                       <td>{r.item}</td>
                       <td>{r.name}</td>
+                      {bom.some((x) => x.part) && <td>{r.part?.description}</td>}
                       <td>{KIND[r.kind]}</td>
                       <td>{r.qty}</td>
                       <td>{r.kind === 'loose' ? '' : r.solids}</td>

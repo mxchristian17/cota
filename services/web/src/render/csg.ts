@@ -1193,6 +1193,12 @@ function triangleSurfaces(g: THREE.BufferGeometry): Float32Array | null {
   return out
 }
 
+/** ¿La malla del sólido ya es la definitiva? Si falta el núcleo exacto, se lo pide (avisa con `onKernelResults`). */
+export const solidSettled = (props: SolidProps): boolean => {
+  const p = activeSolid(props)
+  return !pendingExact(p, JSON.stringify(p))
+}
+
 registerSolidPending((p) => {
   syncKernel()
   return pendingExact(p, JSON.stringify(p))

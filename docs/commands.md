@@ -90,6 +90,7 @@ Every command can be typed in the command line (aliases too) or picked from the 
 | [`BCLOSE`](reference/insert.md#bclose) | — | Close the Block Editor, saving or discarding the changes |
 | [`NOTE`](reference/insert.md#note) | `STICKY` | Paste a sticky note on the drawing (kept only in .cota files) |
 | [`IMAGE`](reference/insert.md#image) | `IM` | Load the files of the pictures the drawing uses (a DXF stores only their path) |
+| [`PARTS`](reference/insert.md#parts) | `PARTSLIB`, `HARDWARE` | Standard parts library: choose a bolt, nut or washer by its standard, size and length, and place it in holes and on shafts |
 | [`ASSEMBLY`](reference/insert.md#assembly) | `ASM` | Assembly browser: the component tree with quantities, the parts list (CSV) and select, isolate or hide a component |
 | [`JOINT`](reference/insert.md#joint) | `MATE` | Joint two assembly components (rigid, revolute, slider, cylindrical, coincident, concentric, distance or angle); edit, flip, ground, delete, update or list joints |
 | [`ANIMATE`](reference/insert.md#animate) | `ANIM` | Animation panel: animate assembly joints, the camera, the sun and an exploded view; play, keep a frame and export video (WebM or GIF) |
@@ -295,6 +296,7 @@ Dash versions run without dialogs, for scripts and power users.
 | [`-XATTACH`](reference/insert.md#-xattach) | `-XA` | Attach an external reference from the command line: path, Attachment/Overlay, path type, point, scale and rotation |
 | [`-XREF`](reference/insert.md#-xref) | `-XR` | External references from the command line: ? (list), Bind, Detach, Path, Unload, Reload, Overlay, Attach |
 | [`-ANIMATE`](reference/insert.md#-animate) | `-ANIM` | Animations from the command line: new, track, edit, delete, list, play, show a time, stop (restore or keep the frame), export video |
+| [`-PARTS`](reference/command-line.md#-parts) | — | Place standard parts from the command line, e.g. -PARTS "ISO 4017 M8 x 40"; Match takes the size and length from the hole or shaft |
 | [`-TOOLBAR`](reference/command-line.md#-toolbar) | `-TO` | Show, hide, dock or float a toolbar from the command line (or ALL toolbars) |
 | [`-PLOT`](reference/command-line.md#-plot) | `-PRINT` | Plot to PDF right away with the last PLOT settings (no dialog) |
 | [`-TOLERANCE`](reference/dimension.md#-tolerance) | — | Geometric tolerance frame from the command line: rows typed as POS\|D0.1(M)\|A\|B |

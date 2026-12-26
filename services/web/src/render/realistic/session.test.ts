@@ -100,6 +100,24 @@ describe('vista previa a pedido', () => {
     change({ roughness: 0.2, finish: 'turned', finishPitch: 0.4 })
     expect([calls, s.stale]).toEqual([['rebuild'], false])
   })
+  it('la imagen final pedida mientras se arma la escena, o cuando llega una forma exacta, sigue siendo la final', async () => {
+    vi.useFakeTimers()
+    const { session, calls, s } = make()
+    const inside = session as unknown as { preparing: boolean; outdated: boolean; solidsArrived(): void; coarse(): boolean; applyCamera(): void; engine: object }
+    Object.assign(inside, { coarse: () => false, applyCamera: () => {}, rebuild: async () => void (calls.push('rebuild'), Object.assign(inside, { preparing: false, outdated: false })) })
+    Object.assign(inside.engine, { pause: () => {}, setSize: () => {}, setTarget: () => calls.push('final') })
+    inside.preparing = true
+    await session.renderFinal()
+    expect([calls, s.status.mode]).toEqual([['rebuild', 'final'], 'final'])
+    // La forma llegó justo antes de apretar el botón: el aviso vence con la final ya en marcha.
+    calls.length = 0
+    s.status.mode = 'live'
+    inside.solidsArrived()
+    s.status.mode = 'final'
+    await vi.advanceTimersByTimeAsync(500)
+    expect([calls, s.status.mode]).toEqual([['rebuild', 'final'], 'final'])
+    vi.useRealTimers()
+  })
   it('una imagen final no se toca: queda vieja', () => {
     const { calls, s, edit } = make(true)
     s.status.mode = 'result'

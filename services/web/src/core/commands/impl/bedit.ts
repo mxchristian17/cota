@@ -24,11 +24,20 @@ export function blockContains(doc: DocumentModel, outer: string, inner: string, 
   return false
 }
 
+/** Una pieza estándar que se tocó a mano deja de serlo: su medida ya no es la de la norma. */
+function ownBlock(ctx: CommandContext, name: string): void {
+  const def = ctx.doc.getBlock(name)
+  if (!def?.part || session?.name !== name || session.saved === defJson(def)) return
+  ctx.doc.setBlock({ ...def, part: undefined })
+  ctx.print(`"${name}" was changed by hand: it is an ordinary block now, no longer a standard part.`)
+}
+
 /** Cierra el editor (guardando o descartando) y vuelve a la vista de antes. */
 function close(ctx: CommandContext, save: boolean): void {
   const name = ctx.doc.editingBlock
   if (!name) return
-  if (!save && session?.name === name) ctx.doc.setBlock({ name, entities: JSON.parse(session.saved) })
+  if (!save && session?.name === name) ctx.doc.setBlock({ ...ctx.doc.getBlock(name), name, entities: JSON.parse(session.saved) })
+  else if (save) ownBlock(ctx, name)
   const view = session?.name === name ? session.view : null
   session = null
   ctx.app.clearSelection()
@@ -80,6 +89,7 @@ export const bsaveCommand: Command = {
       ctx.print('The Block Editor is not open (BEDIT).')
       return
     }
+    ownBlock(ctx, name)
     session = { name, saved: defJson(ctx.doc.getBlock(name)), view: session?.view ?? null }
     ctx.print(`Block "${name}" saved; all its references are updated.`)
   },

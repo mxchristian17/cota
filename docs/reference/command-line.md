@@ -199,3 +199,22 @@ The images of the drawing from the command line.
 
 1. `Enter an option [Reload/?]:` `?` lists the images and whether their files are loaded; `Reload` asks for the
    files of the images.
+
+## -PARTS
+
+Places [standard parts](insert.md#parts) without the panel.
+
+**Aliases** none · **Command line only**
+
+**Steps**
+
+1. `Standard part or [?] <ISO 4017 - M8 x 40>:` a designation or a search with one result, such as `nut m8`. `?` lists the
+   standards.
+2. `Specify insertion point or [Match (off)/Undo]:` one point per part. **Match** takes the size and the length from the hole
+   or the shaft. **Undo** removes the last one.
+
+In a script, a text with spaces goes between quotes:
+
+```text
+-PARTS "ISO 4017 - M8 x 40" Match 0,0,20 ""
+```

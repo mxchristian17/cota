@@ -109,14 +109,18 @@ export function cylinderOfFace(topo: Topology, face: number): CylFace | null {
   // Los vértices que deja la CSG sobre una cuerda (T-junctions) quedan adentro: se reajusta sólo con los que
   // están en el radio mayor, hasta que el centro no cambia.
   let fit = fitCircle(all)
-  for (const tol of [2e-3, 1e-5, 1e-7]) {
+  for (const [tol, reach] of [[2e-3, 0.1], [1e-5, 5e-3], [1e-7, 5e-5]]) {
     if (!fit) return null
     const f = fit
     const dist = all.map((p) => Math.hypot(p[0] - f.c[0], p[1] - f.c[1]))
     const dmax = Math.max(...dist)
     const on = all.filter((_, k) => dist[k] >= dmax - tol * dmax)
     if (on.length < 3) break
-    fit = fitCircle(on)
+    // Con las coordenadas de 32 bits del núcleo exacto, la tolerancia más fina deja unos pocos puntos amontonados que
+    // no definen el círculo: un reajuste que salta de lugar no mejora nada y se descarta.
+    const next = fitCircle(on)
+    if (!next || Math.hypot(next.c[0] - f.c[0], next.c[1] - f.c[1]) > reach * dmax) break
+    fit = next
   }
   if (!fit) return null
   const [ox, oy] = fit.c

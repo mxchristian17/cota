@@ -91,6 +91,44 @@ Closes the Block Editor and returns to the model with the view it had before.
 1. If there are unsaved changes: `Save changes to block "NAME"? [Save/Discard] <Save>:`. **Discard** puts the block
    back as it was when it was opened or last saved.
 
+## PARTS
+
+Opens the **Standard parts** panel: bolts, screws, nuts and washers with the sizes of their standard, ready to place in the
+drawing.
+
+**Aliases** `PARTSLIB`, `HARDWARE` · **Menu** Insert › Assemblies
+
+| Part | Standard | Sizes |
+| --- | --- | --- |
+| Hexagon head bolt, partly threaded | ISO 4014 | M3 to M36 |
+| Hexagon head screw, fully threaded | ISO 4017 | M3 to M36 |
+| Hexagon socket head cap screw | ISO 4762 | M3 to M36 |
+| Hexagon nut | ISO 4032 | M3 to M36 |
+| Plain washer | ISO 7089 | M3 to M36 |
+
+**Steps**
+
+1. Find the part. Everything can go in one line: `allen m8 30`, `4017 m10`, `nut m12`.
+2. Choose the **Size** and the **Length**: the lists have the ones that the standard has.
+3. **Place**, and click in the drawing. On a **hole**, the part is centered on it and rests on the face. On a **shaft**, a
+   nut or a washer goes on until it meets what is already there. On a **face**, the part stands on it.
+4. Keep placing the same part, and press <kbd>Enter</kbd> to end.
+
+**Notes**
+
+- With **Take the size from the hole or shaft** on, the size is the one of the thread, or the largest one that goes through
+  the hole with a normal clearance. The length leaves room for the nut; in a tapped hole, the screw goes in one and a half
+  times its diameter without touching the bottom.
+- Each part is a block named with its designation, such as `ISO 4017 - M8 x 40`. In **Properties**, **Standard part**
+  changes the standard, the size or the length and the part stays in place. **Select all … like this** picks the equal ones.
+- Editing the block with [BEDIT](#bedit) turns it into a common block.
+- [ASSEMBLY](#assembly) counts them in the parts list.
+- **Download** saves the part on its own as a drawing, STEP or DXF.
+- The star keeps a part at hand. The panel also remembers the last ones used.
+- Threads are cosmetic in the model and in the drawings. The final image of [RENDER](#render) shows them with their profile.
+- The dimensions are nominal, without tolerances. **Check them against the standard or the supplier's catalog before you
+  manufacture or buy.**
+
 ## ASSEMBLY
 
 Opens the **Assembly** dialog: the structure of the assembly in the drawing and its parts list. An assembly is made of
@@ -109,7 +147,8 @@ component, and a block with block references inside is a subassembly.
    changed.
 3. **Parts list** tab: each block with solids, with its total quantity (nested references multiplied by those of
    their parent), its type (part or assembly) and its solids per unit, plus the loose solids. **Download CSV** saves
-   it as `NAME-parts.csv` with the columns `Item,Name,Type,Quantity,Solids per unit`.
+   it as `NAME-parts.csv` with the columns `Item,Name,Type,Quantity,Solids per unit`. With [standard parts](#parts) in the
+   drawing, each one has its description, and the CSV also has `Standard,Size,Length (mm),Description`.
 
 **Notes**
 

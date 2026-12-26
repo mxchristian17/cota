@@ -282,6 +282,9 @@ export interface AppHooks {
   renderView?(): void
   /** MATERIALS: muestra u oculta el panel de materiales de la vista del modelo. */
   materialsPanel?(): void
+  /** PARTS: muestra u oculta el panel de piezas estándar, y `partUsed` avisa qué pieza se puso. */
+  partsPanel?(): void
+  partUsed?(r: import('../document/types').PartRecipe): void
   /** ANIMATE: abre el panel de animaciones. */
   animatePanel?(): void
   /** -ANIMATE Play/Time: abre el panel y reproduce (`t` null) o muestra un instante, después de terminar el comando. */
